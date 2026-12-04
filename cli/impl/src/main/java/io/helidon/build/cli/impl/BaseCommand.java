@@ -22,7 +22,8 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.CommandExecution;
 import io.helidon.build.common.RequirementFailure;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.DOT_HELIDON;
@@ -37,6 +38,7 @@ public abstract class BaseCommand implements CommandExecution {
     private final boolean quietCheckForUpdates;
     private ProjectConfig projectConfig;
     private Path projectDir;
+    private CommandContext context;
 
     /**
      * Constructor.
@@ -51,6 +53,8 @@ public abstract class BaseCommand implements CommandExecution {
 
     @Override
     public void execute(CommandContext context) throws Exception {
+        this.context = context;
+        commonOptions.context(context);
         assertPreconditions();
         checkForUpdates();
         invoke(context);
@@ -75,6 +79,33 @@ public abstract class BaseCommand implements CommandExecution {
      * @throws Exception If the command fails.
      */
     protected abstract void invoke(CommandContext context) throws Exception;
+
+    /**
+     * Get the command context.
+     *
+     * @return command context
+     */
+    protected final CommandContext context() {
+        return context;
+    }
+
+    /**
+     * Get the command console.
+     *
+     * @return command console
+     */
+    protected final Console console() {
+        return context.console();
+    }
+
+    /**
+     * Get the scoped diagnostic log.
+     *
+     * @return scoped log
+     */
+    protected final Logger logger() {
+        return context.logger();
+    }
 
     /**
      * Returns the project configuration.
@@ -153,10 +184,10 @@ public abstract class BaseCommand implements CommandExecution {
             if (helidonVersionProperty == null) {
                 try {
                     helidonVersion = meta.latestVersion();
-                    Log.debug("helidon.version missing in %s, using latest: %s", projectConfig.file(), helidonVersion);
+                    logger().debug("helidon.version missing in %s, using latest: %s", projectConfig.file(), helidonVersion);
                 } catch (Exception e) {
                     helidonVersion = toMavenVersion(buildVersion);
-                    Log.debug("unable to lookup latest Helidon version, using build version %s: %s",
+                    logger().debug("unable to lookup latest Helidon version, using build version %s: %s",
                               buildVersion, e.getMessage());
                 }
             } else {
@@ -166,7 +197,7 @@ public abstract class BaseCommand implements CommandExecution {
             // Short circuit if Helidon version is qualified since metadata only exists for releases
 
             if (helidonVersion.isQualified()) {
-                Log.debug("Helidon version %s not a release, using current CLI version %s", helidonVersion, buildVersion);
+                logger().debug("Helidon version %s not a release, using current CLI version %s", helidonVersion, buildVersion);
                 return buildVersion;
             }
 
@@ -174,16 +205,16 @@ public abstract class BaseCommand implements CommandExecution {
             // prior to the existence of the CLI plugin).
 
             try {
-                Log.debug("using Helidon version %s to find CLI plugin version", helidonVersion);
+                logger().debug("using Helidon version %s to find CLI plugin version", helidonVersion);
                 return meta.cliPluginVersion(helidonVersion, true).toString();
             } catch (Metadata.UpdateFailed e) {
-                Log.debug("unable to lookup CLI plugin version for Helidon version %s: %s", helidonVersion, e.getMessage());
+                logger().debug("unable to lookup CLI plugin version for Helidon version %s: %s", helidonVersion, e.getMessage());
             } catch (RequirementFailure e) {
-                Log.debug("CLI plugin version not specified for Helidon version %s: %s", helidonVersion);
+                logger().debug("CLI plugin version not specified for Helidon version %s: %s", helidonVersion);
             }  catch (Plugins.PluginFailedUnchecked e) {
                 // debug message is already logged
             } catch (Exception e) {
-                Log.debug("unable to lookup CLI plugin version for Helidon version %s: %s", helidonVersion, e.toString());
+                logger().debug("unable to lookup CLI plugin version for Helidon version %s: %s", helidonVersion, e.toString());
             }
 
             // We failed so return null to let the project pom dictate the version (which will fail if not configured)

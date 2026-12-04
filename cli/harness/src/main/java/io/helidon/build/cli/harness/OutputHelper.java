@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,7 @@ import java.util.Comparator;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static io.helidon.build.common.ansi.AnsiTextStyle.strip;
+import io.helidon.build.common.ansi.PlainText;
 
 /**
  * Utility class to help with output.
@@ -29,6 +29,7 @@ public final class OutputHelper {
 
     private static final String BEGIN_SPACING = "  ";
     private static final String COL_SPACING = "    ";
+    private static final PlainText PLAIN_TEXT = PlainText.get();
 
     private OutputHelper() {
     }
@@ -61,22 +62,28 @@ public final class OutputHelper {
 
     /**
      * Returns the maximum key width from a list of maps.
+     *
      * @param maps maps
      * @return maximum key width
      */
     public static int maxKeyWidth(Map<?, ?>... maps) {
         return Arrays.stream(maps)
-                     .map(m -> m.keySet().stream().map(k -> strip(k.toString())).mapToInt(String::length).max().orElse(0))
+                     .map(m -> m.keySet().stream()
+                             .map(k -> PLAIN_TEXT.render(k.toString()))
+                             .mapToInt(String::length)
+                             .max()
+                             .orElse(0))
                      .max(Comparator.naturalOrder())
                      .orElse(0);
     }
 
     private static String padding(int maxKeyWidth, String key) {
-        final int keyLen = strip(key).length();
+        int keyLen = PLAIN_TEXT.render(key).length();
         if (maxKeyWidth > keyLen) {
             return " ".repeat(maxKeyWidth - keyLen);
         } else {
             return "";
         }
     }
+
 }

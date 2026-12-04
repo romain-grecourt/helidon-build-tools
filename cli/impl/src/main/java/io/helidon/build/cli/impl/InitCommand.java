@@ -16,8 +16,6 @@
 
 package io.helidon.build.cli.impl;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -30,16 +28,13 @@ import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.impl.InitOptions.BuildSystem;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.RequirementFailure;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.common.maven.VersionRange;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_VERSION_PROPERTY;
 import static io.helidon.build.cli.impl.CommandRequirements.requireMinimumMavenVersion;
 import static io.helidon.build.common.Requirements.failed;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBrightCyan;
 
 /**
  * The {@code init} command.
@@ -49,7 +44,6 @@ public final class InitCommand extends BaseCommand {
 
     private final CommonOptions commonOptions;
     private final InitOptions initOptions;
-    private final Metadata metadata;
     private final UserConfig config;
     private final boolean batch;
 
@@ -59,14 +53,13 @@ public final class InitCommand extends BaseCommand {
         this.commonOptions = commonOptions;
         this.initOptions = initOptions;
         this.batch = initOptions.batch();
-        this.metadata = metadata();
-        this.config = UserConfig.current();
+        this.config = Config.userConfig();
     }
 
     @Override
     protected void assertPreconditions() {
         if (initOptions.build() == BuildSystem.MAVEN) {
-            requireMinimumMavenVersion();
+            requireMinimumMavenVersion(logger());
         } else {
             failed("$(red Gradle is not yet supported.)");
         }
@@ -74,19 +67,20 @@ public final class InitCommand extends BaseCommand {
 
     @Override
     protected void invoke(CommandContext context) throws Exception {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
-        Prompter prompter = new Prompter(reader);
+        Console console = context.console();
+        Console.Output out = console.out();
+        Prompter prompter = new Prompter(console);
 
         // Make sure we have a valid Helidon version
         String helidonVersion = initOptions.helidonVersion();
         if (helidonVersion == null) {
-            ArchetypesData archetypesData = metadata.archetypesData();
+            ArchetypesData archetypesData = metadata().archetypesData();
             String helidonVersionPropValue = context.properties().getProperty(HELIDON_VERSION_PROPERTY);
             if (helidonVersionPropValue != null) {
                 helidonVersion = resolveHelidonVersion(helidonVersionPropValue);
             } else if (batch) {
                 helidonVersion = archetypesData.defaultVersion().toString();
-                Log.info("Using Helidon version " + helidonVersion);
+                out.println("Using Helidon version " + helidonVersion);
             } else {
                 helidonVersion = promptHelidonVersion(archetypesData, true, prompter);
             }
@@ -96,28 +90,29 @@ public final class InitCommand extends BaseCommand {
             initOptions.helidonVersion(helidonVersion);
         }
 
-        prompter.displayLine("");
-        prompter.displayLine(Bold.apply("Helidon version: ") + BoldBlue.apply(helidonVersion));
+        out.printf("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
+        out.flush();
 
         ArchetypeInvoker archetypeInvoker = ArchetypeInvoker
                 .builder()
-                .metadata(metadata)
+                .metadata(metadata())
                 .initOptions(initOptions)
                 .userConfig(config)
-                .onResolved(Log::info)
+                .onResolved(out::println)
                 .initProperties(context.properties())
-                .reader(reader)
                 .prompter(prompter)
+                .console(console)
+                .logger(context.logger())
                 .projectDir(this::initProjectDir)
                 .build();
 
         Path projectDir = archetypeInvoker.invoke();
 
-        String dir = BoldBrightCyan.apply(projectDir);
-        prompter.displayLine("Switch directory to " + dir + " to use CLI");
+        out.printf("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
+        out.flush();
 
         if (!batch) {
-            prompter.displayLine("");
+            out.printf("%n");
             boolean startDev = prompter.promptYesNo("Start development loop?", false);
             if (startDev) {
                 CommonOptions commonOptions = new CommonOptions(projectDir, this.commonOptions);
@@ -159,7 +154,8 @@ public final class InitCommand extends BaseCommand {
             if (projectDirSpecified || config.failOnProjectNameCollision()) {
                 failed("$(red Directory $(plain %s) already exists)", projectDir);
             }
-            Log.info("$(italic,yellow Directory $(plain %s) already exists, generating unique name)", projectDir);
+            console().err().printf("$(italic,yellow Directory $(plain %s) already exists, generating unique name)%n",
+                    projectDir);
             Path parentDirectory = projectDir.getParent();
             for (int i = 2; i < 128; i++) {
                 Path newProjectDir = parentDirectory.resolve(projectName + "-" + i);

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2025, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,9 +31,11 @@ import io.helidon.build.archetype.engine.v2.ScriptCompiler.Options;
 import io.helidon.build.archetype.engine.v2.ScriptCompiler.ValidationException;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.VirtualFileSystem;
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.codehaus.plexus.configuration.PlexusConfiguration;
@@ -75,12 +77,18 @@ public class CompileMojo extends AbstractMojo {
     @Parameter
     private PlexusConfiguration entrypoint;
 
+    /**
+     * Scoped Maven logger.
+     */
+    @Component
+    private Logger logger;
+
     @Override
     public void execute() throws MojoExecutionException {
         try {
             try (FileSystem fs = VirtualFileSystem.create(sourceDirectory.toPath())) {
                 Path cwd = fs.getPath("/");
-                ScriptCompiler compiler = new ScriptCompiler(entrypoint(cwd), cwd);
+                ScriptCompiler compiler = new ScriptCompiler(entrypoint(cwd), cwd, logger);
                 List<ScriptCompiler.Option> options = Lists.addAll(
                         Lists.map(compilerOptions, Options::valueOf), VALIDATE_REGEX, VALIDATE_SCHEMA);
                 compiler.compile(options).write(archetypeDirectory.toPath());

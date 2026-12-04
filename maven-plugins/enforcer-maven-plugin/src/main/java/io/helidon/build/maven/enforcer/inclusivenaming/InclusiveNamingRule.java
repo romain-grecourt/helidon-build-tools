@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2023, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,7 +37,7 @@ import javax.xml.bind.JAXBContext;
 import javax.xml.bind.JAXBException;
 import javax.xml.bind.Unmarshaller;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.EnforcerException;
 import io.helidon.build.maven.enforcer.FileMatcher;
 import io.helidon.build.maven.enforcer.FileRequest;
@@ -48,6 +48,7 @@ import io.helidon.build.maven.enforcer.RuleFailure;
  * Rule for Inclusive Naming checking.
  */
 public class InclusiveNamingRule {
+    private static final Logger GLOBAL_LOG = Logger.global();
     private static final String INCLUSIVE_NAMING_XML = "inclusive-names.xml";
     private static final Set<String> ALLOWED_TIERS = Set.of("0");
     private static final Set<String> DEFAULT_INCLUDES = Set.of(".java", ".xml", ".adoc",
@@ -61,11 +62,13 @@ public class InclusiveNamingRule {
     private final List<FileMatcher> excludes;
     private final List<FileMatcher> includes;
     private final List<XmlData> terms;
+    private final Logger log;
 
     private InclusiveNamingRule(Builder builder) {
         this.excludes = builder.excludes();
         this.includes = builder.includes();
         this.terms = builder.terms();
+        this.log = builder.log;
     }
 
     /**
@@ -97,9 +100,9 @@ public class InclusiveNamingRule {
                 });
 
         if (failures.size() == 0) {
-            Log.info("Inclusive naming processed " + count.get() + " files.");
+            log.info("Inclusive naming processed " + count.get() + " files.");
         } else {
-            Log.info("Inclusive naming processed " + count.get() + " files, found " + failures.size() + " errors");
+            log.info("Inclusive naming processed " + count.get() + " files, found " + failures.size() + " errors");
         }
         return failures;
     }
@@ -149,6 +152,7 @@ public class InclusiveNamingRule {
      */
     public static class Builder {
         private InlusiveNamingConfig inclusiveNamingConfig;
+        private Logger log = GLOBAL_LOG;
 
         private Builder() {
         }
@@ -161,6 +165,17 @@ public class InclusiveNamingRule {
          */
         public Builder config(InlusiveNamingConfig inclusiveNamingConfig) {
             this.inclusiveNamingConfig = inclusiveNamingConfig;
+            return this;
+        }
+
+        /**
+         * Sets the scoped diagnostic log.
+         *
+         * @param log log
+         * @return updated builder
+         */
+        public Builder logger(Logger log) {
+            this.log = java.util.Objects.requireNonNull(log);
             return this;
         }
 

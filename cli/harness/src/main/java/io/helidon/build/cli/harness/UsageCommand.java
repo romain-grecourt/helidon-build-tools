@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,12 +17,6 @@ package io.helidon.build.cli.harness;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import io.helidon.build.common.logging.Log;
-
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
 
 /**
  * Built-in usage command.
@@ -65,17 +59,21 @@ final class UsageCommand extends CommandModel {
             commands.put(cmdInfo.name(), cmdInfo.description());
         }
         int maxKeyWidth = OutputHelper.maxKeyWidth(GLOBAL_OPTIONS, commands);
-        String styledName = BoldBlue.apply(context.cliName());
-        String styledCommand = Italic.apply("COMMAND");
-        String styledInfo = BoldBlue.apply(context.cliName()) + " " + styledCommand + " " + BoldBlue.apply("--help");
-        Log.info("%n%s%n", Bold.apply(context.cliDescription()));
-        Log.info("Usage: %s [OPTIONS] %s%n", styledName, styledCommand);
-        Log.info("Options\n");
-        Log.info(OutputHelper.table(GLOBAL_OPTIONS, maxKeyWidth));
-        Log.info("\nCommands\n");
+        StringBuilder output = new StringBuilder();
+        appendLine(output, "%n$(bold %s)%n", context.cliDescription());
+        appendLine(output, "Usage: $(BLUE %s) [OPTIONS] $(italic COMMAND)%n", context.cliName());
+        appendLine(output, "Options\n");
+        appendLine(output, "%s", OutputHelper.table(GLOBAL_OPTIONS, maxKeyWidth));
+        appendLine(output, "\nCommands\n");
         if (!commands.isEmpty()) {
-            Log.info(OutputHelper.table(commands, maxKeyWidth));
+            appendLine(output, "%s", OutputHelper.table(commands, maxKeyWidth));
         }
-        Log.info("%nRun %s for more information on a command.", styledInfo);
+        appendLine(output, "%nRun $(BLUE %s) $(italic COMMAND) $(BLUE --help) for more information on a command.",
+                context.cliName());
+        context.console().out().print(output.toString());
+    }
+
+    private static void appendLine(StringBuilder target, String format, Object... args) {
+        target.append(String.format(format, args)).append(System.lineSeparator());
     }
 }

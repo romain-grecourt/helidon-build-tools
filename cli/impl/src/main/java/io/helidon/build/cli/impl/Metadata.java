@@ -29,18 +29,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog;
 import io.helidon.build.cli.common.ArchetypesData;
 import io.helidon.build.common.ConfigProperties;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.Time;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogFormatter;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.common.xml.XMLElement;
 
@@ -48,7 +46,6 @@ import static io.helidon.build.cli.impl.CommandRequirements.requireHelidonVersio
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
 import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.PrintStreams.DEVNULL;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
@@ -57,6 +54,8 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
  * CLI metadata access.
  */
 public class Metadata {
+
+    private static final Logger GLOBAL_LOG = Logger.global();
 
     /**
      * The default url.
@@ -74,14 +73,27 @@ public class Metadata {
     public static final TimeUnit DEFAULT_UPDATE_FREQUENCY_UNITS = TimeUnit.HOURS;
 
     /**
-     * The default time source.
-     */
-    public static final LongSupplier DEFAULT_TIME_SOURCE = System::currentTimeMillis;
-
-    /**
      * The minimum Helidon 3.x version.
      */
     public static final MavenVersion HELIDON_3 = toMavenVersion("3.0.0-alpha");
+
+    private static final String VERSIONS_FILE_NAME = "versions.xml";
+    private static final String LAST_UPDATE_FILE_NAME = ".lastUpdate";
+    private static final String METADATA_FILE_NAME = "metadata.properties";
+    private static final String CATALOG_FILE_NAME = "archetype-catalog.xml";
+    private static final String UPDATE_VERSIONS_PLUGIN = "UpdateVersions";
+    private static final String UPDATE_VERSION_PLUGIN = "UpdateVersion";
+    private static final String JAR_SUFFIX = ".jar";
+    private static final int PLUGIN_MAX_WAIT_SECONDS = 30;
+    private static final int PLUGIN_MAX_ATTEMPTS = 3;
+    private static final String CLI_MESSAGE_PREFIX = "cli.";
+    private static final String CLI_MESSAGE_SUFFIX = ".message";
+    private static final long STALE_RETRY_THRESHOLD = 1000;
+
+    private static final String LATEST_CLI_PLUGIN_VERSION_PROPERTY = "cli.latest.plugin.version";
+    private static final String CLI_PLUGIN_VERSION_PROPERTY_PREFIX = "cli.";
+    private static final String CLI_PLUGIN_VERSION_PROPERTY_SUFFIX = ".plugin.version";
+    private static final String CLI_VERSION_PROPERTY = "cli.version";
 
     private final Path rootDir;
     private final String url;
@@ -89,7 +101,7 @@ public class Metadata {
     private final long updateFrequencyMillis;
     private final boolean debugPlugin;
     private final PrintStream pluginStdOut;
-    private final LongSupplier timeSource;
+    private final Logger log;
     private final Map<Path, Long> lastChecked;
     private final AtomicReference<Throwable> archetypesDataFailure;
     private final AtomicReference<ArchetypesData> archetypesData;
@@ -97,20 +109,30 @@ public class Metadata {
     private Metadata(Builder builder) {
         rootDir = builder.rootDir;
         url = builder.url;
-        versionsFile = rootDir.resolve("versions.xml");
+        versionsFile = rootDir.resolve(VERSIONS_FILE_NAME);
         updateFrequencyMillis = builder.updateFrequencyUnits.toMillis(builder.updateFrequency);
         debugPlugin = builder.debugPlugin;
         pluginStdOut = builder.pluginStdOut;
-        timeSource = builder.timeSource;
+        log = builder.log;
         lastChecked = new HashMap<>();
         archetypesDataFailure = new AtomicReference<>();
         archetypesData = new AtomicReference<>();
     }
 
     /**
-     * Returns metadata root directory.
+     * Returns the url.
      *
-     * @return The root directory
+     * @return The url.
+     */
+    @SuppressWarnings("unused")
+    public String url() {
+        return url;
+    }
+
+    /**
+     * Returns the url.
+     *
+     * @return The url.
      */
     public Path rootDir() {
         return rootDir;
@@ -122,7 +144,7 @@ public class Metadata {
      * @return The time.
      */
     public FileTime lastUpdateTime() {
-        if (!Files.exists(versionsFile)) {
+        if (versionsFile == null) {
             return FileTime.fromMillis(0);
         } else {
             return lastModifiedTime(versionsFile);
@@ -219,7 +241,7 @@ public class Metadata {
      * @throws UpdateFailed if the metadata update failed
      */
     public MavenVersion cliPluginVersion(MavenVersion helidonVersion, boolean quiet) throws UpdateFailed {
-        return cliPluginVersion(helidonVersion, toMavenVersion(BuildProperties.buildVersion()), quiet);
+        return cliPluginVersion(helidonVersion, toMavenVersion(Config.buildVersion()), quiet);
     }
 
     /**
@@ -269,8 +291,7 @@ public class Metadata {
      * @throws UpdateFailed if the metadata update failed
      */
     public MavenVersion cliVersionOf(MavenVersion helidonVersion, boolean quiet) throws UpdateFailed {
-        ConfigProperties props = propertiesOf(helidonVersion, quiet);
-        return toMavenVersion(Requirements.requireNonNull(props.property("cli.version"), "missing cli.version"));
+        return toMavenVersion(requiredProperty(helidonVersion, CLI_VERSION_PROPERTY, quiet));
     }
 
     /**
@@ -325,6 +346,17 @@ public class Metadata {
      * @return The properties.
      * @throws UpdateFailed if the metadata update failed
      */
+    public ConfigProperties propertiesOf(String helidonVersion) throws UpdateFailed {
+        return propertiesOf(toMavenVersion(helidonVersion));
+    }
+
+    /**
+     * Returns the metadata properties for the given Helidon version.
+     *
+     * @param helidonVersion The version.
+     * @return The properties.
+     * @throws UpdateFailed if the metadata update failed
+     */
     public ConfigProperties propertiesOf(MavenVersion helidonVersion) throws UpdateFailed {
         return propertiesOf(helidonVersion, false);
     }
@@ -338,7 +370,7 @@ public class Metadata {
      * @throws UpdateFailed if the metadata update failed
      */
     public ConfigProperties propertiesOf(MavenVersion helidonVersion, boolean quiet) throws UpdateFailed {
-        return new ConfigProperties(versionedFile(helidonVersion, "metadata.properties", quiet));
+        return new ConfigProperties(versionedFile(helidonVersion, METADATA_FILE_NAME, quiet));
     }
 
     /**
@@ -360,7 +392,7 @@ public class Metadata {
      * @throws UpdateFailed if the metadata update failed
      */
     public ArchetypeCatalog catalogOf(MavenVersion helidonVersion) throws UpdateFailed {
-        Path catalogFile = versionedFile(helidonVersion, "archetype-catalog.xml", false);
+        Path catalogFile = versionedFile(helidonVersion, CATALOG_FILE_NAME, false);
         return ArchetypeCatalog.create(XMLElement.read(catalogFile));
     }
 
@@ -373,7 +405,7 @@ public class Metadata {
      */
     public Path archetypeV1Of(ArchetypeCatalog.ArchetypeEntry catalogEntry) throws UpdateFailed {
         MavenVersion helidonVersion = toMavenVersion(catalogEntry.version());
-        String fileName = catalogEntry.artifactId() + "-" + helidonVersion + ".jar";
+        String fileName = catalogEntry.artifactId() + "-" + helidonVersion + JAR_SUFFIX;
         return versionedFile(helidonVersion, fileName, false);
     }
 
@@ -396,37 +428,47 @@ public class Metadata {
      * @throws UpdateFailed if the metadata update failed
      */
     public Path archetypeV2Of(MavenVersion version) throws UpdateFailed {
-        return versionedFile(version, "helidon-" + version + ".jar", false);
+        String fileName = "helidon-" + version + JAR_SUFFIX;
+        return versionedFile(version, fileName, false);
+    }
+
+    @SuppressWarnings("SameParameterValue")
+    private String requiredProperty(MavenVersion helidonVersion,
+                                    String propertyName,
+                                    boolean quiet) throws UpdateFailed {
+
+        ConfigProperties properties = propertiesOf(helidonVersion, quiet);
+        return Requirements.requireNonNull(properties.property(propertyName), "missing " + propertyName);
     }
 
     private Path versionedFile(MavenVersion helidonVersion, String fileName, boolean quiet) throws UpdateFailed {
         Path versionDir = rootDir.resolve(requireNonNull(helidonVersion).toString());
-        Path checkFile = versionDir.resolve(".lastUpdate");
+        Path checkFile = versionDir.resolve(LAST_UPDATE_FILE_NAME);
         update(helidonVersion, checkFile, quiet);
         return requireFile(requireHelidonVersionDir(versionDir).resolve(fileName));
     }
 
     private void update(MavenVersion helidonVersion, Path checkFile, boolean quiet) throws UpdateFailed {
-        if (isStale(checkFile, timeSource.getAsLong())) {
+        if (isStale(checkFile, System.currentTimeMillis())) {
             if (helidonVersion == null) {
-                Log.info("Looking up default Helidon version");
+                log.info("Looking up default Helidon version");
 
                 // update versions.xml
-                execPlugin(updateArgs(null, quiet), "UpdateVersions");
+                execPlugin(updateArgs(null, quiet), UPDATE_VERSIONS_PLUGIN);
                 ArchetypesData data = ArchetypesData.load(versionsFile);
                 archetypesData.set(data);
                 helidonVersion = data.defaultVersion();
 
                 // fetch cli-data
-                execPlugin(updateArgs(helidonVersion.toString(), quiet), "UpdateVersion");
+                execPlugin(updateArgs(helidonVersion.toString(), quiet), UPDATE_VERSION_PLUGIN);
             } else {
-                Log.info("Updating metadata for Helidon version %s", helidonVersion);
+                log.info("Updating metadata for Helidon version %s", helidonVersion);
 
                 // fetch cli-data
-                execPlugin(updateArgs(helidonVersion.toString(), quiet), "UpdateVersion");
+                execPlugin(updateArgs(helidonVersion.toString(), quiet), UPDATE_VERSION_PLUGIN);
 
                 // update versions.xml
-                execPlugin(updateArgs(null, quiet), "UpdateVersions");
+                execPlugin(updateArgs(null, quiet), UPDATE_VERSIONS_PLUGIN);
             }
         }
     }
@@ -437,32 +479,32 @@ public class Metadata {
         // file within a few milliseconds; if so, we just assume it is not stale to avoid hitting
         // the disk again
 
-        Long previousCheck = lastChecked.get(file);
-        if (previousCheck == null || currentTimeMillis < previousCheck || currentTimeMillis - previousCheck > 1000L) {
+        long sinceLast = currentTimeMillis - lastChecked.getOrDefault(file, 0L);
+        if (sinceLast > STALE_RETRY_THRESHOLD) {
             lastChecked.put(file, currentTimeMillis);
             if (Files.exists(file)) {
                 if (updateFrequencyMillis < 0) {
-                    Log.debug("stale check is false (disabled) for %s", file);
+                    log.debug("stale check is false (disabled) for %s", file);
                     return false;
                 } else if (updateFrequencyMillis > 0) {
                     long lastModifiedMillis = lastModifiedTime(file).to(MILLISECONDS);
                     long elapsedMillis = currentTimeMillis - lastModifiedMillis;
                     long remainingMillis = updateFrequencyMillis - elapsedMillis;
                     boolean stale = remainingMillis <= 0;
-                    if (LogLevel.isDebug()) {
+                    if (log.isEnabled(Level.DEBUG)) {
                         String lastModifiedTime = Time.toDateTime(lastModifiedMillis);
                         String currentTime = Time.currentDateTime();
                         Duration elapsed = Duration.ofMillis(elapsedMillis);
                         String elapsedDays = elapsed.toDaysPart() == 1 ? "day" : "days";
                         if (stale) {
-                            Log.debug("stale check is true for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d)",
+                            log.debug("stale check is true for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d)",
                                       file, lastModifiedTime, currentTime,
                                       elapsed.toDaysPart(), elapsedDays, elapsed.toHoursPart(), elapsed.toMinutesPart(),
                                       elapsed.toSecondsPart());
                         } else {
                             Duration remain = Duration.ofMillis(remainingMillis);
                             String remainDays = remain.toDaysPart() == 1 ? "day" : "days";
-                            Log.debug("stale check is false for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d, "
+                            log.debug("stale check is false for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d, "
                                       + "remain: %d %s %02d:%02d:%02d)",
                                       file, lastModifiedTime, currentTime,
                                       elapsed.toDaysPart(), elapsedDays, elapsed.toHoursPart(), elapsed.toMinutesPart(),
@@ -473,15 +515,15 @@ public class Metadata {
                     }
                     return stale;
                 } else {
-                    Log.debug("stale check forced (zero delay) for %s", file);
+                    log.debug("stale check forced (zero delay) for %s", file);
                     return true;
                 }
             } else {
-                Log.debug("stale check forced (not found) for %s", file);
+                log.debug("stale check forced (not found) for %s", file);
                 return true;
             }
         } else {
-            Log.debug("stale check is false (retry) for %s", file);
+            log.debug("stale check is false (retry) for %s", file);
             return false;
         }
     }
@@ -497,9 +539,9 @@ public class Metadata {
             args.add(helidonVersion);
         }
         args.add("--cliVersion");
-        args.add(BuildProperties.buildVersion());
+        args.add(Config.buildVersion());
         args.add("--maxAttempts");
-        args.add(Integer.toString(quiet ? 1 : 3));
+        args.add(Integer.toString(quiet ? 1 : PLUGIN_MAX_ATTEMPTS));
         return args;
     }
 
@@ -508,16 +550,55 @@ public class Metadata {
         if (debugPlugin) {
             args.add("--debug");
             if (stdOut == null) {
-                stdOut = PrintStreams.apply(STDOUT, LogFormatter.of(LogLevel.INFO));
+                stdOut = Console.global().out().raw();
             }
         } else if (stdOut == null) {
             stdOut = DEVNULL;
         }
         try {
-            Plugins.execute(pluginName, args, 30, stdOut);
+            Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS,
+                    Console.builder().output(stdOut).level(log.level()).build());
         } catch (Plugins.PluginFailed e) {
             throw new UpdateFailed(e);
         }
+    }
+
+    private MavenVersion latestPluginVersion(MavenVersion helidonVersion,
+                                             MavenVersion thisCliVersion,
+                                             ConfigProperties properties) {
+
+        String latest = properties.property(LATEST_CLI_PLUGIN_VERSION_PROPERTY);
+        if (latest == null) {
+            log.debug("Helidon version %s does not contain %s, using current CLI version %s", helidonVersion,
+                    LATEST_CLI_PLUGIN_VERSION_PROPERTY, thisCliVersion);
+            return thisCliVersion;
+        } else {
+            return toMavenVersion(latest);
+        }
+    }
+
+    private static boolean isCliPluginVersionKey(String key) {
+        return key.startsWith(CLI_PLUGIN_VERSION_PROPERTY_PREFIX)
+                && key.endsWith(CLI_PLUGIN_VERSION_PROPERTY_SUFFIX)
+                && !key.equals(LATEST_CLI_PLUGIN_VERSION_PROPERTY);
+    }
+
+    private static MavenVersion toCliPluginVersion(String key) {
+        int start = CLI_PLUGIN_VERSION_PROPERTY_PREFIX.length();
+        int end = key.length() - CLI_PLUGIN_VERSION_PROPERTY_SUFFIX.length();
+        return toMavenVersion(key.substring(start, end));
+    }
+
+    private static boolean isCliMessageKey(String key) {
+        return key.startsWith(CLI_MESSAGE_PREFIX) && key.endsWith(CLI_MESSAGE_SUFFIX);
+    }
+
+    private static String versionOfCliMessageKey(String key) {
+        return key.substring(CLI_MESSAGE_PREFIX.length(), key.length() - CLI_MESSAGE_SUFFIX.length());
+    }
+
+    private static String toCliMessageKey(MavenVersion version) {
+        return CLI_MESSAGE_PREFIX + version.toString() + CLI_MESSAGE_SUFFIX;
     }
 
     /**
@@ -539,56 +620,18 @@ public class Metadata {
         return new Builder();
     }
 
-    private static MavenVersion latestPluginVersion(MavenVersion helidonVersion,
-                                                    MavenVersion thisCliVersion,
-                                                    ConfigProperties properties) {
-
-        String latest = properties.property("cli.latest.plugin.version");
-        if (latest == null) {
-            Log.debug("Helidon version %s does not contain %s, using current CLI version %s",
-                    helidonVersion, "cli.latest.plugin.version", thisCliVersion);
-            return thisCliVersion;
-        } else {
-            return toMavenVersion(latest);
-        }
-    }
-
-    private static boolean isCliPluginVersionKey(String key) {
-        return key.startsWith("cli.")
-               && key.endsWith(".plugin.version")
-               && !key.equals("cli.latest.plugin.version");
-    }
-
-    private static MavenVersion toCliPluginVersion(String key) {
-        int start = "cli.".length();
-        int end = key.length() - ".plugin.version".length();
-        return toMavenVersion(key.substring(start, end));
-    }
-
-    private static boolean isCliMessageKey(String key) {
-        return key.startsWith("cli.") && key.endsWith(".message");
-    }
-
-    private static String versionOfCliMessageKey(String key) {
-        return key.substring("cli.".length(), key.length() - ".message".length());
-    }
-
-    private static String toCliMessageKey(MavenVersion version) {
-        return "cli." + version.toString() + ".message";
-    }
-
     /**
      * {@link Metadata} builder.
      */
     public static class Builder {
 
-        private Path rootDir = UserConfig.current().cacheDir();
+        private Path rootDir = Config.userConfig().cacheDir();
         private String url = DEFAULT_URL;
         private long updateFrequency = DEFAULT_UPDATE_FREQUENCY;
         private boolean debugPlugin;
         private PrintStream pluginStdOut;
         private TimeUnit updateFrequencyUnits = DEFAULT_UPDATE_FREQUENCY_UNITS;
-        private LongSupplier timeSource = DEFAULT_TIME_SOURCE;
+        private Logger log = GLOBAL_LOG;
 
         /**
          * Create a new builder.
@@ -663,12 +706,13 @@ public class Metadata {
         }
 
         /**
-         * Set the time source.
-         * @param timeSource time source
+         * Sets the diagnostic logger.
+         *
+         * @param log diagnostic log
          * @return this builder
          */
-        public Builder timeSource(LongSupplier timeSource) {
-            this.timeSource = requireNonNull(timeSource);
+        public Builder logger(Logger log) {
+            this.log = requireNonNull(log, "log is null");
             return this;
         }
 

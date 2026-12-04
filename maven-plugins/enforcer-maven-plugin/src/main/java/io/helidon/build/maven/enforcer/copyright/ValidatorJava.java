@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import io.helidon.build.common.logging.Log;
 import io.helidon.build.maven.enforcer.FileRequest;
 
 class ValidatorJava extends ValidatorBase {
@@ -78,6 +77,6 @@ class ValidatorJava extends ValidatorBase {
 
     @Override
     protected void containsTrailingEmptyLine(FileRequest file) {
-        Log.warn("File " + file.relativePath() + " contains trailing empty line in copyright comment.");
+        logger().warn("File " + file.relativePath() + " contains trailing empty line in copyright comment.");
     }
 }

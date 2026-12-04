@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,7 +34,7 @@ import io.helidon.build.common.FileChanges;
 import io.helidon.build.common.FileChanges.DetectionType;
 import io.helidon.build.common.PathFilters;
 import io.helidon.build.common.Requirements;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildRootType;
@@ -72,6 +72,7 @@ import static java.util.Collections.emptyList;
  * A {@code ProjectSupplier} for Maven projects.
  */
 public class MavenProjectSupplier implements ProjectSupplier {
+    private static final Logger GLOBAL_LOG = Logger.global();
     private static final List<String> PASS_THROUGH_PROPERTIES = List.of("version.plugin.helidon-cli", "maven.repo.local");
     private static final List<String> DEFAULT_EXCLUDES = List.of("**/.*.swp");
     private static final String CLEAN_ARG = "clean";
@@ -99,6 +100,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
     private final List<String> buildCmd;
     private ProjectConfig projectConfig;
     private BuildType buildType;
+    private final Logger log;
 
     /**
      * Constructor.
@@ -106,7 +108,18 @@ public class MavenProjectSupplier implements ProjectSupplier {
      * @param config The build configuration.
      */
     public MavenProjectSupplier(DevLoopBuildConfig config) {
+        this(config, GLOBAL_LOG);
+    }
+
+    /**
+     * Constructor with a scoped diagnostic log.
+     *
+     * @param config The build configuration.
+     * @param log scoped diagnostic log
+     */
+    public MavenProjectSupplier(DevLoopBuildConfig config, Logger log) {
         this.buildConfig = config;
+        this.log = java.util.Objects.requireNonNull(log, "log is null");
         this.firstBuild = new AtomicBoolean(true);
         this.cleanBuildCmd = command(CLEAN_ARG, config.fullBuild().phase(), SKIP_TESTS_ARG, ENABLE_HELIDON_CLI);
         this.buildCmd = command(config.fullBuild().phase(), SKIP_TESTS_ARG, ENABLE_HELIDON_CLI);
@@ -114,12 +127,12 @@ public class MavenProjectSupplier implements ProjectSupplier {
 
     @Override
     public boolean hasChanges(Path projectDir, FileTime lastCheckTime) {
-        return changedSince(projectDir, lastCheckTime, FIRST).isPresent();
+        return changedSince(projectDir, lastCheckTime, FIRST, log).isPresent();
     }
 
     @Override
     public Optional<FileTime> changedSince(Path projectDir, FileTime lastCheckTime) {
-        return changedSince(projectDir, lastCheckTime, LATEST);
+        return changedSince(projectDir, lastCheckTime, LATEST, log);
     }
 
     /**
@@ -131,7 +144,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
      * @return The time, if changed.
      */
     public static Optional<FileTime> changedSince(Path projectDir, FileTime lastCheckTime, DetectionType type) {
-        return changedSince(projectDir, lastCheckTime, d -> true, f -> true, type);
+        return changedSince(projectDir, lastCheckTime, type, GLOBAL_LOG);
     }
 
     /**
@@ -151,7 +164,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
                                                   DetectionType type) {
 
         return FileChanges.changedSince(projectDir, lastCheckTime, NOT_HIDDEN.and(NOT_TARGET_DIR).and(dirFilter),
-                                        NOT_HIDDEN.and(fileFilter), type);
+                                        NOT_HIDDEN.and(fileFilter), type, GLOBAL_LOG);
     }
 
     @Override
@@ -211,7 +224,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
 
     private Project createProject(Path projectDir, BuildType buildType) {
         // Root directory
-        final Builder builder = Project.builder().buildType(buildType);
+        final Builder builder = Project.builder().buildType(buildType).logger(log);
         final ProjectDirectory root = createProjectDirectory(DirectoryType.Project, projectDir);
         builder.rootDirectory(root);
 
@@ -304,7 +317,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
                     builder.component(createBuildComponent(sources, classes, customDirectorySteps(customDir)));
                 }
             } else {
-                Log.warn("%s not found", directory);
+                log.warn("%s not found", directory);
             }
         }
 
@@ -358,5 +371,17 @@ public class MavenProjectSupplier implements ProjectSupplier {
             }
         });
         return command;
+    }
+
+    private static Optional<FileTime> changedSince(Path projectDir,
+                                                   FileTime lastCheckTime,
+                                                   DetectionType type,
+                                                   Logger logger) {
+        return FileChanges.changedSince(projectDir,
+                                        lastCheckTime,
+                                        NOT_HIDDEN.and(NOT_TARGET_DIR),
+                                        NOT_HIDDEN,
+                                        type,
+                                        logger);
     }
 }

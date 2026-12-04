@@ -31,9 +31,9 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
-import io.helidon.build.common.logging.LogLevel;
-import io.helidon.build.common.logging.LogRecorder;
-import io.helidon.build.common.maven.logging.PlexusLoggerHolder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.Logger.Recorder;
 
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
@@ -41,7 +41,6 @@ import org.apache.maven.model.Plugin;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.testing.AbstractMojoTestCase;
 import org.apache.maven.project.MavenProject;
-import org.codehaus.plexus.logging.Logger;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -250,7 +249,7 @@ class ServicesMojoTest {
 
     private void execute(String mode, String packaging, String diagnostic) throws Exception {
         ServicesMojo mojo = configuration.mojo(directory, mode, packaging);
-        try (LogRecorder recorder = new LogRecorder(LogLevel.DEBUG).start()) {
+        try (Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
             mojo.execute();
             assertThat("Services diagnostic", recorder.output(), containsString(diagnostic));
         }
@@ -284,13 +283,8 @@ class ServicesMojoTest {
 
     @SuppressWarnings("UnconstructableJUnitTestCase")
     private static final class MojoConfiguration extends AbstractMojoTestCase implements AutoCloseable {
-        private final Logger previousLogger = PlexusLoggerHolder.REF.get();
-        private final LogLevel previousLevel = LogLevel.get();
-
         void initialize() throws Exception {
             super.setUp();
-            // maven normally initializes this component before executing plugin goals
-            getContainer().lookup(PlexusLoggerHolder.class);
         }
 
         ServicesMojo mojo(Path directory, String mode, String packaging) throws Exception {
@@ -330,12 +324,7 @@ class ServicesMojoTest {
 
         @Override
         public void close() throws Exception {
-            try {
-                super.tearDown();
-            } finally {
-                PlexusLoggerHolder.REF.set(previousLogger);
-                LogLevel.set(previousLevel);
-            }
+            super.tearDown();
         }
     }
 }

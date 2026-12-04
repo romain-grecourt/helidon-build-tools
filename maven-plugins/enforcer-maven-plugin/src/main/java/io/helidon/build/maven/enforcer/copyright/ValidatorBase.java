@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,7 +27,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.EnforcerException;
 import io.helidon.build.maven.enforcer.FileRequest;
 import io.helidon.build.maven.enforcer.RuleFailureException;
@@ -41,6 +41,7 @@ import static io.helidon.build.maven.enforcer.copyright.Copyright.logGood;
 public abstract class ValidatorBase implements Validator {
     private final List<TemplateLine> templateLines;
     private final String currentYear;
+    private final Logger log;
 
     /**
      * Create a new instance.
@@ -52,6 +53,7 @@ public abstract class ValidatorBase implements Validator {
                             List<TemplateLine> templateLines) {
         this.templateLines = templateLines;
         this.currentYear = validatorConfig.currentYear();
+        this.log = validatorConfig.logger();
     }
 
     @Override
@@ -59,9 +61,18 @@ public abstract class ValidatorBase implements Validator {
         return false;
     }
 
+    /**
+     * Get the scoped diagnostic log.
+     *
+     * @return scoped log
+     */
+    protected final Logger logger() {
+        return log;
+    }
+
     @Override
     public void validate(FileRequest file, Path path) {
-        Log.verbose("Processing file: " + path);
+        log.verbose("Processing file: " + path);
 
         List<FileLine> copyrightComment;
 

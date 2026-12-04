@@ -47,7 +47,8 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.cli.impl.InitOptions.Flavor;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.RequirementFailure;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.PROJECT_ARCHETYPE;
@@ -83,6 +84,8 @@ abstract class ArchetypeInvoker {
     private final Runnable onResolved;
     private final BufferedReader reader;
     private final Prompter prompter;
+    private final Console console;
+    private final Logger log;
 
     private ArchetypeInvoker(Builder builder) {
         metadata = builder.metadata;
@@ -93,6 +96,15 @@ abstract class ArchetypeInvoker {
         onResolved = builder.onResolved;
         reader = builder.reader;
         prompter = builder.prompter;
+        if (builder.console != null) {
+            console = builder.console;
+        } else {
+            Console defaultConsole = Console.global();
+            console = reader == null
+                    ? defaultConsole
+                    : Console.builder(defaultConsole).input(reader).build();
+        }
+        log = builder.log != null ? builder.log : console.logger();
     }
 
     /**
@@ -159,6 +171,24 @@ abstract class ArchetypeInvoker {
     }
 
     /**
+     * Get the console.
+     *
+     * @return console
+     */
+    protected Console console() {
+        return console;
+    }
+
+    /**
+     * Get the scoped diagnostic log.
+     *
+     * @return log
+     */
+    protected Logger logger() {
+        return log;
+    }
+
+    /**
      * Get the init properties.
      *
      * @return The properties.
@@ -214,6 +244,8 @@ abstract class ArchetypeInvoker {
         private Runnable onResolved;
         private BufferedReader reader;
         private Prompter prompter;
+        private Console console;
+        private Logger log;
 
         private Builder() {
             initProperties = new HashMap<>();
@@ -293,6 +325,28 @@ abstract class ArchetypeInvoker {
          */
         Builder prompter(Prompter prompter) {
             this.prompter = prompter;
+            return this;
+        }
+
+        /**
+         * Set the console.
+         *
+         * @param console console
+         * @return this builder
+         */
+        Builder console(Console console) {
+            this.console = console;
+            return this;
+        }
+
+        /**
+         * Set the scoped diagnostic log.
+         *
+         * @param log log
+         * @return this builder
+         */
+        Builder logger(Logger log) {
+            this.log = log;
             return this;
         }
 
@@ -457,7 +511,7 @@ abstract class ArchetypeInvoker {
 
             // Warn if name provided on command-line
             if (initOptions.projectNameOption() != null) {
-                Log.warn("--name option is not used in Helidon 3.x");
+                console().err().println("$(yellow --name option is not used in Helidon 3.x)");
             }
 
             if (isInteractive()) {
@@ -495,7 +549,8 @@ abstract class ArchetypeInvoker {
                         .batch(initOptions.batch())
                         .externalValues(externalValues)
                         .externalDefaults(externalDefaults)
-                        .input(reader())
+                        .console(console())
+                        .logger(logger())
                         .onResolved(onResolved())
                         .output(this::resolveProjectDir)
                         .outputPropsFile(initOptions.outputPropsFileOption())

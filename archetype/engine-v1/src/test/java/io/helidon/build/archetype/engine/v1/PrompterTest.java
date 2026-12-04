@@ -16,13 +16,19 @@
 package io.helidon.build.archetype.engine.v1;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.io.StringReader;
 import java.util.List;
 import java.util.function.Predicate;
 
+import io.helidon.build.common.console.Console;
+
 import org.junit.jupiter.api.Test;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.*;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 
 class PrompterTest {
@@ -42,9 +48,11 @@ class PrompterTest {
 
     @Test
     void testPromptSelection() {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
         List<String> options = List.of("Option 1", "Option 2", "Option 3");
-        int result = prompter("2\n").prompt("Choose an option", options, 0);
+        int result = prompter("2\n", output).prompt("Choose an option", options, 0);
         assertThat(result, is(1));
+        assertThat(output.toString(UTF_8), containsString("  (1) Option 1 "));
     }
 
     @Test
@@ -61,6 +69,16 @@ class PrompterTest {
     }
 
     private static Prompter prompter(String input) {
-        return new Prompter(new BufferedReader(new StringReader(input)));
+        return prompter(input, new ByteArrayOutputStream());
+    }
+
+    private static Prompter prompter(String input, ByteArrayOutputStream output) {
+        PrintStream stream = new PrintStream(output, false, UTF_8);
+        return new Prompter(Console.builder()
+                .input(new BufferedReader(new StringReader(input)))
+                .output(stream)
+                .error(stream)
+                .ansi(false)
+                .build());
     }
 }

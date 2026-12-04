@@ -52,7 +52,7 @@ import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.SourcePath;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.Checksum.md5;
 import static io.helidon.build.common.FileUtils.ensureDirectory;
@@ -63,6 +63,8 @@ import static java.util.Objects.requireNonNull;
  * Script compiler.
  */
 public class ScriptCompiler {
+
+    private static final Logger GLOBAL_LOG = Logger.global();
 
     /**
      * Compiler validation exception.
@@ -199,6 +201,7 @@ public class ScriptCompiler {
     private final Set<String> errors = new LinkedHashSet<>();
     private final Node sourceNode;
     private final Context ctx = new Context();
+    private final Logger log;
     private volatile List<Option> options;
 
     /**
@@ -208,8 +211,20 @@ public class ScriptCompiler {
      * @param cwd    cwd
      */
     public ScriptCompiler(Script.Source source, Path cwd) {
+        this(source, cwd, GLOBAL_LOG);
+    }
+
+    /**
+     * Create a new instance with a scoped diagnostic log.
+     *
+     * @param source source
+     * @param cwd cwd
+     * @param log diagnostic log
+     */
+    public ScriptCompiler(Script.Source source, Path cwd, Logger log) {
         this.ctx.pushCwd(requireNonNull(cwd, "cwd is null"));
         this.sourceNode = Script.load(requireNonNull(source, "source is null"), false);
+        this.log = requireNonNull(log, "log is null");
     }
 
     /**
@@ -265,6 +280,10 @@ public class ScriptCompiler {
 
     Path cwd() {
         return ctx.cwd();
+    }
+
+    Logger logger() {
+        return log;
     }
 
     private void init() {
@@ -852,7 +871,7 @@ public class ScriptCompiler {
         }
 
         void remove(Node node) {
-            Log.debug("Removing %s, path: %s, expression: %s",
+            log.debug("Removing %s, path: %s, expression: %s",
                     node,
                     Maps.mapValue(path(node), v -> Value.toString(v)),
                     expression(node.parent()));

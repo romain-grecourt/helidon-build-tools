@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.FileChanges.DetectionType;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 
@@ -62,7 +62,8 @@ class MavenProjectSupplierTestIT {
     }
 
     private static FileTime touchFile(Path file) {
-        Log.info("sleeping 1.25 seconds before touching %s, mod time is %s", file.getFileName(), lastModifiedTime(file));
+        Logger.global().info("sleeping 1.25 seconds before touching %s, mod time is %s",
+                             file.getFileName(), lastModifiedTime(file));
         try {
             Thread.sleep(1250);
         } catch (InterruptedException e) {
@@ -74,7 +75,7 @@ class MavenProjectSupplierTestIT {
 
     private static FileTime lastModified(Path file) {
         FileTime result = lastModifiedTime(file);
-        Log.info("%s mod time is %s", file.getFileName(), result);
+        Logger.global().info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
 

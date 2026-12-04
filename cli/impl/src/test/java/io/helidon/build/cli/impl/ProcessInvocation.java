@@ -30,8 +30,10 @@ import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
 import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
-import io.helidon.build.common.ansi.AnsiTextStyle;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.location;
@@ -41,14 +43,14 @@ import static io.helidon.build.common.FileUtils.unique;
 class ProcessInvocation {
 
     static {
-        LogLevel.set(LogLevel.DEBUG);
+        Logger.global().level(Level.DEBUG);
     }
 
     static final LazyValue<String> CLI_JAR = new LazyValue<>(ProcessInvocation::cliJar);
     static final LazyValue<String> JAVA_BIN = new LazyValue<>(() -> requireJavaExecutable().toString());
 
     protected Path cwd;
-    protected String stdIn;
+    protected Path stdIn;
     protected List<String> args = List.of();
 
     ProcessInvocation args(String... args) {
@@ -61,33 +63,30 @@ class ProcessInvocation {
         return this;
     }
 
-    ProcessInvocation stdIn(String stdIn) {
+    ProcessInvocation stdIn(Path stdIn) {
         this.stdIn = stdIn;
         return this;
     }
 
     Monitor start() {
         List<String> cmd = new ArrayList<>();
-        cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-Duser.home=" + cwd, "-jar", CLI_JAR.get()));
+        cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-jar", CLI_JAR.get()));
         cmd.addAll(args);
         ensureDirectory(cwd);
         Recorder recorder = new Recorder();
         Path logFile = unique(cwd, "cli", ".log");
         try {
             PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-            Path stdInFile = null;
-            if (stdIn != null) {
-                stdInFile = Files.writeString(cwd.resolve("stdin.txt"), stdIn);
-            }
             ProcessMonitor processMonitor = ProcessMonitor.builder()
                     .processBuilder(new ProcessBuilder()
                             .command(cmd)
                             .directory(cwd.toFile()))
-                    .stdIn(stdInFile != null ? stdInFile.toFile() : null)
-                    .stdOut(PrintStreams.accept(printStream, recorder::record))
-                    .stdErr(PrintStreams.accept(printStream, recorder::record))
-                    .capture(true)
+                    .console(Console.builder().level(Logger.Level.INFO)
+                            .input(new java.io.ByteArrayInputStream(stdIn == null ? new byte[0] : Files.readAllBytes(stdIn)))
+                            .output(PrintStreams.accept(printStream, recorder::record))
+                            .error(PrintStreams.accept(printStream, recorder::record)).build().recording())
                     .build();
+            Logger.global().debug("Executing: " + String.join(" ", cmd));
             return new Monitor(processMonitor.start(), recorder, cwd);
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
@@ -115,7 +114,7 @@ class ProcessInvocation {
 
         MonitorException(String output, Exception cause) {
             super(cause);
-            this.output = AnsiTextStyle.strip(output);
+            this.output = AnsiEscapes.strip(output);
         }
 
         String output() {
@@ -123,10 +122,24 @@ class ProcessInvocation {
         }
     }
 
-    record Monitor(ProcessMonitor monitor, Recorder recorder, Path cwd) implements AutoCloseable {
+    static class Monitor implements AutoCloseable {
+        final ProcessMonitor monitor;
+        final Recorder recorder;
+        final Path cwd;
 
+        Monitor(ProcessMonitor monitor, Recorder recorder, Path cwd) {
+            this.monitor = monitor;
+            this.recorder = recorder;
+            this.cwd = cwd;
+        }
+
+        @SuppressWarnings("unused")
         String output() {
-            return AnsiTextStyle.strip(recorder.sb.toString());
+            return AnsiEscapes.strip(recorder.sb.toString());
+        }
+
+        Path cwd() {
+            return cwd;
         }
 
         @Override

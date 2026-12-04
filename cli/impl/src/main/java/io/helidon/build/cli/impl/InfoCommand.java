@@ -29,11 +29,11 @@ import io.helidon.build.cli.harness.Command;
 import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.GlobalOptions;
+import io.helidon.build.cli.harness.OutputHelper;
 import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.Time;
-import io.helidon.build.common.logging.Log;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.HELIDON_VERSION;
@@ -49,9 +49,6 @@ import static io.helidon.build.cli.impl.UserConfig.DEFAULT_PROJECT_NAME_KEY;
 import static io.helidon.build.cli.impl.VersionCommand.addProjectProperty;
 import static io.helidon.build.common.PrintStreams.DEVNULL;
 import static io.helidon.build.common.Strings.padding;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
-import static io.helidon.build.common.logging.Log.maxKeyWidth;
 
 /**
  * The {@code info} command.
@@ -62,6 +59,8 @@ public final class InfoCommand extends BaseCommand {
     private static final String EOL = System.lineSeparator();
     private static final int DEFAULT_BUILDER_SIZE = 2048;
     private static final int VERBOSE_BUILDER_SIZE = 16384;
+    private static final String EOL_MARKER = "~@~";
+    private static final String PAD = " ";
 
     @Creator
     InfoCommand(CommonOptions commonOptions) {
@@ -82,7 +81,7 @@ public final class InfoCommand extends BaseCommand {
         // User config
 
         Map<Object, Object> userConfigProps = new LinkedHashMap<>();
-        Map<String, String> properties = UserConfig.current().properties();
+        Map<String, String> properties = Config.userConfig().properties();
         properties.keySet()
                   .stream()
                   .filter(key -> !key.equals(DEFAULT_PROJECT_NAME_KEY))
@@ -172,16 +171,17 @@ public final class InfoCommand extends BaseCommand {
 
         // Log them all
 
-        int maxWidth = Math.max(maxKeyWidth(userConfigProps, buildProps, systemProps, envVars, projectProps), MIN_WIDTH);
+        int maxWidth = Math.max(OutputHelper.maxKeyWidth(
+                userConfigProps, buildProps, systemProps, envVars, projectProps), MIN_WIDTH);
         append(builder, "User Config", userConfigProps, maxWidth);
         append(builder, "Project Config", projectProps, maxWidth);
         append(builder, "General", buildProps, maxWidth);
 
         try {
-            PrintStream stdOut = PrintStreams.delegate(DEVNULL, (p, s) -> builder.append(s.replace("~@~", EOL)));
+            PrintStream stdOut = PrintStreams.delegate(DEVNULL, (p, s) -> builder.append(s.replace(EOL_MARKER, EOL)));
             Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, stdOut);
         } catch (Plugins.PluginFailed e) {
-            Log.error(e, "Unable to get system info");
+            context.logger().error(e, "Unable to get system info");
         }
         append(builder, "Metadata", metaProps, maxWidth);
         append(builder, "System Properties", systemProps, maxWidth);
@@ -190,7 +190,7 @@ public final class InfoCommand extends BaseCommand {
         if (!verbose) {
             appendLine(builder, "%nRun 'helidon info --verbose' for more detail.");
         }
-        Log.info(builder.toString());
+        context.console().out().print(builder.toString());
     }
 
     private List<String> pluginArgs(int maxWidth, boolean plain) {
@@ -229,10 +229,9 @@ public final class InfoCommand extends BaseCommand {
             appendLine(builder, "$(bold | %s)", header);
             appendLine(builder);
             map.forEach((key, value) -> {
-                key = key.toString().replace("%", "%%");
-                value = value.toString().replace("%", "%%");
-                String padding = padding(" ", maxKeyWidth, key.toString());
-                appendLine(builder, "%s %s %s", Italic.apply(key), padding, BoldBlue.apply(value));
+                String keyText = key.toString();
+                String padding = padding(PAD, maxKeyWidth, keyText);
+                appendLine(builder, "$(italic %s) %s $(bold,blue %s)", keyText, padding, value);
             });
         }
     }

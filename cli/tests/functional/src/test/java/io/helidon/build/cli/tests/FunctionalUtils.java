@@ -18,7 +18,7 @@ package io.helidon.build.cli.tests;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.PathFinder;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -37,7 +37,8 @@ class FunctionalUtils {
     static final LazyValue<String> CLI_DATA_URL = new LazyValue<>(FunctionalUtils::cliDataUrl);
     static final LazyValue<String> MAVEN_LOCAL_REPO = new LazyValue<>(FunctionalUtils::mavenLocalRepoUrl);
     static final LazyValue<String> CLI_VERSION = new LazyValue<>(() -> requiredProperty("cli.version"));
-    static final LazyValue<Path> EXECUTABLE_DIR = new LazyValue<>(() -> Path.of(requiredProperty("helidon.executable.directory")));
+    static final LazyValue<Path> EXECUTABLE_DIR =
+            new LazyValue<>(() -> Path.of(requiredProperty("helidon.executable.directory")));
 
     static final LazyValue<Path> CLI_NATIVE = new LazyValue<>(FunctionalUtils::cliNative);
     static final LazyValue<Path> CLI_ZIP = new LazyValue<>(FunctionalUtils::cliZip);
@@ -55,7 +56,7 @@ class FunctionalUtils {
 
     static Path cliInstallDir() {
         Path installDir = unique(location(FunctionalUtils.class).resolve("../install"), "helidon-cli");
-        Log.debug("Unzipping " + CLI_ZIP.get());
+        Logger.global().debug("Unzipping " + CLI_ZIP.get());
         unzip(CLI_ZIP.get(), installDir);
         return installDir;
     }

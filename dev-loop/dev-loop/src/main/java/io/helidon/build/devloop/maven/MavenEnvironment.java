@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.Strings;
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.lifecycle.DefaultLifecycles;
@@ -59,9 +60,10 @@ public class MavenEnvironment {
     private final BuildPluginManager pluginManager;
     private final MojoExecutor mojoExecutor;
     private final ProjectIndex projectIndex;
+    private final Logger log;
 
     /**
-     * Constructor.
+     * Constructor with a scoped diagnostic log.
      *
      * @param project The project.
      * @param session The session.
@@ -70,7 +72,8 @@ public class MavenEnvironment {
      * @param standardLifecycleDelegate The standard lifecycle mapping delegate.
      * @param lifecycleDelegates The lifecycle delegates, by phase.
      * @param buildPluginManager The build plugin manager.
-     * @param mojoExecutor The mojo executor
+     * @param mojoExecutor The mojo executor.
+     * @param log scoped diagnostic log
      */
     public MavenEnvironment(MavenProject project,
                             MavenSession session,
@@ -79,7 +82,8 @@ public class MavenEnvironment {
                             LifecycleMappingDelegate standardLifecycleDelegate,
                             Map<String, LifecycleMappingDelegate> lifecycleDelegates,
                             BuildPluginManager buildPluginManager,
-                            MojoExecutor mojoExecutor) {
+                            MojoExecutor mojoExecutor,
+                            Logger log) {
 
         // Initialize current session, making sure that current project is set
         session.setCurrentProject(project);
@@ -92,6 +96,7 @@ public class MavenEnvironment {
         this.lifecycleDelegates = lifecycleDelegates;
         this.pluginManager = buildPluginManager;
         this.mojoExecutor = mojoExecutor;
+        this.log = requireNonNull(log, "log is null");
     }
 
     /**
@@ -110,6 +115,15 @@ public class MavenEnvironment {
      */
     public MavenSession session() {
         return CurrentMavenSession.get();
+    }
+
+    /**
+     * Get the scoped diagnostic log.
+     *
+     * @return log
+     */
+    public Logger logger() {
+        return log;
     }
 
     /**
@@ -255,9 +269,9 @@ public class MavenEnvironment {
     /**
      * Returns the final mojo configuration, discarding all parameters that are not applicable to the mojo and injecting
      * the default values for any missing parameters.
-     *
-     * <em>NOTE</em>Copied/modified from {@code org.apache.maven.lifecycle.internal.DefaultLifecycleExecutionPlanCalculator}.
-     *
+     * <p>
+     * <em>NOTE:</em> Copied/modified from {@code org.apache.maven.lifecycle.internal.DefaultLifecycleExecutionPlanCalculator}.
+     * </p>
      * @param mojoDescriptor The mojo descriptor. Must not be {@code null}.
      * @param executionConfiguration The execution configuration. Must not be {@code null}.
      * @return The final configuration.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,7 @@ import java.util.Objects;
 import io.helidon.build.cli.harness.CommandContext.ExitAction;
 import io.helidon.build.cli.harness.CommandParser.CommandParserException;
 import io.helidon.build.common.Proxies;
-import io.helidon.build.common.ansi.AnsiConsoleInstaller;
+import io.helidon.build.common.console.Console;
 
 /**
  * Command runner.
@@ -29,6 +29,10 @@ public final class CommandRunner {
 
     private final CommandParser parser;
     private final CommandContext context;
+    private CommandModel resolvedCommand;
+    private CommandParser.Resolver commandResolver;
+    private CommandParserException commandError;
+    private boolean initialized;
 
     /**
      * Create a new instance.
@@ -48,7 +52,10 @@ public final class CommandRunner {
      * @return this runner
      */
     public CommandRunner initProxy() {
-        Proxies.setProxyPropertiesFromEnv();
+        initializeOutput();
+        try (Console.Binding ignored = Console.bind(context.console())) {
+            Proxies.setProxyPropertiesFromEnv();
+        }
         return this;
     }
 
@@ -58,25 +65,36 @@ public final class CommandRunner {
      * @return this runner
      */
     public ExitAction execute() {
-        parser.error().ifPresentOrElse(context::error, this::doExecute);
+        initializeOutput();
+        try (Console.Binding ignored = Console.bind(context.console())) {
+            parser.error().ifPresentOrElse(context::error, this::doExecute);
+        }
         return context.exitAction();
     }
 
-    /**
-     * Execute the current command from the parser.
-     */
-    private void doExecute() {
-        parser.commandName().ifPresentOrElse(this::doExecuteCommandName, this::printUsage);
+    private void initializeOutput() {
+        if (!initialized) {
+            initialized = true;
+            resolvedCommand = parser.commandName().isEmpty() ? new UsageCommand()
+                    : parser.commandName().flatMap(context::command).map(this::mapHelp).orElse(null);
+            if (resolvedCommand != null) {
+                try {
+                    commandResolver = parser.parseCommand(resolvedCommand);
+                    context.properties().putAll(commandResolver.properties());
+                } catch (CommandParserException e) {
+                    commandError = e;
+                }
+            }
+            context.initializeOutput();
+        }
     }
 
-    /**
-     * Execute the command represented by the given name.
-     *
-     * @param command command name
-     */
-    private void doExecuteCommandName(String command) {
-        context.command(command).map(this::mapHelp)
-               .ifPresentOrElse(this::doExecuteCommand, () -> context.commandNotFoundError(command));
+    private void doExecute() {
+        if (resolvedCommand == null) {
+            context.commandNotFoundError(parser.commandName().orElseThrow());
+        } else {
+            doExecuteCommand(resolvedCommand);
+        }
     }
 
     /**
@@ -85,22 +103,12 @@ public final class CommandRunner {
      * @param command command to execute
      */
     private void doExecuteCommand(CommandModel command) {
-        CommandParser.Resolver globalResolver = parser.globalResolver();
-        if (context.richTextDisabled()) {
-            AnsiConsoleInstaller.disable();
-        }
-        if (globalResolver.resolve(GlobalOptions.VERBOSE_FLAG_INFO)) {
-            context.verbosity(CommandContext.Verbosity.VERBOSE);
-        } else if (globalResolver.resolve(GlobalOptions.DEBUG_FLAG_INFO)) {
-            context.verbosity(CommandContext.Verbosity.DEBUG);
-        } else {
-            context.verbosity(CommandContext.Verbosity.NORMAL);
-        }
         try {
-            CommandParser.Resolver resolver = parser.parseCommand(command);
-            context.properties().putAll(resolver.properties());
-            context.properties().forEach((key, value) -> System.setProperty((String) key, (String) value));
-            command.createExecution(resolver).execute(context);
+            if (commandError != null) {
+                throw commandError;
+            }
+            context.applyProperties();
+            command.createExecution(commandResolver).execute(context);
         } catch (CommandParserException ex) {
             context.error("%s%nSee '%s %s --help'", ex.getMessage(), context.cliName(), command.command().name());
         } catch (Throwable t) {
@@ -116,13 +124,6 @@ public final class CommandRunner {
      */
     private CommandModel mapHelp(CommandModel command) {
         return parser.globalResolver().resolve(GlobalOptions.HELP_FLAG_INFO) ? new HelpCommand() : command;
-    }
-
-    /**
-     * No command provided, print the usage.
-     */
-    private void printUsage() {
-        doExecuteCommand(new UsageCommand());
     }
 
     /**

@@ -17,7 +17,6 @@ package io.helidon.build.common.maven;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -28,16 +27,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.Requirements;
-import io.helidon.build.common.ansi.AnsiConsoleInstaller;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.findExecutableInPath;
 import static io.helidon.build.common.FileUtils.javaHome;
@@ -45,11 +41,6 @@ import static io.helidon.build.common.FileUtils.listFiles;
 import static io.helidon.build.common.FileUtils.requireDirectory;
 import static io.helidon.build.common.FileUtils.requireJavaExecutable;
 import static io.helidon.build.common.OSType.CURRENT_OS;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
-import static io.helidon.build.common.ansi.AnsiConsoleInstaller.IS_HELIDON_CHILD_PROCESS;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Red;
 import static java.io.File.pathSeparatorChar;
 import static java.util.Objects.requireNonNull;
 
@@ -58,8 +49,11 @@ import static java.util.Objects.requireNonNull;
  */
 public class MavenCommand {
 
+    private static final Logger LOG = Logger.global();
     private static final String EOL = System.lineSeparator();
-    private static final PrintStream RED_STDERR = PrintStreams.apply(STDERR, Red::apply);
+    private static final String HELIDON_CHILD_PROCESS_PROPERTY = "helidon.child.process";
+    private static final String LEGACY_ANSI_FORCE_PROPERTY = "jansi.force";
+    private static final boolean IS_HELIDON_CHILD_PROCESS = Boolean.getBoolean(HELIDON_CHILD_PROCESS_PROPERTY);
     private static final String MAVEN_BINARY_NAME = CURRENT_OS.mavenExec();
     private static final String MAVEN_HOME_VAR = "MAVEN_HOME";
     private static final String MVN_HOME_VAR = "MVN_HOME";
@@ -79,10 +73,7 @@ public class MavenCommand {
     private final String name;
     private final ProcessBuilder processBuilder;
     private final int maxWaitSeconds;
-    private final PrintStream stdOut;
-    private final PrintStream stdErr;
-    private final Predicate<String> filter;
-    private final Function<String, String> transform;
+    private final Console console;
     private final Runnable beforeShutdown;
     private final Runnable afterShutdown;
 
@@ -99,10 +90,7 @@ public class MavenCommand {
         this.name = builder.description;
         this.processBuilder = builder.processBuilder;
         this.maxWaitSeconds = builder.maxWaitSeconds;
-        this.stdOut = builder.stdOut;
-        this.stdErr = builder.stdErr;
-        this.filter = builder.filter;
-        this.transform = builder.transform;
+        this.console = builder.console;
         this.beforeShutdown = builder.beforeShutdown;
         this.afterShutdown = builder.afterShutdown;
     }
@@ -218,11 +206,23 @@ public class MavenCommand {
      * @throws IllegalStateException If the installed version does not meet the requirement.
      */
     public static void requireMavenVersion(MavenVersion requiredMinimumVersion) {
+        requireMavenVersion(requiredMinimumVersion, LOG);
+    }
+
+    /**
+     * Check that the installed Maven version is at least the given minimum.
+     *
+     * @param requiredMinimumVersion required minimum version
+     * @param log scoped log
+     * @throws IllegalStateException if the installed version does not meet the requirement
+     */
+    public static void requireMavenVersion(MavenVersion requiredMinimumVersion, Logger log) {
+        requireNonNull(log, "log is null");
         // This catches if we can find the mvn executable or not. We want to
         // catch this error independently of getting the maven version (since
         // getting the maven version is fragile).
         Path executable = mavenExecutable();
-        Log.debug("Found maven executable " + executable);
+        log.debug("Found maven executable " + executable);
 
         MavenVersion installed;
         try {
@@ -231,7 +231,7 @@ public class MavenCommand {
             // Could not determine the Maven version. The code to do so is fragile and is known
             // not to work in some environments (especially where shims are involved). So
             // don't fail if we can't determine the maven version.
-            Log.debug("Could not determine Maven version: " + ex
+            log.debug("Could not determine Maven version: " + ex
                     + " Assuming version is acceptable.");
             return;
         }
@@ -249,17 +249,13 @@ public class MavenCommand {
     public ProcessMonitor start() throws Exception {
         // Fork process and wait for its completion
         if (name != null) {
-            Log.info("%s", Bold.apply(name));
+            console.logger().info("$(bold %s)", name);
         }
         return ProcessMonitor.builder()
                              .processBuilder(processBuilder)
-                             .stdOut(stdOut)
-                             .stdErr(stdErr)
-                             .filter(filter)
-                             .transform(transform)
+                             .console(console)
                              .beforeShutdown(beforeShutdown)
                              .afterShutdown(afterShutdown)
-                             .capture(false)
                              .build()
                              .start();
     }
@@ -303,8 +299,6 @@ public class MavenCommand {
         private static final String MAVEN_DEBUG_OPTS_VAR = "MAVEN_DEBUG_OPTS";
         private static final int SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
         private static final String DEBUG_OPT_PREFIX = "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:";
-        private static final String LOG_LEVEL_PROPERTY = "log.level";
-        private static final String LOG_LEVEL = System.getProperty(LOG_LEVEL_PROPERTY);
         private static final MavenVersion DEFAULT_MINIMUM = MavenVersion.toMavenVersion("3.6.0");
         private static final String DEBUG_PORT_PROPERTY = "mvn.debug.port";
         private static final String CHILD_DEBUG_PORT_PROPERTY = "mvn.child.debug.port";
@@ -313,13 +307,9 @@ public class MavenCommand {
         private String description;
         private Path directory;
         private List<String> mavenArgs;
-        private boolean verbose;
         private int debugPort;
         private int maxWaitSeconds;
-        private PrintStream stdOut;
-        private PrintStream stdErr;
-        private Predicate<String> filter = line -> true;
-        private Function<String, String> transform = Function.identity();
+        private Console console = Console.global();
         private Runnable beforeShutdown = () -> {};
         private Runnable afterShutdown = () -> {};
         private MavenVersion requiredMinimumVersion;
@@ -423,13 +413,12 @@ public class MavenCommand {
         }
 
         /**
-         * Sets verbose output.
-         *
-         * @param verbose {@code true} for verbose (i.e. {@code --debug}) maven output.
-         * @return This instance, for chaining.
+         * Set the console owning Maven process I/O and diagnostics.
+         * @param console console
+         * @return this builder
          */
-        public Builder verbose(boolean verbose) {
-            this.verbose = verbose;
+        public Builder console(Console console) {
+            this.console = requireNonNull(console);
             return this;
         }
 
@@ -441,50 +430,6 @@ public class MavenCommand {
          */
         public Builder debugPort(int debugPort) {
             this.debugPort = debugPort;
-            return this;
-        }
-
-        /**
-         * Sets the print stream for process {@code stdout}.
-         *
-         * @param stdOut The handler.
-         * @return This builder.
-         */
-        public Builder stdOut(PrintStream stdOut) {
-            this.stdOut = stdOut;
-            return this;
-        }
-
-        /**
-         * Sets the print stream for process {@code stderr}.
-         *
-         * @param stdErr The handler.
-         * @return This builder.
-         */
-        public Builder stdErr(PrintStream stdErr) {
-            this.stdErr = stdErr;
-            return this;
-        }
-
-        /**
-         * Sets a filter for all process output.
-         *
-         * @param filter The filter.
-         * @return This builder.
-         */
-        public Builder filter(Predicate<String> filter) {
-            this.filter = filter;
-            return this;
-        }
-
-        /**
-         * Sets a transformer for all process output.
-         *
-         * @param transform The transformer.
-         * @return This instance, for chaining.
-         */
-        public Builder transform(Function<String, String> transform) {
-            this.transform = transform;
             return this;
         }
 
@@ -538,6 +483,8 @@ public class MavenCommand {
          * @return The command.
          */
         public MavenCommand build() {
+            boolean ansi = console.ansi();
+            Logger.Level level = console.logger().level();
             prepare();
 
             // Create the command
@@ -545,23 +492,22 @@ public class MavenCommand {
             List<String> command = new ArrayList<>();
             command.add(executable == null ? DEFAULT_MAVEN_EXEC : executable.toString());
             command.addAll(mavenArgs);
-            if (verbose) {
+            if (level == Logger.Level.DEBUG) {
                 command.add("--debug");
             }
-            if (LOG_LEVEL != null) {
-                command.add("-D" + LOG_LEVEL_PROPERTY + "=" + LOG_LEVEL);
-            }
+            command.add("-D" + Logger.LEVEL_PROPERTY + "=" + level.name());
+            command.add("-D" + Console.ANSI_PROPERTY + "=" + ansi);
+            command.add("-D" + LEGACY_ANSI_FORCE_PROPERTY + "=" + ansi);
             if (DEFAULT_CHILD_DEBUG_PORT > 0) {
                 command.add("-D" + CHILD_DEBUG_PORT_PROPERTY + "=" + DEFAULT_CHILD_DEBUG_PORT);
             }
-            if (!AnsiConsoleInstaller.areAnsiEscapesEnabled()) {
+            if (!ansi) {
                 command.add("--batch-mode");
             }
 
             // Create the process builder
 
             processBuilder = new ProcessBuilder()
-                    .redirectInput(ProcessBuilder.Redirect.INHERIT)
                     .directory(directory.toFile())
                     .command(command);
 
@@ -581,10 +527,12 @@ public class MavenCommand {
                 mavenOpts = addMavenOption(DEBUG_OPT_PREFIX + debugPort, mavenOpts);
             }
 
-            // Ensure that the Ansi configuration in the child process is set correctly.
+            // Ensure that the ANSI configuration in the child process is set correctly.
             // Must use MAVEN_OPTS since properties are checked prior to maven's processing of the command-line -D options.
 
-            mavenOpts = addMavenOption(AnsiConsoleInstaller.childProcessArgument(), mavenOpts);
+            mavenOpts = addMavenOption("-D" + HELIDON_CHILD_PROCESS_PROPERTY + "=true", mavenOpts);
+            mavenOpts = addMavenOption("-D" + Console.ANSI_PROPERTY + "=" + ansi, mavenOpts);
+            mavenOpts = addMavenOption("-D" + LEGACY_ANSI_FORCE_PROPERTY + "=" + ansi, mavenOpts);
 
             env.put(MAVEN_OPTS_VAR, mavenOpts);
 
@@ -608,16 +556,12 @@ public class MavenCommand {
 
         private void prepare() {
             if (executable == null) {
-                requireMavenVersion(requiredMinimumVersion);
+                try (Console.Binding ignored = Console.bind(console)) {
+                    requireMavenVersion(requiredMinimumVersion);
+                }
             }
             requireNonNull(directory, "directory required");
             requireJavaExecutable();
-            if (stdOut == null) {
-                stdOut = STDOUT;
-            }
-            if (stdErr == null) {
-                stdErr = RED_STDERR;
-            }
         }
     }
 }

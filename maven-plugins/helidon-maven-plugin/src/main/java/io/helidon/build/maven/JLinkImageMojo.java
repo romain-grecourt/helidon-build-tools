@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.linker.Configuration;
 import io.helidon.build.linker.JavaRuntime;
 import io.helidon.build.linker.Linker;
@@ -29,6 +31,7 @@ import io.helidon.build.linker.Linker;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -42,6 +45,9 @@ import org.apache.maven.project.MavenProject;
         defaultPhase = LifecyclePhase.PACKAGE,
         requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class JLinkImageMojo extends AbstractMojo {
+
+    @Component
+    private Logger logger;
 
     /**
      * The Maven project this mojo executes on.
@@ -130,7 +136,7 @@ public class JLinkImageMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         if (skipJavaImage) {
-            getLog().info("Skipping execution.");
+            logger.info("Skipping execution.");
             return;
         }
         final Path buildDir = buildDirectory.toPath();
@@ -152,7 +158,7 @@ public class JLinkImageMojo extends AbstractMojo {
                                                 .maxAppStartSeconds(maxAppStartSeconds)
                                                 .replace(true)
                                                 .build();
-            Linker.linker(config).link();
+            Linker.linker(config, Console.global(), logger).link();
         } catch (Exception e) {
             throw new MojoExecutionException("Image generation error", e);
         }

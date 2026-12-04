@@ -21,7 +21,8 @@ import java.nio.file.Path;
 import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.common.RequirementFailure;
 import io.helidon.build.common.Requirements;
-import io.helidon.build.common.RichTextRenderer;
+import io.helidon.build.common.ansi.RichText;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
 import io.helidon.build.common.maven.MavenModel;
 import io.helidon.build.common.maven.MavenModel.Parent;
@@ -34,7 +35,7 @@ import static io.helidon.build.common.FileUtils.requireJavaExecutable;
 import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 
 /**
- * Command assertions with message strings formatted via {@link RichTextRenderer#render(String, Object...)}.
+ * Command assertions with message strings formatted before {@link RichText#render(String) rendering}.
  */
 public class CommandRequirements {
 
@@ -82,8 +83,8 @@ public class CommandRequirements {
      *
      * @throws RequirementFailure If the installed version does not meet the requirement.
      */
-    static void requireMinimumMavenVersion() {
-        MavenCommand.requireMavenVersion(MINIMUM_REQUIRED_MAVEN_VERSION);
+    static void requireMinimumMavenVersion(Logger log) {
+        MavenCommand.requireMavenVersion(MINIMUM_REQUIRED_MAVEN_VERSION, log);
     }
 
     /**

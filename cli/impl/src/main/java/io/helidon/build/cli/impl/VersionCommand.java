@@ -22,8 +22,7 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.cli.harness.Command;
 import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.cli.harness.OutputHelper;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.HELIDON_VERSION;
@@ -31,8 +30,7 @@ import static io.helidon.build.cli.common.ProjectConfig.PROJECT_FLAVOR;
 import static io.helidon.build.cli.common.ProjectConfig.PROJECT_RESOURCEDIRS;
 import static io.helidon.build.cli.common.ProjectConfig.PROJECT_VERSION;
 import static io.helidon.build.cli.common.ProjectConfig.RESOURCE_INCLUDE_EXCLUDE_SEPARATOR;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
+import static io.helidon.build.common.Strings.padding;
 
 /**
  * The {@code version} command.
@@ -71,7 +69,11 @@ final class VersionCommand extends BaseCommand {
             // message has already been logged
         }
 
-        Log.log(LogLevel.INFO, map, Italic, BoldBlue);
+        int maxWidth = OutputHelper.maxKeyWidth(map);
+        StringBuilder output = new StringBuilder();
+        map.forEach((key, value) -> output.append(String.format("$(italic %s) %s $(bold,blue %s)%n",
+                key, padding(" ", maxWidth, key.toString()), value)));
+        context.console().out().print(output.toString());
     }
 
     /**

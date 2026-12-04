@@ -31,7 +31,6 @@
 
     <modules>
         <module>common</module>
-        <module>ansi</module>
         <module>maven</module>
         <module>maven-logging</module>
         <module>maven-plugin</module>

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,6 @@ package io.helidon.build.devloop.maven;
 
 import java.io.PrintStream;
 
-import io.helidon.build.common.logging.Log;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildStep;
 
@@ -99,7 +98,7 @@ public class MavenGoal implements BuildStep {
      * @throws Exception if an error occurs.
      */
     public void execute() throws Exception {
-        Log.debug("Executing %s", this);
+        environment.logger().debug("Executing %s", this);
         environment.execute(execution);
     }
 

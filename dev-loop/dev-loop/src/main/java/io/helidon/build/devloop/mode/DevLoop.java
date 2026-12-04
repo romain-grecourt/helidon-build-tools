@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildLoop;
 import io.helidon.build.devloop.BuildMonitor;
@@ -33,32 +34,22 @@ import io.helidon.build.devloop.ProjectSupplier;
 import io.helidon.build.devloop.maven.DevLoopBuildConfig;
 import io.helidon.build.devloop.maven.EmbeddedMavenExecutor;
 
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldRed;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldYellow;
 import static io.helidon.build.devloop.BuildMonitor.NextAction.CONTINUE;
 import static io.helidon.build.devloop.BuildMonitor.NextAction.EXIT;
 import static io.helidon.build.devloop.BuildMonitor.NextAction.WAIT_FOR_CHANGE;
 import static io.helidon.build.devloop.BuildType.Incremental;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_APPLICATION_FAILED;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_BUILD_COMPLETED;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_BUILD_FAILED;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_BUILD_STARTING;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_FAILED;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_HEADER;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_PROJECT_CHANGED;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_START;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_STYLED_MESSAGE_PREFIX;
+import static java.util.Objects.requireNonNull;
 
 /**
  * A development loop that manages application lifecycle based on events from a {@link BuildLoop}.
  */
 public class DevLoop {
     private final boolean terminalMode;
+    private final Console console;
     private final BuildExecutor buildExecutor;
     private final ProjectSupplier projectSupplier;
     private final boolean initialClean;
+    private final Logger log;
 
     /**
      * Create a dev loop.
@@ -77,8 +68,39 @@ public class DevLoop {
                    List<String> appJvmArgs,
                    List<String> appArgs,
                    DevLoopBuildConfig config) {
+        this(rootDir, projectSupplier, initialClean, terminalMode, appJvmArgs, appArgs, config, Console.global());
+    }
+
+    /**
+     * Create a dev loop with captured output configuration.
+     *
+     * @param rootDir Project's root.
+     * @param projectSupplier Project supplier.
+     * @param initialClean Clean flag.
+     * @param terminalMode {@code true} for terminal output.
+     * @param appJvmArgs The application JVM arguments.
+     * @param appArgs The application arguments.
+     * @param config The build config.
+     * @param console console used for application and terminal output
+     */
+    public DevLoop(Path rootDir,
+                   ProjectSupplier projectSupplier,
+                   boolean initialClean,
+                   boolean terminalMode,
+                   List<String> appJvmArgs,
+                   List<String> appArgs,
+                   DevLoopBuildConfig config,
+                   Console console) {
         this.terminalMode = terminalMode;
-        DevLoopMonitor monitor = new DevLoopMonitor(terminalMode, projectSupplier.buildFileName(), appJvmArgs, appArgs, config);
+        requireNonNull(console, "console is null");
+        this.console = console;
+        this.log = console.logger();
+        DevLoopMonitor monitor = new DevLoopMonitor(terminalMode,
+                                                    projectSupplier.buildFileName(),
+                                                    appJvmArgs,
+                                                    appArgs,
+                                                    config,
+                                                    console);
         this.buildExecutor = new EmbeddedMavenExecutor(rootDir, monitor);
         this.initialClean = initialClean;
         this.projectSupplier = projectSupplier;
@@ -91,15 +113,14 @@ public class DevLoop {
      * @throws Exception If a problem is found.
      */
     public void start(int maxWaitInSeconds) throws Exception {
-        BuildLoop loop = newLoop(buildExecutor, initialClean, false);
+        BuildLoop loop = newLoop(buildExecutor, initialClean);
         run(loop, maxWaitInSeconds);
     }
 
     static class DevLoopMonitor implements BuildMonitor {
         private static final int ON_READY_DELAY = 1000;
         private static final int BUILD_FAIL_DELAY = 1000;
-        private static final String HEADER = Bold.apply(DEV_LOOP_HEADER);
-        private static final String LOG_PREFIX = DEV_LOOP_STYLED_MESSAGE_PREFIX + " ";
+        private static final String LOG_PREFIX = "| ";
 
         private final boolean terminalMode;
         private final String buildFileName;
@@ -111,12 +132,15 @@ public class DevLoop {
         private final AtomicInteger remainingFullBuildFailures;
         private final AtomicInteger remainingIncrementalBuildFailures;
         private final AtomicInteger remainingApplicationFailures;
+        private final Console console;
+        private final Logger log;
 
         private DevLoopMonitor(boolean terminalMode,
                                String buildFileName,
                                List<String> appJvmArgs,
                                List<String> appArgs,
-                               DevLoopBuildConfig config) {
+                               DevLoopBuildConfig config,
+                               Console console) {
             this.terminalMode = terminalMode;
             this.buildFileName = buildFileName;
             this.appJvmArgs = appJvmArgs;
@@ -124,13 +148,25 @@ public class DevLoop {
             this.remainingFullBuildFailures = new AtomicInteger(config.fullBuild().maxBuildFailures());
             this.remainingIncrementalBuildFailures = new AtomicInteger(config.incrementalBuild().maxBuildFailures());
             this.remainingApplicationFailures = new AtomicInteger(config.maxApplicationFailures());
+            this.console = console;
+            this.log = console.logger();
+        }
+
+        @Override
+        public java.io.PrintStream stdOut() {
+            return console.out().raw();
+        }
+
+        @Override
+        public java.io.PrintStream stdErr() {
+            return console.err().raw();
         }
 
         private void header() {
             if (terminalMode) {
-                Log.info(HEADER);
+                log.info("$(bold helidon dev)");
             } else {
-                Log.info();
+                log.info();
             }
         }
 
@@ -145,16 +181,16 @@ public class DevLoop {
 
         private void log(String message, Object... args) {
             if (terminalMode) {
-                Log.info(LOG_PREFIX + message, args);
+                log.info(LOG_PREFIX + message, args);
             } else {
-                Log.info(message, args);
+                log.info(message, args);
             }
         }
 
         @Override
         public void onChanged(int cycleNumber, ChangeType type) {
             header();
-            log("%s", BoldBlue.apply(type + " " + DEV_LOOP_PROJECT_CHANGED));
+            log("$(BLUE %s changed)", type);
             lastChangeType = type;
             ensureStop();
         }
@@ -162,13 +198,13 @@ public class DevLoop {
         @Override
         public void onBuildStart(int cycleNumber, BuildType type) {
             if (type == BuildType.Skipped) {
-                log("%s", BoldBlue.apply("up to date"));
+                log("$(BLUE up to date)");
             } else {
-                String operation = cycleNumber == 0 ? DEV_LOOP_BUILD_STARTING : "re" + DEV_LOOP_BUILD_STARTING;
+                String operation = cycleNumber == 0 ? "building" : "rebuilding";
                 if (type == Incremental) {
-                    log("%s (%s)", BoldBlue.apply(operation), type);
+                    log("$(BLUE %s) (%s)", operation, type);
                 } else {
-                    log("%s", BoldBlue.apply(operation));
+                    log("$(BLUE %s)", operation);
                 }
                 buildStartTime = System.currentTimeMillis();
             }
@@ -179,14 +215,14 @@ public class DevLoop {
             if (type != BuildType.Skipped) {
                 long elapsedTime = System.currentTimeMillis() - buildStartTime;
                 float elapsedSeconds = elapsedTime / 1000F;
-                String operation = cycleNumber == 0 ? "build " : "rebuild ";
-                log("%s (%.1f seconds)", BoldBlue.apply(operation + DEV_LOOP_BUILD_COMPLETED), elapsedSeconds);
+                String operation = cycleNumber == 0 ? "build" : "rebuild";
+                log("$(BLUE %s completed) (%.1f seconds)", operation, elapsedSeconds);
             }
         }
 
         @Override
         public long onBuildFail(int cycleNumber, BuildType type, Throwable error) {
-            return onFailure(DEV_LOOP_BUILD_FAILED, type, lastChangeType) ? BUILD_FAIL_DELAY : -1L;
+            return onFailure("build failed", type, lastChangeType) ? BUILD_FAIL_DELAY : -1L;
         }
 
         private boolean onFailure(String controlMessage, BuildType buildType, ChangeType changeType) {
@@ -200,17 +236,17 @@ public class DevLoop {
                 } else {
                     message = "waiting for changes";
                 }
-                log("%s", BoldYellow.apply(message));
+                log("$(YELLOW %s)", message);
                 return true;
             } else {
-                log("%s", BoldYellow.apply("exiting, max failures reached"));
+                log("$(YELLOW exiting, max failures reached)");
                 return false;
             }
         }
 
         private void stop(String controlMessage) {
-            Log.info();
-            log("%s", BoldRed.apply(controlMessage));
+            log.info();
+            log("$(RED %s)", controlMessage);
             ensureStop();
         }
 
@@ -227,7 +263,11 @@ public class DevLoop {
         @Override
         public long onReady(int cycleNumber, Project project) {
             if (projectExecutor == null) {
-                projectExecutor = new ProjectExecutor(project, terminalMode ? LOG_PREFIX : null, appJvmArgs, appArgs);
+                projectExecutor = new ProjectExecutor(project,
+                                                      terminalMode ? LOG_PREFIX : null,
+                                                      appJvmArgs,
+                                                      appArgs,
+                                                      console);
                 projectExecutor.start();
             }
             return ON_READY_DELAY;
@@ -240,10 +280,10 @@ public class DevLoop {
             } else if (projectExecutor.isRunning()) {
                 return CONTINUE;
             } else if (projectExecutor.shouldExit()) {
-                stop(DEV_LOOP_APPLICATION_FAILED);
+                stop("failed");
                 return EXIT;
             } else if (projectExecutor.hasStdErrMessage()) {
-                if (onFailure(DEV_LOOP_APPLICATION_FAILED, null, null)) {
+                if (onFailure("failed", null, null)) {
                     return WAIT_FOR_CHANGE;
                 } else {
                     return EXIT;
@@ -255,8 +295,8 @@ public class DevLoop {
 
         @Override
         public void onLoopFail(int cycleNumber, Throwable error) {
-            Log.info();
-            log("%s %s", BoldRed.apply(DEV_LOOP_FAILED), error.getMessage());
+            log.info();
+            log("$(RED loop failed) %s", error.getMessage());
         }
 
         @Override
@@ -273,21 +313,22 @@ public class DevLoop {
         }
     }
 
-    private BuildLoop newLoop(BuildExecutor executor, boolean initialClean, boolean watchBinariesOnly) {
+    private BuildLoop newLoop(BuildExecutor executor, boolean initialClean) {
         return BuildLoop.builder()
+                        .console(console)
                         .buildExecutor(executor)
                         .clean(initialClean)
-                        .watchBinariesOnly(watchBinariesOnly)
+                        .watchBinariesOnly(false)
                         .projectSupplier(projectSupplier)
                         .build();
     }
 
     private void run(BuildLoop loop, int maxWaitSeconds) throws InterruptedException, TimeoutException {
         if (terminalMode) {
-            Log.info(DEV_LOOP_START);
+            log.info("loop started");
         }
         loop.start();
-        Log.debug("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
+        log.debug("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
         if (!loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS)) {
             loop.stop(0L);
             throw new TimeoutException("While waiting for loop completion");

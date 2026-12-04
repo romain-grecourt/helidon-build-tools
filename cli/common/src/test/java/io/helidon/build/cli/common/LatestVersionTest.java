@@ -22,7 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,11 +43,11 @@ class LatestVersionTest {
 
     private static Path latestFile(String fileName) {
         Path file = resourceAsPath("/latest-files/" + fileName, LatestVersionTest.class);
-        Log.info("%n----- Testing latest file '" + fileName + "' -----%n");
+        Logger.global().info("%n----- Testing latest file '" + fileName + "' -----%n");
         try {
             Files.readAllLines(file, StandardCharsets.UTF_8)
-                 .forEach(line -> Log.info("    " + line));
-            Log.info("%n-------------------------------------------");
+                 .forEach(line -> Logger.global().info("    " + line));
+            Logger.global().info("%n-------------------------------------------");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

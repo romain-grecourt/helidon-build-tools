@@ -36,19 +36,14 @@ import java.util.stream.IntStream;
 
 import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OSType;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.RichTextRenderer;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogFormatter;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.lastModifiedSeconds;
 import static io.helidon.build.common.FileUtils.requireDirectory;
 import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.OSType.CURRENT_OS;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
 import static java.util.Objects.requireNonNull;
 
@@ -64,6 +59,8 @@ public class StartScript {
     private final Path scriptFile;
     private final String script;
     private final int maxAppStartSeconds;
+    private final Console console;
+    private final Logger log;
 
     /**
      * Returns a new builder.
@@ -79,6 +76,8 @@ public class StartScript {
         this.scriptFile = builder.scriptFile;
         this.script = builder.script;
         this.maxAppStartSeconds = builder.maxAppStartSeconds;
+        this.console = builder.console;
+        this.log = builder.log;
     }
 
     /**
@@ -131,15 +130,15 @@ public class StartScript {
         }
         command.add(scriptFile.toString());
         command.addAll(Arrays.asList(args));
-        Log.debug("Commands: %s", command.toString());
+        log.debug("Commands: %s", command.toString());
         processBuilder.command(command);
         processBuilder.directory(root.toFile());
         ProcessMonitor monitor = ProcessMonitor.builder()
                 .processBuilder(processBuilder)
-                .stdOut(PrintStreams.apply(STDOUT, LogFormatter.of(LogLevel.INFO)))
-                .stdErr(PrintStreams.apply(STDERR, LogFormatter.of(LogLevel.WARN)))
-                .transform(transform)
-                .capture(true)
+                .console(Console.builder(console)
+                        .output(console.out().lines(line -> true, transform))
+                        .error(console.err().lines(line -> true, transform))
+                        .build().recording())
                 .build();
         try {
             monitor.execute(maxAppStartSeconds, TimeUnit.SECONDS);
@@ -166,8 +165,7 @@ public class StartScript {
                     && stdErr.contains("Execution")
                     && stdErr.contains("Policies")) {
 
-                    //noinspection SpellCheckingInspection
-                    throw new RuntimeException(RichTextRenderer.render(
+                    throw new RuntimeException(console.render(String.format(
                             "Generated %s script failed."
                             + "%n%n"
                             + "$(bold To enable script execution, run the following command: )"
@@ -176,7 +174,7 @@ public class StartScript {
                             + "RemoteSigned)"
                             + "%n%n"
                             + "$(bold and answer 'Y' if prompted.)",
-                            scriptFile.getFileName()));
+                            scriptFile.getFileName())));
                 } else {
                     throw new RuntimeException(String.format("Generated %s script failed.", scriptFile.getFileName()));
                 }
@@ -490,6 +488,8 @@ public class StartScript {
         private Path scriptFile;
         private String script;
         private int maxAppStartSeconds = Configuration.DEFAULT_MAX_APP_START_SECONDS;
+        private Console console;
+        private Logger log;
 
         private Builder() {
         }
@@ -623,6 +623,28 @@ public class StartScript {
         }
 
         /**
+         * Sets the console used for process output.
+         *
+         * @param console console
+         * @return builder
+         */
+        public Builder console(Console console) {
+            this.console = requireNonNull(console, "console is null");
+            return this;
+        }
+
+        /**
+         * Sets the scoped diagnostic log.
+         *
+         * @param log log
+         * @return builder
+         */
+        public Builder logger(Logger log) {
+            this.log = requireNonNull(log, "log is null");
+            return this;
+        }
+
+        /**
          * Builds and returns the instance.
          *
          * @return The instance.
@@ -634,6 +656,12 @@ public class StartScript {
             }
             if (mainJar == null) {
                 throw new IllegalStateException("mainJar is required");
+            }
+            if (console == null) {
+                console = Console.global();
+            }
+            if (log == null) {
+                log = Logger.create(console);
             }
             this.scriptFile = scriptInstallDirectory.resolve(SCRIPT_FILE_NAME);
             this.config = toConfig();

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,6 @@
 
 package io.helidon.build.cli.harness;
 
-import java.io.PrintStream;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -26,25 +25,26 @@ import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 import io.helidon.build.cli.harness.CommandModel.CommandInfo;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Requirements;
-import io.helidon.build.common.ansi.AnsiTextStyle;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ansi.PlainText;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Red;
-import static io.helidon.build.common.logging.LogLevel.ERROR;
-import static io.helidon.build.common.logging.LogLevel.INFO;
-import static io.helidon.build.common.logging.LogLevel.VERBOSE;
-import static io.helidon.build.common.logging.LogLevel.WARN;
+import static io.helidon.build.common.logging.Logger.Level.VERBOSE;
 
 /**
  * The command context.
  */
 public final class CommandContext {
+
+    private enum ExitMessageType {
+        REQUIREMENT,
+        WARNING,
+        ERROR
+    }
 
     /**
      * Verbosity levels.
@@ -106,6 +106,9 @@ public final class CommandContext {
     private final Properties properties;
     private final InternalOptions internalOptions;
     private final boolean embedded;
+    private Console console;
+    private Logger log;
+    private boolean outputInitialized;
     private Verbosity verbosity;
     private ExitAction exitAction;
     private CommandParser parser;
@@ -113,15 +116,19 @@ public final class CommandContext {
 
     @SuppressWarnings("CopyConstructorMissesField")
     CommandContext(CommandContext parent) {
-        this(parent.registry, parent.internalOptions, parent.embedded);
+        this(parent.registry, parent.internalOptions, parent.embedded, parent.console);
+        this.log = parent.log;
+        this.outputInitialized = parent.outputInitialized;
+        this.verbosity = parent.verbosity;
     }
 
-    CommandContext(CommandRegistry registry, InternalOptions internalOptions, boolean embedded) {
+    CommandContext(CommandRegistry registry, InternalOptions internalOptions, boolean embedded, Console console) {
         this.registry = Objects.requireNonNull(registry, "registry is null");
         this.exitAction = new ExitAction();
         this.properties = new Properties();
         this.internalOptions = internalOptions != null ? internalOptions : InternalOptions.EMPTY;
         this.embedded = embedded;
+        this.console = console;
     }
 
     /**
@@ -215,55 +222,73 @@ public final class CommandContext {
          */
         @SuppressFBWarnings
         public void runExitAction() {
-            switch (exitAction.status) {
-                case FAILURE:
-                    if (failure != null) {
-                        Requirements.toFailure(failure).ifPresentOrElse(ce -> {
-                            if (AnsiTextStyle.isStyled(ce.getMessage())) {
-                                exit(ce.getMessage(), null, INFO, 1);
-                            } else {
-                                exit(Red.apply(ce.getMessage()), null, INFO, 1);
-                            }
-                        }, () -> exit(failure.getMessage(), failure, ERROR, 1));
-                    } else {
-                        exit(message, null, ERROR, 1);
-                    }
-                    break;
-                case WARNING:
-                    exit(message, null, WARN, 0);
-                    break;
-                default:
-                    exit(null, null, INFO, 0);
+            try (Console.Binding ignored = Console.bind(console)) {
+                switch (exitAction.status) {
+                    case FAILURE:
+                        if (failure != null) {
+                            Requirements.toFailure(failure).ifPresentOrElse(
+                                    ce -> exit(ce.getMessage(), null, ExitMessageType.REQUIREMENT, 1),
+                                    () -> exit(failure.getMessage(), failure, ExitMessageType.ERROR, 1));
+                        } else {
+                            exit(message, null, ExitMessageType.ERROR, 1);
+                        }
+                        break;
+                    case WARNING:
+                        exit(message, null, ExitMessageType.WARNING, 0);
+                        break;
+                    default:
+                        exit(null, null, ExitMessageType.REQUIREMENT, 0);
+                }
             }
         }
 
-        private void exit(String message, Throwable thrown, LogLevel level, int statusCode) {
+        private void exit(String message, Throwable thrown, ExitMessageType type, int statusCode) {
             String errorMessage = errorMessage(message, thrown);
             if (errorMessage != null) {
-                if (LogLevel.isVerbose()) {
-                    Log.info();
+                if (verbosity != Verbosity.NORMAL) {
+                    console.err().println();
                 }
-                if (AnsiTextStyle.isStyled(message)) {
-                    Log.info(message);
+                if (thrown != null && parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO)) {
+                    thrown.printStackTrace(console.err().raw());
+                    console.err().flush();
                 } else {
-                    if (thrown != null && parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO)) {
-                        PrintStream stdErr = richTextDisabled() ? STDERR : PrintStreams.apply(STDERR, Red::apply);
-                        thrown.printStackTrace(stdErr);
-                    } else {
-                        Log.log(level, thrown, message);
-                    }
+                    console.err().println(formatExitMessage(errorMessage, type));
                 }
-                if (LogLevel.isVerbose()) {
-                    Log.info();
+                if (verbosity != Verbosity.NORMAL) {
+                    console.err().println();
                 }
             }
             if (embedded) {
                 if (statusCode != 0) {
-                    throw new Error(AnsiTextStyle.strip(message), thrown);
+                    throw new Error(PlainText.get().render(errorMessage), thrown);
                 }
             } else {
                 System.exit(statusCode);
             }
+        }
+
+        private String formatExitMessage(String message, ExitMessageType type) {
+            switch (type) {
+                case REQUIREMENT:
+                    return message.contains("$(") ? message : "$(red " + escapeRichText(message) + ")";
+                case WARNING:
+                    return console.ansi() ? "$(bold,yellow warning: )" + message : "WARNING: " + message;
+                case ERROR:
+                    if (console.ansi()) {
+                        return "$(red error: )$(italic,red " + richTextContent(message) + ")";
+                    }
+                    return "ERROR: " + message;
+                default:
+                    throw new IllegalStateException("unknown exit message type: " + type);
+            }
+        }
+
+        private String richTextContent(String message) {
+            return message.contains("$(") ? message : escapeRichText(message);
+        }
+
+        private String escapeRichText(String message) {
+            return message.replace(")", "\\)");
         }
 
         private String errorMessage(String message, Throwable error) {
@@ -280,6 +305,7 @@ public final class CommandContext {
             }
             return message;
         }
+
     }
 
     /**
@@ -317,6 +343,71 @@ public final class CommandContext {
      */
     public GlobalOptions globalOptions() {
         return globalOptions;
+    }
+
+    /**
+     * Get the command console.
+     *
+     * @return command console
+     * @throws IllegalStateException if command output is not initialized
+     */
+    public Console console() {
+        if (console == null) {
+            throw new IllegalStateException("console is not initialized");
+        }
+        return console;
+    }
+
+    /**
+     * Get the scoped command log.
+     *
+     * @return scoped log
+     * @throws IllegalStateException if command output is not initialized
+     */
+    public Logger logger() {
+        if (log == null) {
+            throw new IllegalStateException("log is not initialized");
+        }
+        return log;
+    }
+
+    void initializeOutput() {
+        if (outputInitialized) {
+            return;
+        }
+        applyProperties();
+        CommandParser.Resolver resolver = parser.globalResolver();
+        if (resolver.resolve(GlobalOptions.VERBOSE_FLAG_INFO)) {
+            verbosity(Verbosity.VERBOSE);
+        } else if (resolver.resolve(GlobalOptions.DEBUG_FLAG_INFO)) {
+            verbosity(Verbosity.DEBUG);
+        } else {
+            verbosity(Verbosity.NORMAL);
+        }
+        Console source = console == null ? Console.current() : console;
+        boolean ansi = source.ansi();
+        String configured = properties.getProperty(Console.ANSI_PROPERTY);
+        String legacy = properties.getProperty("jansi.force");
+        if ("true".equalsIgnoreCase(legacy) || "true".equalsIgnoreCase(configured)) {
+            ansi = true;
+        } else if ("false".equalsIgnoreCase(configured)) {
+            ansi = false;
+        }
+        Level level = logLevel(verbosity);
+        if (verbosity == Verbosity.NORMAL && properties.containsKey(Logger.LEVEL_PROPERTY)) {
+            level = Level.valueOf(properties.getProperty(Logger.LEVEL_PROPERTY).toUpperCase(java.util.Locale.ROOT));
+        }
+        console = Console.builder(source).ansi(ansi && !richTextDisabled()).level(level).build();
+        log = console.logger();
+        outputInitialized = true;
+    }
+
+    void applyProperties() {
+        properties.forEach((key, value) -> {
+            if (!Logger.LEVEL_PROPERTY.equals(key) && !Console.ANSI_PROPERTY.equals(key) && !"jansi.force".equals(key)) {
+                System.setProperty((String) key, (String) value);
+            }
+        });
     }
 
     /**
@@ -462,29 +553,30 @@ public final class CommandContext {
      *
      * @param verbosity verbosity value
      */
-    @SuppressWarnings("checkstyle:AvoidNestedBlocks")
     void verbosity(Verbosity verbosity) {
         this.verbosity = verbosity;
-        LogLevel level;
+        Level level = logLevel(verbosity);
+        if (log != null) {
+            log.level(level);
+        }
+    }
+
+    private static Level logLevel(Verbosity verbosity) {
+        Level level;
         switch (verbosity) {
-            case DEBUG: {
-                level = LogLevel.DEBUG;
+            case DEBUG:
+                level = Level.DEBUG;
                 break;
-            }
-            case VERBOSE: {
+            case VERBOSE:
                 level = VERBOSE;
                 break;
-            }
-            case NORMAL: {
-                level = (INFO);
+            case NORMAL:
+                level = Level.INFO;
                 break;
-            }
-            default: {
+            default:
                 throw new RuntimeException("unknown verbosity: " + verbosity);
-            }
         }
-        LogLevel.set(level);
-        System.setProperty(LogLevel.LEVEL_PROPERTY, level.name());
+        return level;
     }
 
     /**
@@ -537,6 +629,7 @@ public final class CommandContext {
         private boolean embedded;
         private Class<?> cliClass;
         private BiFunction<String, String, String> lookup;
+        private Console console;
 
         Builder() {
         }
@@ -547,10 +640,9 @@ public final class CommandContext {
          * @param lookup function used to lookup internal options
          * @return this builder
          */
-        @SuppressWarnings("unchecked")
         public T optionLookup(BiFunction<String, String, String> lookup) {
             this.lookup = lookup;
-            return (T) this;
+            return self();
         }
 
         /**
@@ -559,10 +651,9 @@ public final class CommandContext {
          * @param cliClass class
          * @return this builder
          */
-        @SuppressWarnings("unchecked")
         public T cliClass(Class<?> cliClass) {
             this.cliClass = cliClass;
-            return (T) this;
+            return self();
         }
 
         /**
@@ -571,10 +662,22 @@ public final class CommandContext {
          * @param embedded {@code true} if embedded mode
          * @return this builder
          */
-        @SuppressWarnings("unchecked")
         public T embedded(boolean embedded) {
             this.embedded = embedded;
-            return (T) this;
+            return self();
+        }
+
+        /**
+         * Set a preconfigured console.
+         *
+         * <p>Each invocation derives its own logging and rendering settings.
+         *
+         * @param console console
+         * @return this builder
+         */
+        public T console(Console console) {
+            this.console = Objects.requireNonNull(console, "console is null");
+            return self();
         }
 
         /**
@@ -584,7 +687,12 @@ public final class CommandContext {
          */
         protected CommandContext buildContext() {
             CommandRegistry registry = CommandRegistry.load(cliClass);
-            return new CommandContext(registry, new InternalOptions(lookup), embedded);
+            return new CommandContext(registry, new InternalOptions(lookup), embedded, console);
+        }
+
+        @SuppressWarnings("unchecked")
+        private T self() {
+            return (T) this;
         }
     }
 }

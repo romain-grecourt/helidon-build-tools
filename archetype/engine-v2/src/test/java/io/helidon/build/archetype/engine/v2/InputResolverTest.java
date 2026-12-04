@@ -16,7 +16,11 @@
 
 package io.helidon.build.archetype.engine.v2;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +34,7 @@ import io.helidon.build.archetype.engine.v2.InputResolver.InteractiveResolver;
 import io.helidon.build.archetype.engine.v2.InputResolver.InvalidInputException;
 import io.helidon.build.archetype.engine.v2.Node.Visitor;
 import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
+import io.helidon.build.common.console.Console;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,6 +58,7 @@ import static io.helidon.build.archetype.engine.v2.Nodes.variables;
 import static io.helidon.build.common.FileUtils.location;
 import static io.helidon.build.common.FileUtils.resourceAsPath;
 import static io.helidon.build.common.Strings.normalizeNewLines;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -67,6 +73,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Tests {@link InputResolver}.
  */
 class InputResolverTest {
+
+    @Test
+    void testInteractiveOutputFollowsAnsiConfiguration() {
+        Node step = step("step", inputText("text-input").attribute("default", "value1"));
+        assertThat(promptOutput(step, false), not(containsString("\033[")));
+        assertThat(promptOutput(step, true), containsString("\033["));
+    }
 
     @Test
     void testEnumOption() {
@@ -615,6 +628,15 @@ class InputResolverTest {
         byte[] bytes = userInput != null ? userInput.getBytes() : new byte[0];
         ScriptInvoker.invoke(node, context, new InteractiveResolver(context, new ByteArrayInputStream(bytes)));
         return context;
+    }
+
+    private static String promptOutput(Node node, boolean ansi) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        PrintStream stream = new PrintStream(output, false, UTF_8);
+        Console console = Console.builder().input(new BufferedReader(new StringReader(System.lineSeparator()))).output(stream).error(stream).ansi(ansi).build();
+        Context context = new Context();
+        ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
+        return output.toString(UTF_8);
     }
 
     static void invoke(String path, Context context) {

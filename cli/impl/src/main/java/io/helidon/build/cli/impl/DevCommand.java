@@ -25,30 +25,16 @@ import io.helidon.build.cli.harness.CommandContext.Verbosity;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.PrintStreams.PrintStreamAdapter;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.ansi.AnsiConsoleInstaller;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.common.maven.MavenCommand;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_CLI_PLUGIN_VERSION_PROPERTY;
-import static io.helidon.build.cli.harness.CommandContext.Verbosity.DEBUG;
 import static io.helidon.build.cli.harness.CommandContext.Verbosity.NORMAL;
 import static io.helidon.build.cli.impl.CommandRequirements.requireMinimumMavenVersion;
 import static io.helidon.build.cli.impl.CommandRequirements.requireValidMavenProjectConfig;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBrightGreen;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Red;
-import static io.helidon.build.common.ansi.ConsoleUtils.clearScreen;
-import static io.helidon.build.common.ansi.ConsoleUtils.hideCursor;
-import static io.helidon.build.common.ansi.ConsoleUtils.rewriteLine;
-import static io.helidon.build.common.ansi.ConsoleUtils.showCursor;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_HEADER;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_STYLED_MESSAGE_PREFIX;
 import static java.lang.System.currentTimeMillis;
 
 /**
@@ -56,11 +42,6 @@ import static java.lang.System.currentTimeMillis;
  */
 @Command(name = "dev", description = "Continuous application development")
 public final class DevCommand extends BaseCommand {
-
-    private static final String HEADER = "%n" + Bold.apply(DEV_LOOP_HEADER + " %s ");
-    private static final String STARTING = BoldBrightGreen.apply("starting");
-    private static final String EXITING = BoldBrightGreen.apply("exiting");
-    private static final PrintStream RED_STDERR = PrintStreams.apply(STDERR, Red::apply);
 
     private final CommonOptions commonOptions;
     private final boolean clean;
@@ -129,7 +110,7 @@ public final class DevCommand extends BaseCommand {
 
     @Override
     protected void assertPreconditions() {
-        requireMinimumMavenVersion();
+        requireMinimumMavenVersion(logger());
         requireValidMavenProjectConfig(commonOptions);
     }
 
@@ -143,7 +124,7 @@ public final class DevCommand extends BaseCommand {
         String defaultPluginVersion = defaultHelidonPluginVersion(pluginVersion, useCurrentPluginVersion);
         String cliPluginVersion = cliPluginVersion(defaultPluginVersion);
         if (cliPluginVersion != null) {
-            Log.verbose("Using CLI plugin version %s", cliPluginVersion);
+            logger().verbose("Using CLI plugin version %s", cliPluginVersion);
             devGoal += ":" + cliPluginVersion;
             // Pass along the version so that the loop can specify it when doing full builds
             cliPluginVersionProperty = String.format("-D%s=%s", HELIDON_CLI_PLUGIN_VERSION_PROPERTY, cliPluginVersion);
@@ -159,28 +140,28 @@ public final class DevCommand extends BaseCommand {
 
         Verbosity verbosity = context.verbosity();
         boolean terminalMode = verbosity == NORMAL;
+        Console console = context.console();
         if (terminalMode) {
-            clearScreen();
-            printState(STARTING, false);
-            terminalModeOutput = new TerminalModeOutput();
+            new TerminalControl(console).clearScreen();
+            printState("starting", false);
+            terminalModeOutput = new TerminalModeOutput(console);
         }
 
         // Execute helidon-maven-cli-plugin to enter dev loop
 
         PrintStream stdOut = terminalMode
                 ? terminalModeOutput
-                : STDOUT;
+                : console.out().raw();
 
         Predicate<String> filter = terminalMode
                 ? terminalModeOutput
                 : DevCommand::printAllLines;
 
         MavenCommand.builder()
-                    .beforeShutdown(DevCommand::exiting)
-                    .verbose(verbosity == DEBUG)
-                    .stdOut(stdOut)
-                    .stdErr(RED_STDERR)
-                    .filter(filter)
+                    .beforeShutdown(this::exiting)
+                    .console(Console.builder(console)
+                            .output(Console.builder(console).output(stdOut).build().out().lines(filter, line -> line))
+                            .error(console.err().lines(filter, line -> line)).build())
                     .addArgument(devGoal)
                     .addArgument("-Ddev.clean=" + clean)
                     .addArgument("-Ddev.fork=" + fork)
@@ -194,14 +175,18 @@ public final class DevCommand extends BaseCommand {
                     .execute();
     }
 
-    private static void exiting() {
-        showCursor();
-        printState(EXITING, true);
+    private void exiting() {
+        new TerminalControl(console()).showCursor();
+        printState("exiting", true);
     }
 
-    private static void printState(String state, boolean newline) {
-        STDOUT.printf(newline ? HEADER + "%n" : HEADER, state);
-        STDOUT.flush();
+    private void printState(String state, boolean newline) {
+        String message = String.format("%n$(bold helidon dev) $(bold,bright,green %s)", state);
+        if (newline) {
+            message += System.lineSeparator();
+        }
+        console().out().print(message);
+        console().out().flush();
     }
 
     private static boolean printAllLines(String line) {
@@ -221,7 +206,6 @@ public final class DevCommand extends BaseCommand {
                 "  . "
         };
 
-        private final boolean ansiEnabled;
         private boolean debugger;
         private long lastProgressMillis;
         private int progressIndex;
@@ -236,9 +220,10 @@ public final class DevCommand extends BaseCommand {
         private boolean insertLine;
         private boolean appendLine;
         private boolean insertLineIfError;
+        private final Console console;
 
-        private TerminalModeOutput() {
-            this.ansiEnabled = AnsiConsoleInstaller.areAnsiEscapesEnabled();
+        private TerminalModeOutput(Console console) {
+            this.console = console;
         }
 
         @Override
@@ -248,14 +233,13 @@ public final class DevCommand extends BaseCommand {
                     clearProgressIndicator();
                     if (skipHeader) {
                         skipHeader = false;
-                        STDOUT.println();
+                        console.out().println();
                     } else {
                         header(line);
                     }
-                    STDOUT.flush();
+                    console.out().flush();
                     return false;
-                } else if (line.startsWith(DEV_LOOP_STYLED_MESSAGE_PREFIX)
-                           || line.startsWith("|")) {
+                } else if (line.startsWith("|")) {
                     if (line.contains("building")) {
                         insertLineIfError = true;
                         building = true;
@@ -266,8 +250,7 @@ public final class DevCommand extends BaseCommand {
                     } else if (line.contains("starting")) {
                         appendLine = true;
                         building = false;
-                    } else if (line.contains("build failed")
-                               || line.contains("failed")) {
+                    } else if (line.contains("failed")) {
                         insertLine = true;
                         building = false;
                     }
@@ -285,8 +268,7 @@ public final class DevCommand extends BaseCommand {
                     buildFailed = true;
                     building = false;
                     return false;
-                } else if (line.contains("BUILD SUCCESS")
-                           || line.contains("[Help")) {
+                } else if (line.contains("BUILD SUCCESS") || line.contains("[Help")) {
                     suspendOutput();
                     building = false;
                     buildFailed = false;
@@ -296,7 +278,7 @@ public final class DevCommand extends BaseCommand {
                 }
             } else if (line.endsWith("loop started")) {
                 devLoopStarted = true;
-                insertLine = !ansiEnabled;
+                insertLine = !console.ansi();
                 return false;
             } else if (line.startsWith("Listening for transport")) {
                 debugger = true;
@@ -320,7 +302,7 @@ public final class DevCommand extends BaseCommand {
                     }
                 }
                 insertLine = true;
-                insertLineIfError = ansiEnabled;
+                insertLineIfError = console.ansi();
                 return true;
             } else {
                 return false;
@@ -338,18 +320,18 @@ public final class DevCommand extends BaseCommand {
         private void updateProgress(String line) {
             if (!progressCompleted) {
                 if (debugger) {
-                    STDOUT.println();
+                    console.out().println();
                     progressCompleted = true;
                 } else if (!skipHeader) {
                     if (line.contains("Downloading from")) {
-                        header(Bold.apply(DEV_LOOP_HEADER));
-                        STDOUT.print(DEV_LOOP_STYLED_MESSAGE_PREFIX + BoldBlue.apply(" downloading artifacts "));
-                        STDOUT.flush();
+                        header("$(bold helidon dev)");
+                        console.out().print("$(bold |) $(bold,blue  downloading artifacts ");
+                        console.out().flush();
                         skipHeader = true;
                         progressStarted = false;
                     }
                 }
-                if (ansiEnabled) {
+                if (console.ansi()) {
                     updateProgressIndicator();
                 }
             }
@@ -360,12 +342,12 @@ public final class DevCommand extends BaseCommand {
             if (progressStarted) {
                 final long elapsedMillis = currentMillis - lastProgressMillis;
                 if (elapsedMillis >= 100L) {
-                    rewriteLine(SPINNER[progressIndex++]);
+                    new TerminalControl(console).rewriteLine(SPINNER[progressIndex++]);
                 }
             } else {
-                hideCursor();
-                STDOUT.print(SPINNER[progressIndex++]);
-                STDOUT.flush();
+                new TerminalControl(console).hideCursor();
+                console.out().print(SPINNER[progressIndex++]);
+                console.out().flush();
                 progressStarted = true;
             }
             if (progressIndex == SPINNER.length) {
@@ -378,18 +360,21 @@ public final class DevCommand extends BaseCommand {
             if (progressStarted) {
                 final int charsToClear = SPINNER[0].length();
                 final String blank = " ".repeat(charsToClear);
-                rewriteLine(charsToClear, blank);
-                showCursor();
+                new TerminalControl(console).rewriteLine(charsToClear, blank);
+                new TerminalControl(console).showCursor();
                 progressCompleted = true;
             }
         }
 
         private void header(String line) {
-            if (clearScreen()) {
-                STDOUT.println();
-                STDOUT.println(line);
+            StringBuilder output = new StringBuilder();
+            if (new TerminalControl(console).clearScreen()) {
+                output.append(System.lineSeparator())
+                        .append(line)
+                        .append(System.lineSeparator());
             }
-            STDOUT.println();
+            output.append(System.lineSeparator());
+            console.out().print(output.toString());
         }
 
         private static String errorMessage(String line) {
@@ -397,7 +382,8 @@ public final class DevCommand extends BaseCommand {
                 int levelEnd = line.indexOf("]");
                 if (levelEnd > 0) {
                     String level = line.substring(0, levelEnd);
-                    if (level.contains("ERROR") || level.contains("FATAL")) {
+                    if (level.contains("ERROR")
+                        || level.contains("FATAL")) {
                         return line.substring(levelEnd + 2);
                     }
                 }
@@ -412,23 +398,23 @@ public final class DevCommand extends BaseCommand {
             }
             if (!line.isBlank()) {
                 if (insertLine) {
-                    STDOUT.println();
+                    console.out().raw().println();
                     insertLine = false;
                 }
                 if (line.startsWith("[")) {
                     String errorMessage = errorMessage(line);
                     if (Strings.isValid(errorMessage)) {
                         if (insertLineIfError) {
-                            System.out.println();
+                            console.out().raw().println();
                             insertLineIfError = false;
                         }
-                        STDOUT.println(errorMessage);
+                        console.out().raw().println(errorMessage);
                     }
                 } else {
-                    STDOUT.print(line);
+                    console.out().raw().print(line);
                 }
                 if (appendLine) {
-                    STDOUT.println();
+                    console.out().raw().println();
                     appendLine = false;
                 }
             }
@@ -436,7 +422,7 @@ public final class DevCommand extends BaseCommand {
 
         @Override
         public void flush() {
-            STDOUT.flush();
+            console.out().flush();
         }
     }
 }

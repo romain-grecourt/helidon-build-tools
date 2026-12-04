@@ -25,7 +25,6 @@ import io.helidon.build.common.maven.MavenCommand;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_CLI_PLUGIN_VERSION_PROPERTY;
 import static io.helidon.build.cli.common.CliProperties.HELIDON_PLUGIN_VERSION_PROPERTY;
-import static io.helidon.build.cli.harness.CommandContext.Verbosity.DEBUG;
 import static io.helidon.build.cli.impl.CommandRequirements.requireMinimumMavenVersion;
 import static io.helidon.build.cli.impl.CommandRequirements.requireValidMavenProjectConfig;
 
@@ -66,7 +65,7 @@ public final class BuildCommand extends BaseCommand {
 
     @Override
     protected void assertPreconditions() {
-        requireMinimumMavenVersion();
+        requireMinimumMavenVersion(logger());
         requireValidMavenProjectConfig(commonOptions);
     }
 
@@ -85,7 +84,7 @@ public final class BuildCommand extends BaseCommand {
                                                    .addOptionalArgument(pluginVersionProperty)
                                                    .addOptionalArgument(cliPluginVersionProperty)
                                                    .addArguments(context.propertyArgs(true))
-                                                   .verbose(context.verbosity() == DEBUG)
+                                                   .console(context.console())
                                                    .directory(commonOptions.project());
         switch (buildMode) {
             case PLAIN:

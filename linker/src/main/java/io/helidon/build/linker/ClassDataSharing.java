@@ -28,10 +28,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.OSType;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.logging.LogFormatter;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.javaExecutableInDir;
@@ -39,8 +38,6 @@ import static io.helidon.build.common.FileUtils.requireDirectory;
 import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.OSType.CURRENT_OS;
 import static io.helidon.build.common.PrintStreams.DEVNULL;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.linker.Configuration.DEFAULT_MAX_APP_START_SECONDS;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
 import static java.util.Objects.requireNonNull;
@@ -138,6 +135,8 @@ public final class ClassDataSharing {
         private List<String> args = List.of();
         private String exitOnStartedValue = "!";
         private int maxWaitSeconds = DEFAULT_MAX_APP_START_SECONDS;
+        private Console console;
+        private Logger log;
 
         private Builder() {
         }
@@ -285,6 +284,28 @@ public final class ClassDataSharing {
         }
 
         /**
+         * Sets the console used for process output.
+         *
+         * @param console console
+         * @return builder
+         */
+        public Builder console(Console console) {
+            this.console = requireNonNull(console, "console is null");
+            return this;
+        }
+
+        /**
+         * Sets the scoped diagnostic log.
+         *
+         * @param log log
+         * @return builder
+         */
+        public Builder logger(Logger log) {
+            this.log = requireNonNull(log, "log is null");
+            return this;
+        }
+
+        /**
          * Build the instance.
          *
          * @return The instance.
@@ -292,6 +313,12 @@ public final class ClassDataSharing {
          */
         public ClassDataSharing build() throws Exception {
             requireNonNull(jri, "java home required");
+            if (console == null) {
+                console = Console.global();
+            }
+            if (log == null) {
+                log = Logger.create(console);
+            }
             if (mainJar == null && applicationModule == null) {
                 throw new IllegalStateException("Either application jar or module name required");
             } else if (mainJar != null && applicationModule != null) {
@@ -406,8 +433,8 @@ public final class ClassDataSharing {
             PrintStream stdOut;
             PrintStream stdErr;
             if (logOutput) {
-                stdOut = PrintStreams.apply(STDOUT, LogFormatter.of(LogLevel.DEBUG));
-                stdErr = PrintStreams.apply(STDERR, LogFormatter.of(LogLevel.WARN));
+                stdOut = console.out().raw();
+                stdErr = console.err().raw();
             } else {
                 stdOut = DEVNULL;
                 stdErr = DEVNULL;
@@ -415,11 +442,15 @@ public final class ClassDataSharing {
             ProcessMonitor.builder()
                           .description(action)
                           .processBuilder(processBuilder)
-                          .stdOut(stdOut)
-                          .stdErr(stdErr)
-                          .filter(Builder::filter)
+                          .console(filteredConsole(stdOut, stdErr))
                           .build()
                           .execute(maxWaitSeconds, TimeUnit.SECONDS);
+        }
+
+        private Console filteredConsole(PrintStream out, PrintStream err) {
+            Console destination = Console.builder(console).output(out).error(err).build();
+            return Console.builder(destination).output(destination.out().lines(Builder::filter, line -> line))
+                    .error(destination.err().lines(Builder::filter, line -> line)).build();
         }
 
         private static boolean filter(String line) {

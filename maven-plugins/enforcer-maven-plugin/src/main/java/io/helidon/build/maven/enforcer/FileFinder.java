@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.maven.enforcer.GitIgnore.create;
 
@@ -39,17 +39,20 @@ import static io.helidon.build.maven.enforcer.GitIgnore.create;
  * Configuration of discovery of files to check.
  */
 public class FileFinder {
+    private static final Logger GLOBAL_LOG = Logger.global();
     private static final DateTimeFormatter YEAR_FORMATTER = DateTimeFormatter.ofPattern("yyyy");
 
     private final String currentYear = YEAR_FORMATTER.format(ZonedDateTime.now());
     private final Path repositoryRoot;
     private final boolean useGit;
     private final boolean honorGitIgnore;
+    private final Logger log;
 
     private FileFinder(Builder builder) {
         useGit = builder.useGit;
         honorGitIgnore = builder.honorGitIgnore;
         repositoryRoot = builder.repositoryRoot;
+        log = builder.log;
     }
 
     /**
@@ -69,11 +72,11 @@ public class FileFinder {
      */
     public FoundFiles findFiles(Path basePath) {
         // find repository root if not configured
-        Path gitRepoDir = (repositoryRoot == null ? GitCommands.repositoryRoot(basePath) : repositoryRoot);
+        Path gitRepoDir = (repositoryRoot == null ? GitCommands.repositoryRoot(basePath, log) : repositoryRoot);
 
         List<FileMatcher> excludes = new ArrayList<>();
         if (honorGitIgnore) {
-            excludes.add(create(gitRepoDir));
+            excludes.add(create(gitRepoDir, log));
         }
 
         Set<FileRequest> foundFiles;
@@ -84,9 +87,9 @@ public class FileFinder {
         List<Path> renamed = new ArrayList<>();
 
         if (useGit) {
-            locallyModified = GitCommands.locallyModified(gitRepoDir, basePath, currentYear, renamed);
+            locallyModified = GitCommands.locallyModified(gitRepoDir, basePath, currentYear, renamed, log);
             foundFiles = new HashSet<>(locallyModified);
-            foundFiles.addAll(GitCommands.gitTracked(gitRepoDir, basePath));
+            foundFiles.addAll(GitCommands.gitTracked(gitRepoDir, basePath, log));
         } else {
             foundFiles = findAllFiles(gitRepoDir, basePath);
             locallyModified = foundFiles;
@@ -154,24 +157,24 @@ public class FileFinder {
 
         // file may have been deleted from GIT (or locally)
         if (!Files.exists(file.path())) {
-            Log.debug("File " + file.relativePath() + " does not exist, ignoring.");
+            log.debug("File " + file.relativePath() + " does not exist, ignoring.");
             return false;
         }
 
         for (FileMatcher exclude : excludes) {
             if (exclude.matches(file)) {
-                Log.debug("Excluding " + file.relativePath());
+                log.debug("Excluding " + file.relativePath());
                 return false;
             }
         }
 
         if (renamedPaths.contains(file.path())) {
-            Log.debug("File " + file.relativePath() + " has been renamed, ignoring.");
+            log.debug("File " + file.relativePath() + " has been renamed, ignoring.");
             return false;
         }
 
         if (Files.isSymbolicLink(file.path())) {
-            Log.debug("File " + file.relativePath() + " is a symbolic link, ignoring.");
+            log.debug("File " + file.relativePath() + " is a symbolic link, ignoring.");
             return false;
         }
 
@@ -185,6 +188,7 @@ public class FileFinder {
         private Path repositoryRoot;
         private boolean useGit = true;
         private boolean honorGitIgnore = true;
+        private Logger log = GLOBAL_LOG;
 
         private Builder() {
         }
@@ -217,6 +221,17 @@ public class FileFinder {
          */
         public Builder repositoryRoot(Path repositoryRoot) {
             this.repositoryRoot = repositoryRoot;
+            return this;
+        }
+
+        /**
+         * Sets the scoped diagnostic log.
+         *
+         * @param log log
+         * @return updated builder
+         */
+        public Builder logger(Logger log) {
+            this.log = java.util.Objects.requireNonNull(log);
             return this;
         }
 

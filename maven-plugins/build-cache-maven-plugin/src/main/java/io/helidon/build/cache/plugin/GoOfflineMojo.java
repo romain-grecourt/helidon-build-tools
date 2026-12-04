@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2024, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,10 +35,9 @@ import java.util.stream.Stream;
 
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenModel;
-import io.helidon.build.common.maven.logging.PlexusLoggerHolder;
 import io.helidon.build.common.maven.plugin.MavenArtifact;
 import io.helidon.build.common.maven.plugin.MavenFilters;
 
@@ -78,8 +77,7 @@ import static java.util.stream.Collectors.toMap;
 public class GoOfflineMojo extends AbstractMojo {
 
     @Component
-    @SuppressWarnings("unused")
-    private PlexusLoggerHolder plexusLogHolder;
+    private Logger logger;
 
     /**
      * The entry point to Aether.
@@ -238,7 +236,7 @@ public class GoOfflineMojo extends AbstractMojo {
     @Override
     public void execute() {
         if (skip) {
-            Log.info("processing is skipped.");
+            logger.info("processing is skipped.");
             return;
         }
 
@@ -282,10 +280,10 @@ public class GoOfflineMojo extends AbstractMojo {
                     }
                     MavenArtifact pom = resolve(artifact.pom(), e.repos);
                     if (pom != null) {
-                        Log.debug("Resolving for traversal: %s, requests: %s", artifact, requests);
+                        logger.debug("Resolving for traversal: %s, requests: %s", artifact, requests);
                         MavenProject project = effectivePom(pom.file());
                         if (project != null) {
-                            Log.info("Traversing %s", pom);
+                            logger.info("Traversing %s", pom);
                             List<ResolvableArtifacts> downstream = collect(project, true, includeDeps, false, false, false);
                             downstream.forEach(stack::push);
                         }
@@ -323,7 +321,7 @@ public class GoOfflineMojo extends AbstractMojo {
                     .filter(p -> pomScanningFilter.test(p))
                     .map(it -> {
                         Path file = it.resolve("pom.xml");
-                        Log.debug("Reading model: %s", file);
+                        logger.debug("Reading model: %s", file);
                         return Map.entry(MavenModel.read(file), Lists.of(file));
                     })
                     .filter(it -> pomFilter.test(it.getKey()))
@@ -335,7 +333,7 @@ public class GoOfflineMojo extends AbstractMojo {
 
     private MavenArtifact resolve(MavenArtifact artifact, Set<RemoteRepository> repositories) {
         try {
-            Log.debug("Resolving artifact: %s, repositories: %s", artifact, repositories);
+            logger.debug("Resolving artifact: %s, repositories: %s", artifact, repositories);
             ArtifactRequest request = new ArtifactRequest();
             request.setArtifact(artifact.toAetherArtifact());
             request.setRepositories(new ArrayList<>(repositories));
@@ -345,14 +343,15 @@ public class GoOfflineMojo extends AbstractMojo {
             if (failOnError) {
                 throw new RuntimeException(ex);
             }
-            Log.log(LogLevel.DEBUG, ex, "Unable to resolve artifact: %s, repositories: %s", artifact, repositories);
+            logger.log(Level.DEBUG, ex,
+                                      "Unable to resolve artifact: %s, repositories: %s", artifact, repositories);
             return null;
         }
     }
 
     private List<MavenArtifact> resolve(List<MavenArtifact> artifacts, Set<RemoteRepository> repositories) {
         try {
-            Log.debug("Resolving artifacts: %s, repositories: %s", artifacts, repositories);
+            logger.debug("Resolving artifacts: %s, repositories: %s", artifacts, repositories);
             List<RemoteRepository> repos = new ArrayList<>(repositories);
             List<ArtifactRequest> requests = Lists.map(artifacts, it -> {
                 ArtifactRequest request = new ArtifactRequest();
@@ -366,14 +365,15 @@ public class GoOfflineMojo extends AbstractMojo {
             if (failOnError) {
                 throw new RuntimeException(ex);
             }
-            Log.log(LogLevel.DEBUG, ex, "Unable to resolve artifacts: %s, repositories: %s", artifacts, repositories);
+            logger.log(Level.DEBUG, ex,
+                                      "Unable to resolve artifacts: %s, repositories: %s", artifacts, repositories);
             return List.of();
         }
     }
 
     private MavenProject effectivePom(Path pomFile) {
         try {
-            Log.debug("resolving effective pom " + pomFile);
+            logger.debug("resolving effective pom " + pomFile);
             ProjectBuildingRequest orig = session.getProjectBuildingRequest();
             ProjectBuildingRequest pbr = new DefaultProjectBuildingRequest(orig);
             pbr.setRemoteRepositories(orig.getRemoteRepositories());
@@ -386,7 +386,7 @@ public class GoOfflineMojo extends AbstractMojo {
             if (failOnError) {
                 throw new RuntimeException(ex);
             }
-            Log.log(LogLevel.DEBUG, ex, "Unable to build effective model for: %s", pomFile);
+            logger.log(Level.DEBUG, ex, "Unable to build effective model for: %s", pomFile);
             return null;
         }
     }

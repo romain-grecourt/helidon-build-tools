@@ -25,7 +25,8 @@ import java.util.List;
 
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.unique;
@@ -65,12 +66,12 @@ final class CliInvocation extends ProcessInvocation {
                     .processBuilder(new ProcessBuilder()
                             .command(cmd)
                             .directory(cwd.toFile()))
-                    .stdIn(inputFile != null ? inputFile.toFile() : null)
-                    .stdOut(PrintStreams.accept(printStream, recorder::record))
-                    .stdErr(PrintStreams.accept(printStream, recorder::record))
-                    .capture(true)
+                    .console(Console.builder().level(Logger.Level.INFO)
+                            .input(new java.io.ByteArrayInputStream(inputFile == null ? new byte[0] : Files.readAllBytes(inputFile)))
+                            .output(PrintStreams.accept(printStream, recorder::record))
+                            .error(PrintStreams.accept(printStream, recorder::record)).build().recording())
                     .build();
-            Log.debug("Executing: " + String.join(" ", cmd));
+            Logger.global().debug("Executing: " + String.join(" ", cmd));
             return new Monitor(processMonitor.start(), recorder, cwd);
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);

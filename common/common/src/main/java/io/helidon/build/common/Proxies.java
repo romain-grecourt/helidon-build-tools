@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,14 +20,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.atomic.AtomicReference;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Proxy utilities.
  */
 public class Proxies {
+
+    private static final Logger LOG = Logger.global();
 
     private static final String HTTP_PROXY_VAR = "HTTP_PROXY";
     private static final String HTTPS_PROXY_VAR = "HTTPS_PROXY";
@@ -51,7 +52,10 @@ public class Proxies {
             "https.proxyPort",
             "https.nonProxyHosts"
     );
-    private static final AtomicReference<List<String>> PROXY_ARGS = new AtomicReference<>();
+    private static final LazyValue<List<String>> PROXY_ARGS = new LazyValue<>(Proxies::collectPropertyArgs);
+
+    private Proxies() {
+    }
 
     /**
      * Sets the proxy system properties from the corresponding environment variables, if any.
@@ -93,12 +97,7 @@ public class Proxies {
      * @return The args, may be empty.
      */
     public static List<String> javaProxyArgs() {
-        List<String> args = PROXY_ARGS.get();
-        if (args == null) {
-            args = collectPropertyArgs();
-            PROXY_ARGS.set(args);
-        }
-        return args;
+        return PROXY_ARGS.get();
     }
 
     /**
@@ -124,11 +123,11 @@ public class Proxies {
     static void setProxyPropertiesFrom(Map<String, String> env, Properties properties) {
         setProxy(HTTP_PROXY_VAR, env, properties);
         setProxy(HTTPS_PROXY_VAR, env, properties);
-        setNoProxy(NO_PROXY_VAR, env, properties);
+        setNoProxy(env, properties);
     }
 
-    private static void setNoProxy(String envVarName, Map<String, String> env, Properties properties) {
-        final String value = envVar(envVarName, env);
+    private static void setNoProxy(Map<String, String> env, Properties properties) {
+        final String value = envVar(Proxies.NO_PROXY_VAR, env);
         if (value != null) {
             final StringBuilder sb = new StringBuilder();
             for (String host : value.split(NO_PROXY_VAR_SEP)) {
@@ -172,10 +171,10 @@ public class Proxies {
     private static void setProperty(String name, String value, Properties properties) {
         final String existing = properties.getProperty(name);
         if (existing == null) {
-            Log.debug("Setting system entry \"%s\" to \"%s\"", name, value);
+            LOG.debug("Setting system entry \"%s\" to \"%s\"", name, value);
             properties.setProperty(name, value);
         } else {
-            Log.debug("Skip set system entry \"%s\" to \"%s\". Already set to \"%s\"", name, value, existing);
+            LOG.debug("Skip set system entry \"%s\" to \"%s\". Already set to \"%s\"", name, value, existing);
         }
     }
 
@@ -185,8 +184,5 @@ public class Proxies {
             value = env.get(name.toLowerCase(Locale.ENGLISH));
         }
         return value;
-    }
-
-    private Proxies() {
     }
 }

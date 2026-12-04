@@ -18,7 +18,8 @@ package io.helidon.build.linker;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 import io.helidon.build.common.test.utils.TestLogLevel;
@@ -52,7 +53,7 @@ class ClassDataSharingTestIT {
     @BeforeAll
     static void setup() {
         if (TestLogLevel.isDebug()) {
-            LogLevel.set(LogLevel.DEBUG);
+            Logger.global().level(Level.DEBUG);
         }
     }
 

@@ -31,7 +31,8 @@ import io.helidon.build.cli.tests.ProcessInvocation.MonitorException;
 import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.SourcePath;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class CliFunctionalTest {
@@ -60,7 +62,7 @@ class CliFunctionalTest {
     private static final LazyValue<Path> INPUT_FILE = new LazyValue<>(CliFunctionalTest::inputFile);
 
     static {
-        LogLevel.set(LogLevel.DEBUG);
+        Logger.global().level(Level.DEBUG);
     }
 
     @BeforeAll
@@ -171,6 +173,7 @@ class CliFunctionalTest {
             Path projectDir = monitor.cwd().resolve("my-project");
             String expectedOutput = String.format("Switch directory to %s to use CLI", projectDir);
             assertThat(monitor.output(), containsString(expectedOutput));
+            assertThat(monitor.rawOutput(), not(containsString("\033[")));
             validateProject(projectDir);
         }
     }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,12 +35,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Utility class for git commands.
  */
 public final class GitCommands {
+    private static final Logger GLOBAL_LOGGER = Logger.global();
     private static final Pattern DATE_PATTERN = Pattern.compile("(\\d\\d\\d\\d)-\\d\\d-\\d\\d");
 
     private GitCommands() {
@@ -53,6 +54,17 @@ public final class GitCommands {
      * @return root of the repository
      */
     static Path repositoryRoot(Path checkPath) {
+        return repositoryRoot(checkPath, GLOBAL_LOGGER);
+    }
+
+    /**
+     * Get the root of the git repository.
+     *
+     * @param checkPath path within a repository
+     * @param logger scoped logger
+     * @return root of the repository
+     */
+    static Path repositoryRoot(Path checkPath, Logger logger) {
         // git rev-parse --show-toplevel
         // /a/b/c/repo-root
         Path path = Paths.get(singleLine(checkPath,
@@ -76,10 +88,22 @@ public final class GitCommands {
      * @return list of files tracked within the checkPath
      */
     static Set<FileRequest> gitTracked(Path root, Path checkPath) {
+        return gitTracked(root, checkPath, GLOBAL_LOGGER);
+    }
+
+    /**
+     * Get all files in a directory tracked by the repository.
+     *
+     * @param root root of the repository
+     * @param checkPath path to check
+     * @param logger scoped logger
+     * @return list of files tracked within the checkPath
+     */
+    static Set<FileRequest> gitTracked(Path root, Path checkPath, Logger logger) {
 
         Process process = startProcess(root, "log", "--pretty=%cd", "--date=short", "--name-status", "--reverse");
 
-        Map<String, Integer> fileToYear = gitLog(root, process.getInputStream());
+        Map<String, Integer> fileToYear = gitLog(root, process.getInputStream(), logger);
 
         waitFor(process, String.valueOf(List.of()));
 
@@ -105,6 +129,24 @@ public final class GitCommands {
      * @return set of files in the directory of interest that were locally modified
      */
     static Set<FileRequest> locallyModified(Path root, Path checkPath, String currentYear, List<Path> renamed) {
+        return locallyModified(root, checkPath, currentYear, renamed, GLOBAL_LOGGER);
+    }
+
+    /**
+     * Find locally modified files.
+     *
+     * @param root repository root
+     * @param checkPath path to check
+     * @param currentYear current year
+     * @param renamed renamed paths
+     * @param logger scoped logger
+     * @return modified files
+     */
+    static Set<FileRequest> locallyModified(Path root,
+                                            Path checkPath,
+                                            String currentYear,
+                                            List<Path> renamed,
+                                            Logger logger) {
 
         Set<String> changedFiles = multiLine(root,
                                              "get locally modified files",
@@ -307,6 +349,18 @@ public final class GitCommands {
      * @return file name with year
      */
     static Map<String, Integer> gitLog(Path root, InputStream inputStream) {
+        return gitLog(root, inputStream, GLOBAL_LOGGER);
+    }
+
+    /**
+     * Return all files read from inputStream.
+     *
+     * @param root root path
+     * @param inputStream git log process input
+     * @param logger scoped logger
+     * @return file name with year
+     */
+    static Map<String, Integer> gitLog(Path root, InputStream inputStream, Logger logger) {
         Map<String, Integer> fileToYear = new HashMap<>();
         int lastYear = -1;
 
@@ -339,7 +393,7 @@ public final class GitCommands {
                         copy(fileToYear, relativePath, lastYear);
                         break;
                     case UNKNOWN:
-                        Log.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
+                        logger.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
                         break;
                     case CHANGED:
                     case UNMERGED:

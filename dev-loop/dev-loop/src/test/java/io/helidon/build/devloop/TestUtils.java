@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +19,7 @@ package io.helidon.build.devloop;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.maven.DefaultProjectSupplier;
 import io.helidon.build.devloop.maven.EmbeddedMavenExecutor;
 import io.helidon.build.devloop.maven.ForkedMavenExecutor;
@@ -55,10 +55,10 @@ class TestUtils {
 
     static BuildExecutor buildExecutor(Path projectRoot, BuildMonitor monitor) {
         if ("true".equals(System.getProperty("use.embedded.maven.executor"))) {
-            Log.info("Using embedded maven executor");
+            Logger.global().info("Using embedded maven executor");
             return new EmbeddedMavenExecutor(projectRoot, monitor);
         } else {
-            Log.info("Using forked maven executor");
+            Logger.global().info("Using forked maven executor");
             return new ForkedMavenExecutor(projectRoot, monitor, 5 * 60);
         }
     }
@@ -70,7 +70,7 @@ class TestUtils {
     @SuppressWarnings("unchecked")
     static <T extends BuildMonitor> T run(BuildLoop loop, int maxWaitSeconds) throws InterruptedException {
         loop.start();
-        Log.info("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
+        Logger.global().info("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
         if (!loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS)) {
             loop.stop(0L);
             fail("Timeout");

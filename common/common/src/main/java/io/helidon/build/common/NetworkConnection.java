@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,11 +25,10 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.net.UnknownHostException;
 
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static java.util.Objects.requireNonNull;
-
 
 /**
  * A builder for accessing a network stream. Support retries.
@@ -98,13 +97,17 @@ public class NetworkConnection {
 
         @Override
         public void execute(int attempt, int maxAttempts) {
+            execute(attempt, maxAttempts, Logger.global());
+        }
+
+        private void execute(int attempt, int maxAttempts, Logger log) {
             try {
                 final long delay = initialDelay + (attempt * increment);
-                if (LogLevel.isVerbose()) {
+                if (log.isEnabled(Level.VERBOSE)) {
                     final float seconds = delay / 1000F;
-                    Log.info("  $(italic retry %d of %d, sleeping for %.1f seconds)", attempt, maxAttempts, seconds);
+                    log.info("  $(italic retry %d of %d, sleeping for %.1f seconds)", attempt, maxAttempts, seconds);
                 } else {
-                    Log.info("  $(italic retry %d of %d)", attempt, maxAttempts);
+                    log.info("  $(italic retry %d of %d)", attempt, maxAttempts);
                 }
                 Thread.sleep(delay);
             } catch (InterruptedException e) {
@@ -152,6 +155,7 @@ public class NetworkConnection {
         private int readTimeout;
         private Connector connector;
         private RetryDelay delay;
+        private Logger logger;
 
         private Builder() {
             this.maxRetries = DEFAULT_MAXIMUM_RETRIES;
@@ -255,6 +259,17 @@ public class NetworkConnection {
         }
 
         /**
+         * Set the logger for connection diagnostics and built-in retry progress.
+         *
+         * @param logger logger
+         * @return this builder
+         */
+        public Builder logger(Logger logger) {
+            this.logger = requireNonNull(logger);
+            return this;
+        }
+
+        /**
          * Open the stream, retrying if needed.
          *
          * @return The stream.
@@ -264,16 +279,21 @@ public class NetworkConnection {
             if (url == null) {
                 throw new IllegalStateException("url is required");
             }
-            Log.debug("attempting to open %s", url);
+            Logger log = logger != null ? logger : Logger.global();
+            log.debug("attempting to open %s", url);
             IOException lastCaught = null;
             for (int attempt = 1; attempt <= maxRetries; attempt++) {
                 try {
                     InputStream result = connector.connect(url, connectTimeout, readTimeout);
-                    Log.debug("opened %s", url);
+                    log.debug("opened %s", url);
                     return result;
                 } catch (UnknownHostException | SocketException | SocketTimeoutException e) {
                     lastCaught = e;
-                    delay.execute(attempt, maxRetries);
+                    if (delay instanceof LinearRetryDelay) {
+                        ((LinearRetryDelay) delay).execute(attempt, maxRetries, log);
+                    } else {
+                        delay.execute(attempt, maxRetries);
+                    }
                 }
             }
             throw requireNonNull(lastCaught);

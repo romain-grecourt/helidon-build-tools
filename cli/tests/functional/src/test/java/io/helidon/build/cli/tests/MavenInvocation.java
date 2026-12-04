@@ -32,8 +32,9 @@ import io.helidon.build.common.NetworkConnection;
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Proxies;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenCommand;
 
 import static io.helidon.build.common.FileUtils.delete;
@@ -45,11 +46,12 @@ class MavenInvocation extends ProcessInvocation {
 
     static {
         Proxies.setProxyPropertiesFromEnv();
-        LogLevel.set(LogLevel.DEBUG);
+        Logger.global().level(Level.DEBUG);
     }
 
     private static final boolean IS_WINDOWS = OSType.CURRENT_OS == OSType.Windows;
     private static final Path MAVEN_DOWNLOADS = Path.of(".maven-downloads").toAbsolutePath();
+    private static final String TEST_LOCAL_REPOSITORY_PROPERTY = "test.localRepository";
     private static final String LOCAL_REPO_ARG = localRepoArg();
 
     private final String mavenVersion;
@@ -70,13 +72,14 @@ class MavenInvocation extends ProcessInvocation {
             MavenCommand cmd = MavenCommand.builder()
                     .executable(mavenBin(distDir.resolve("bin")))
                     .directory(cwd)
-                    .stdOut(PrintStreams.accept(printStream, recorder::record))
-                    .stdErr(PrintStreams.accept(printStream, recorder::record))
+                    .console(Console.builder().level(Logger.Level.INFO).input(java.io.InputStream.nullInputStream())
+                            .output(PrintStreams.accept(printStream, recorder::record))
+                            .error(PrintStreams.accept(printStream, recorder::record)).build())
                     .addOptionalArgument(LOCAL_REPO_ARG)
                     .addArguments(args)
                     .build();
 
-            Log.info("Invoking maven, logs: %s", logFile);
+            Logger.global().info("Invoking maven, logs: %s", logFile);
             return new Monitor(cmd.start(), recorder, cwd);
         } catch (IllegalStateException ex) {
             throw ex;
@@ -94,13 +97,13 @@ class MavenInvocation extends ProcessInvocation {
             Path distZip = MAVEN_DOWNLOADS.resolve("apache-maven-" + version + "-bin.zip");
             URL url = downloadUrl(version);
 
-            Log.info("Downloading " + url);
+            Logger.global().info("Downloading " + url);
             download(distZip, url);
 
-            Log.info("Unzipping " + distZip + " to " + MAVEN_DOWNLOADS);
+            Logger.global().info("Unzipping " + distZip + " to " + MAVEN_DOWNLOADS);
             unzip(distZip, MAVEN_DOWNLOADS);
 
-            Log.info("Deleting " + distZip);
+            Logger.global().info("Deleting " + distZip);
             delete(distZip);
         }
         return distDir;
@@ -134,7 +137,7 @@ class MavenInvocation extends ProcessInvocation {
             Path file = dir.resolve(executable);
             if (Files.exists(dir.resolve(executable))) {
                 if (!FileUtils.setExecutable(file, true, true)) {
-                    Log.warn("Unable to make %s executable", file);
+                    Logger.global().warn("Unable to make %s executable", file);
                 }
                 return file;
             }
@@ -143,7 +146,8 @@ class MavenInvocation extends ProcessInvocation {
     }
 
     static String localRepoArg() {
-        String localRepository = System.getProperty("localRepository");
+        String localRepository = System.getProperty(TEST_LOCAL_REPOSITORY_PROPERTY,
+                System.getProperty("localRepository"));
         return localRepository != null ? "-Dmaven.repo.local=" + localRepository : null;
     }
 }

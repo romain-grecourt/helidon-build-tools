@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildMonitor.NextAction;
 
 import static io.helidon.build.devloop.BuildType.Complete;
@@ -43,6 +44,7 @@ import static java.util.Objects.requireNonNull;
 public class BuildLoop {
     private static final boolean ALLOW_SKIP = true;
     private static final ExecutorService LOOP_EXECUTOR = Executors.newSingleThreadExecutor();
+    private final Console console;
     private final BuildExecutor buildExecutor;
     private final Path projectDirectory;
     private final ProjectSupplier projectSupplier;
@@ -72,6 +74,7 @@ public class BuildLoop {
     }
 
     private BuildLoop(Builder builder) {
+        this.console = builder.console;
         this.buildExecutor = builder.buildExecutor;
         this.projectDirectory = buildExecutor.projectDirectory();
         this.projectSupplier = builder.projectSupplier;
@@ -102,12 +105,15 @@ public class BuildLoop {
             stopped.get().countDown(); // In case any previous waiters.
             running.set(new CountDownLatch(1));
             stopped.set(new CountDownLatch(1));
+            Console detached = console.detach();
             task.set(LOOP_EXECUTOR.submit(() -> {
-                try {
-                    loop();
-                } catch (Throwable ignore) {
-                } finally {
-                    stopped();
+                try (Console.Binding ignored = Console.bind(detached)) {
+                    try {
+                        loop();
+                    } catch (Throwable ignore) {
+                    } finally {
+                        stopped();
+                    }
                 }
             }));
         }
@@ -376,12 +382,23 @@ public class BuildLoop {
      * A {@code BuildLoop} builder.
      */
     public static class Builder {
+        private Console console = Console.global();
         private BuildExecutor buildExecutor;
         private ProjectSupplier projectSupplier;
         private boolean clean;
         private boolean watchBinariesOnly;
 
         private Builder() {
+        }
+
+        /**
+         * Set the console propagated to the asynchronous loop and callbacks.
+         * @param console console
+         * @return this builder
+         */
+        public Builder console(Console console) {
+            this.console = requireNonNull(console);
+            return this;
         }
 
         /**

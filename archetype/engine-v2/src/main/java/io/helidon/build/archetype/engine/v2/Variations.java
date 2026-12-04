@@ -51,8 +51,6 @@ import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
 import io.helidon.build.common.BitSets;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Maps;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
 
 import static io.helidon.build.archetype.engine.v2.Nodes.optionIndex;
 import static java.util.Objects.requireNonNull;
@@ -614,7 +612,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
                         available.add(join.table.id);
                     }
 
-                    Log.debug("Progress: %d/%d - %s - filtered: %d, merged: %d",
+                    compiler.logger().debug("Progress: %d/%d - %s - filtered: %d, merged: %d",
                             i + 1,
                             tables.size(),
                             join.table,
@@ -709,9 +707,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
             }
             for (Expression exclude : filters) {
                 if (eval(node, exclude, variation)) {
-                    if (LogLevel.isDebug()) {
-                        Log.debug("Excluding variation, rule: %s, entries: %s", exclude.literal(), variation);
-                    }
+                    compiler.logger().debug("Excluding variation, rule: %s, entries: %s", exclude.literal(), variation);
                     return false;
                 }
             }
@@ -824,7 +820,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
                 return values;
             } catch (InvocationException ex) {
                 if (!(ex.getCause() instanceof InvalidInputException)) {
-                    Log.debug("Execution error: %s, inputs: %s",
+                    compiler.logger().debug("Execution error: %s, inputs: %s",
                             ex.getCause().getMessage(),
                             variation);
                 }
@@ -1064,10 +1060,10 @@ public final class Variations extends AbstractSet<Variations.Entry> {
                     values));
         }
 
-        static void logDuration(long startTime, String msg) {
+        void logDuration(long startTime, String msg) {
             long endTime = System.currentTimeMillis();
             Duration duration = Duration.ofMillis(endTime - startTime);
-            Log.debug("%s in %d.%ds", msg, duration.toSeconds(), duration.toMillisPart());
+            compiler.logger().debug("%s in %d.%ds", msg, duration.toSeconds(), duration.toMillisPart());
         }
     }
 

@@ -16,38 +16,39 @@
 
 package io.helidon.build.archetype.engine.v1;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
+import io.helidon.build.common.console.Console;
 
 /**
  * Class Prompter.
  */
 public class Prompter {
     private static final Predicate<String> NO_VALIDATION = input -> true;
-    private final BufferedReader reader;
+
+    private final Console.Output out;
+    private final Console.Input in;
 
     /**
      * Create a prompter that reads from stdin.
      */
     public Prompter() {
-        this(new BufferedReader(new InputStreamReader(System.in)));
+        this(Console.global());
     }
 
     /**
-     * Create a prompter.
+     * Create a prompter using the supplied console.
      *
-     * @param reader reader used for user input
+     * @param console console used for input and output
      */
-    public Prompter(BufferedReader reader) {
-        this.reader = Objects.requireNonNull(reader, "reader is null");
+    public Prompter(Console console) {
+        Objects.requireNonNull(console, "console is null");
+        this.out = console.out();
+        this.in = console.in();
     }
 
     /**
@@ -61,16 +62,13 @@ public class Prompter {
     public String prompt(String question, String defaultAnswer, Predicate<String> validator) {
         while (true) {
             try {
-                String fullPrompt;
-                String styledPrompt = Bold.apply(question);
                 if (defaultAnswer == null) {
-                    fullPrompt = String.format("%s: ", styledPrompt);
+                    out.printf("$(bold %s): ", question);
                 } else {
-                    String styledDefaultAnswer = BoldBlue.apply(String.format("%s", defaultAnswer));
-                    fullPrompt = String.format("%s (default: %s): ", styledPrompt, styledDefaultAnswer);
+                    out.printf("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
                 }
-                System.out.print(fullPrompt);
-                String response = reader.readLine();
+                out.flush();
+                String response = in.readLine();
                 if (response == null || response.trim().isEmpty()) {
                     if (defaultAnswer != null) {
                         return defaultAnswer;
@@ -117,10 +115,9 @@ public class Prompter {
      */
     public int prompt(String question, String[] options, int defaultOption) {
         Objects.checkIndex(defaultOption, options.length);
-        System.out.println(Bold.apply(question));
+        out.printf("$(bold %s)%n", question);
         for (int i = 0; i < options.length; i++) {
-            String o = BoldBlue.apply(String.format("  (%d) %s ", i + 1, options[i]));
-            System.out.println(o);
+            out.printf("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
         }
         String defaultResponse = Integer.toString(defaultOption + 1);
         String response = prompt("Enter selection", defaultResponse, input -> {
@@ -143,17 +140,11 @@ public class Prompter {
      */
     public boolean promptYesNo(String question, boolean defaultOption) {
         String defaultResponse = defaultOption ? "y" : "n";
-        String response = prompt(question, defaultResponse,
-                                 input -> input.equalsIgnoreCase("y") || input.equalsIgnoreCase("n"));
+        String response = prompt(question, defaultResponse, Prompter::validateYesNo);
         return response.equalsIgnoreCase("y");
     }
 
-    /**
-     * Display a line on the prompt.
-     *
-     * @param message message to display
-     */
-    public void displayLine(String message) {
-        System.out.println(message);
+    private static boolean validateYesNo(String input) {
+        return input.equalsIgnoreCase("y") || input.equalsIgnoreCase("n");
     }
 }

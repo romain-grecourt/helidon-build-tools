@@ -28,11 +28,13 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.Set;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.list;
 import static io.helidon.build.common.FileUtils.sizeOf;
+import static java.util.Objects.requireNonNull;
 import static java.util.jar.Attributes.Name.IMPLEMENTATION_VERSION;
 
 /**
@@ -54,6 +56,8 @@ public final class Application implements ResourceContainer {
     private final List<Jar> allJars;
     private final boolean isMicroprofile;
     private final String version;
+    private final Console console;
+    private final Logger log;
 
     /**
      * Returns a new instance with the given Java Home and main jar.
@@ -62,11 +66,26 @@ public final class Application implements ResourceContainer {
      * @return The instance.
      */
     public static Application create(Path mainJar) {
-        return new Application(mainJar);
+        Console console = Console.global();
+        return new Application(mainJar, console, Logger.create(console));
     }
 
-    private Application(Path path) {
-        this.mainJar = Jar.open(path);
+    /**
+     * Returns a new instance with captured output configuration.
+     *
+     * @param mainJar main jar
+     * @param console console used for JDK tool output
+     * @param log scoped diagnostic log
+     * @return application
+     */
+    public static Application create(Path mainJar, Console console, Logger log) {
+        return new Application(mainJar, console, log);
+    }
+
+    private Application(Path path, Console console, Logger log) {
+        this.console = requireNonNull(console, "console is null");
+        this.log = requireNonNull(log, "log is null");
+        this.mainJar = Jar.open(path, log);
         this.classPath = classPath(mainJar);
         this.allJars = List.copyOf(concat(mainJar, classPath));
         this.isMicroprofile = isMicroprofile(classPath);
@@ -79,7 +98,7 @@ public final class Application implements ResourceContainer {
      * @return The module names.
      */
     public Set<String> dependencies() {
-        return JavaDependencies.collect(allJars);
+        return JavaDependencies.collect(allJars, console.err().raw(), log);
     }
 
     /**
@@ -210,7 +229,7 @@ public final class Application implements ResourceContainer {
                 .orElse("0.0.0");
     }
 
-    private static List<Jar> classPath(Jar mainJar) {
+    private List<Jar> classPath(Jar mainJar) {
         Deque<Path> stack = new ArrayDeque<>(mainJar.classPath());
         Set<Jar> classPath = new LinkedHashSet<>();
         while (!stack.isEmpty()) {
@@ -218,7 +237,7 @@ public final class Application implements ResourceContainer {
             if (Files.isRegularFile(path)) {
                 if (Jar.isJar(path)) {
                     try {
-                        Jar jar = Jar.open(path, mainJar.version());
+                        Jar jar = Jar.open(path, mainJar.version(), log);
                         if (!jar.equals(mainJar) && classPath.add(jar)) {
                             List<Path> entries = jar.classPath();
                             ListIterator<Path> it = entries.listIterator(entries.size());
@@ -227,10 +246,10 @@ public final class Application implements ResourceContainer {
                             }
                         }
                     } catch (Exception e) {
-                        Log.warn("Could not open class path jar: " + path);
+                        log.warn("Could not open class path jar: " + path);
                     }
                 } else {
-                    Log.debug("Ignoring class path entry: " + path);
+                    log.debug("Ignoring class path entry: " + path);
                 }
             } else if (Files.isDirectory(path)) {
                 List<Path> entries = list(path);
@@ -240,9 +259,9 @@ public final class Application implements ResourceContainer {
                 }
             }
         }
-        Log.debug("Application classpath:");
+        log.debug("Application classpath:");
         for (Jar jar : classPath) {
-            Log.debug("  %s", jar);
+            log.debug("  %s", jar);
         }
         return List.copyOf(classPath);
     }

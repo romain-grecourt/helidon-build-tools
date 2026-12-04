@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,6 @@ package io.helidon.build.devloop.maven;
 
 import java.util.List;
 
-import io.helidon.build.common.logging.Log;
 
 import org.apache.maven.lifecycle.NoGoalSpecifiedException;
 
@@ -102,7 +101,7 @@ public class MavenGoalReferenceResolver {
         switch (components.length) {
             case 1:
                 if (executionId != null) {
-                    Log.warn("Ignoring executionId %s in %s", executionId, reference);
+                    environment.logger().warn("Ignoring executionId %s in %s", executionId, reference);
                 }
                 goals.addAll(environment.phase(components[0]));
                 break;
@@ -113,12 +112,12 @@ public class MavenGoalReferenceResolver {
                 goals.add(MavenGoal.create(components[0], components[1], components[2], executionId, environment));
                 break;
             default: // >= 4
-                Log.warn("Ignoring version in %s", reference);
+                environment.logger().warn("Ignoring version in %s", reference);
                 goals.add(MavenGoal.create(components[0], components[1], components[3], executionId, environment));
                 break;
         }
 
-        Log.debug("%s resolved to %s", reference, goals);
+        environment.logger().debug("%s resolved to %s", reference, goals);
         return goals;
     }
 

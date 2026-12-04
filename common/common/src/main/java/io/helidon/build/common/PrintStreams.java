@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,14 +17,16 @@ package io.helidon.build.common;
 
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * {@link PrintStreams} utility.
@@ -108,7 +110,43 @@ public final class PrintStreams {
      *     <li>{@link #flush()}</li>
      * </ul>
      */
+    @SuppressWarnings("UnnecessaryCallToStringValueOf")
     public abstract static class PrintStreamAdapter extends PrintStream {
+
+        private final TextOutputStream bytes = new TextOutputStream() {
+            @Override
+            protected void writeText(String text) {
+                PrintStreamAdapter.this.print(text);
+            }
+        };
+
+        @Override
+        public void write(int value) {
+            try {
+                bytes.write(value);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        @Override
+        public void write(byte[] source, int offset, int length) {
+            try {
+                bytes.write(source, offset, length);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        @Override
+        public void close() {
+            try {
+                bytes.close();
+                flush();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
 
         protected PrintStreamAdapter() {
             super(OutputStream.nullOutputStream());
@@ -122,14 +160,12 @@ public final class PrintStreams {
 
         @Override
         public void println() {
-            println(EOL);
+            print(EOL);
         }
 
         @Override
         public void println(String s) {
-            if (s != null) {
-                print(s + EOL);
-            }
+            print(s + EOL);
         }
 
         @Override
@@ -306,7 +342,7 @@ public final class PrintStreams {
     private static final class FastPrintStream extends PrintStream {
 
         FastPrintStream(FileDescriptor desc) {
-            super(new FileOutputStream(desc), false, US_ASCII);
+            super(new FileOutputStream(desc), false, UTF_8);
         }
     }
 }

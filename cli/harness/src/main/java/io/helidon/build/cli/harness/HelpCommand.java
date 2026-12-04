@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,12 +18,6 @@ package io.helidon.build.cli.harness;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-
-import io.helidon.build.common.logging.Log;
-
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
 
 /**
  * The {@code help} command.
@@ -84,7 +78,7 @@ class HelpCommand extends CommandModel {
         }
 
         private void doExecute(CommandContext context, CommandModel model) {
-            StringBuilder usage = new StringBuilder();
+            StringBuilder argumentUsage = new StringBuilder();
             requiredOptions = new StringBuilder();
             required = new LinkedHashMap<>();
             options = new LinkedHashMap<>(UsageCommand.GLOBAL_OPTIONS);
@@ -111,18 +105,24 @@ class HelpCommand extends CommandModel {
                 }
             }
             if (!argument.isEmpty()) {
-                usage.append(' ').append(Italic.apply(argument));
+                argumentUsage.append(" $(italic ").append(argument).append(')');
             }
-            String styledName = BoldBlue.apply(context.cliName() + " " + model.command().name());
-            Log.info("%n%s%n", Bold.apply(model.command().description()));
-            Log.info(String.format("Usage: %s %s[%s]%s", styledName, requiredOptions, Italic.apply("OPTIONS"), usage));
+            StringBuilder output = new StringBuilder();
+            appendLine(output, "%n$(bold %s)%n", model.command().description());
+            appendLine(output, "Usage: $(BLUE %s %s) %s[$(italic OPTIONS)]%s", context.cliName(),
+                    model.command().name(), requiredOptions, argumentUsage);
             int maxKeyWidth = OutputHelper.maxKeyWidth(required, options);
             if (!required.isEmpty()) {
-                Log.info("\nRequired\n");
-                Log.info(OutputHelper.table(required, maxKeyWidth));
+                appendLine(output, "\nRequired\n");
+                appendLine(output, "%s", OutputHelper.table(required, maxKeyWidth));
             }
-            Log.info("\nOptions\n");
-            Log.info(OutputHelper.table(options, maxKeyWidth));
+            appendLine(output, "\nOptions\n");
+            appendLine(output, "%s", OutputHelper.table(options, maxKeyWidth));
+            context.console().out().print(output.toString());
+        }
+
+        private static void appendLine(StringBuilder target, String format, Object... args) {
+            target.append(String.format(format, args)).append(System.lineSeparator());
         }
 
         private void appendOption(NamedOptionInfo<?> option) {

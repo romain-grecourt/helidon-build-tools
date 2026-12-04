@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2023, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.Strings.normalizePath;
 
@@ -31,12 +31,16 @@ import static io.helidon.build.common.Strings.normalizePath;
  */
 class GitIgnore implements FileMatcher {
 
+    private static final Logger GLOBAL_LOG = Logger.global();
+
     private final List<Pattern> excludes;
     private final List<Pattern> includes;
+    private final Logger log;
 
-    private GitIgnore() {
+    private GitIgnore(Logger log) {
         this.excludes = new LinkedList<>();
         this.includes = new LinkedList<>();
+        this.log = log;
     }
 
     private void include(List<Pattern> pattern) {
@@ -54,7 +58,11 @@ class GitIgnore implements FileMatcher {
      * @return a git file matcher
      */
     static GitIgnore create(Path gitRepoDir) {
-        GitIgnore ignore = new GitIgnore();
+        return create(gitRepoDir, GLOBAL_LOG);
+    }
+
+    static GitIgnore create(Path gitRepoDir, Logger log) {
+        GitIgnore ignore = new GitIgnore(log);
         Path gitIgnore = gitRepoDir.resolve(".gitignore");
         if (!Files.exists(gitIgnore)) {
             return ignore;
@@ -69,7 +77,7 @@ class GitIgnore implements FileMatcher {
     }
 
     static GitIgnore create(List<String> patterns) {
-        GitIgnore ignore = new GitIgnore();
+        GitIgnore ignore = new GitIgnore(GLOBAL_LOG);
         patterns.forEach(ignore::parsePattern);
         return ignore;
     }
@@ -130,7 +138,7 @@ class GitIgnore implements FileMatcher {
         String path = file.relativePath();
         for (Pattern pattern : includes) {
             if (pattern.matcher(path).matches()) {
-                Log.debug("Including " + path);
+                log.debug("Including " + path);
                 return false;
             }
         }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.copyright.Copyright;
 import io.helidon.build.maven.enforcer.copyright.CopyrightConfig;
 import io.helidon.build.maven.enforcer.inclusivenaming.InclusiveNamingRule;
@@ -39,6 +39,7 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -57,6 +58,10 @@ import org.apache.maven.plugins.annotations.Parameter;
       defaultPhase = LifecyclePhase.VALIDATE,
       threadSafe = true)
 public class EnforcerMojo extends AbstractMojo {
+
+    @Component
+    private Logger logger;
+
     /**
      * Configuration of copyright rule.
      */
@@ -142,7 +147,7 @@ public class EnforcerMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         if (skip) {
-            Log.info("Skipping execution.");
+            logger.info("Skipping execution.");
             return;
         }
 
@@ -165,17 +170,18 @@ public class EnforcerMojo extends AbstractMojo {
         if (!path.equals(rootDir) && path.startsWith(rootDir)) {
             // this is not the root dir, and the root dir is my parent
             // all rules run on the whole subpath of current module, so this always makes sense
-            Log.info("Parent path " + rootDir + " already checked");
+            logger.info("Parent path " + rootDir + " already checked");
             return;
         }
 
         if (rules.length == 0) {
-            Log.info("No rules enabled.");
+            logger.info("No rules enabled.");
             return;
         }
 
         // let's get the files
         FileFinder.Builder fileConfigBuilder = FileFinder.builder()
+                .logger(logger)
                 .useGit(useGit)
                 .honorGitIgnore(honorGitIgnore);
 
@@ -185,9 +191,9 @@ public class EnforcerMojo extends AbstractMojo {
 
         FileFinder fileConfig = fileConfigBuilder.build();
 
-        Log.verbose("File config: " + fileConfig);
+        logger.verbose("File config: " + fileConfig);
         FoundFiles filesToCheck = fileConfig.findFiles(baseDirectory.toPath());
-        Log.verbose("Discovered " + filesToCheck.fileRequests().size() + " files");
+        logger.verbose("Discovered " + filesToCheck.fileRequests().size() + " files");
 
         // now run the rules
         Map<String, List<RuleFailure>> failuresByRule = new HashMap<>();
@@ -222,26 +228,26 @@ public class EnforcerMojo extends AbstractMojo {
         }
 
         if (!failuresByRule.isEmpty()) {
-            Log.info("-- $(MAGENTA enforcer results)");
+            logger.info("-- $(MAGENTA enforcer results)");
             failuresByRule.forEach((rule, failures) -> {
-                Log.error("Rule $(magenta " + rule + ") failed. Errors:");
+                logger.error("Rule $(magenta " + rule + ") failed. Errors:");
                 for (RuleFailure failure : failures) {
-                    Log.error(failure.toString());
+                    logger.error(failure.toString());
                 }
             });
 
             if (failOnError) {
                 throw new MojoExecutionException("Failed to validate rules: " + String.join(", " + failuresByRule.keySet()));
             } else {
-                Log.warn("Plugin is configured not to fail on error");
+                logger.warn("Plugin is configured not to fail on error");
             }
         }
     }
 
     private void runNativeImage(Map<String, List<RuleFailure>> failuresByRule,
                                 Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        Log.info("-- native image rule");
-        Log.verbose("Native Image config: " + nativeImageConfig);
+        logger.info("-- native image rule");
+        logger.verbose("Native Image config: " + nativeImageConfig);
 
         NativeImageRule rule = new NativeImageRule(nativeImageConfig);
         List<RuleFailure> errors;
@@ -257,7 +263,7 @@ public class EnforcerMojo extends AbstractMojo {
                 failuresByRule.put("native-image", errors);
             } else {
                 for (RuleFailure error : errors) {
-                    Log.warn(error.toString());
+                    logger.warn(error.toString());
                 }
             }
         }
@@ -266,10 +272,11 @@ public class EnforcerMojo extends AbstractMojo {
     private void runInclusiveNaming(FoundFiles filesToCheck,
             Map<String, List<RuleFailure>> failuresByRule,
             Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        Log.info("-- inclusive naming rule");
-        Log.verbose("Inclusive naming config: " + inclusiveNamingConfig);
+        logger.info("-- inclusive naming rule");
+        logger.verbose("Inclusive naming config: " + inclusiveNamingConfig);
 
         InclusiveNamingRule rule = InclusiveNamingRule.builder()
+          .logger(logger)
           .config(inclusiveNamingConfig)
           .build();
 
@@ -286,7 +293,7 @@ public class EnforcerMojo extends AbstractMojo {
               failuresByRule.put("inclusiveNaming", errors);
             } else {
               for (RuleFailure error : errors) {
-                  Log.warn(error.toString());
+                  logger.warn(error.toString());
               }
             }
         }
@@ -295,10 +302,11 @@ public class EnforcerMojo extends AbstractMojo {
     private void runTypos(FoundFiles filesToCheck,
                           Map<String, List<RuleFailure>> failuresByRule,
                           Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        Log.info("-- typos rule");
-        Log.verbose("Typos config: " + typosConfig);
+        logger.info("-- typos rule");
+        logger.verbose("Typos config: " + typosConfig);
 
         TyposRule typoRule = TyposRule.builder()
+                .logger(logger)
                 .config(typosConfig)
                 .build();
 
@@ -315,7 +323,7 @@ public class EnforcerMojo extends AbstractMojo {
                 failuresByRule.put("typos", errors);
             } else {
                 for (RuleFailure error : errors) {
-                    Log.warn(error.toString());
+                    logger.warn(error.toString());
                 }
             }
         }
@@ -324,10 +332,11 @@ public class EnforcerMojo extends AbstractMojo {
     private void runCopyright(FoundFiles filesToCheck,
                               Map<String, List<RuleFailure>> failuresByRule,
                               Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        Log.info("-- copyright rule");
+        logger.info("-- copyright rule");
 
-        Log.verbose("Copyright config: " + copyrightConfig);
+        logger.verbose("Copyright config: " + copyrightConfig);
         Copyright.Builder copyrightBuilder = Copyright.builder()
+                .logger(logger)
                 .config(copyrightConfig);
 
         Copyright copyright = copyrightBuilder.build();
@@ -345,7 +354,7 @@ public class EnforcerMojo extends AbstractMojo {
                 failuresByRule.put("copyright", errors);
             } else {
                 for (RuleFailure error : errors) {
-                    Log.warn(error.toString());
+                    logger.warn(error.toString());
                 }
             }
         }

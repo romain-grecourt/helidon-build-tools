@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.helidon.build.common.FileChanges.DetectionType;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 import io.helidon.build.devloop.maven.MavenProjectSupplier;
@@ -68,7 +68,7 @@ class BuildLoopTestIT {
     private static void wait(Path file, String operation) {
         Path fileName = file.getFileName();
         FileTime lastMod = lastModifiedTime(file);
-        Log.info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
+        Logger.global().info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
         try {
             Thread.sleep(1250);
         } catch (InterruptedException e) {
@@ -78,7 +78,7 @@ class BuildLoopTestIT {
 
     private static FileTime lastModified(Path file) {
         FileTime result = lastModifiedTime(file);
-        Log.info("%s mod time is %s", file.getFileName(), result);
+        Logger.global().info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
 
@@ -464,22 +464,22 @@ class BuildLoopTestIT {
         TestUtils.run(loop);
         final Project project = loop.project();
 
-        Log.info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
+        Logger.global().info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
         long startTime = System.currentTimeMillis();
         for (int i = 0; i < iterations; i++) {
             MavenProjectSupplier.changedSince(projectDir, timeZero, DetectionType.LATEST);
         }
         final long changedSinceTotal = System.currentTimeMillis() - startTime;
-        Log.info("changedSince: %d ms", changedSinceTotal);
+        Logger.global().info("changedSince: %d ms", changedSinceTotal);
 
 
-        Log.info("%d iterations of project.sourceChangesSince()", iterations);
+        Logger.global().info("%d iterations of project.sourceChangesSince()", iterations);
         startTime = System.currentTimeMillis();
         for (int i = 0; i < iterations; i++) {
             project.sourceChangesSince(timeZero);
         }
         final long sourceChangesSinceTotal = System.currentTimeMillis() - startTime;
-        Log.info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
+        Logger.global().info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
 
         assertThat(sourceChangesSinceTotal, is(lessThan(changedSinceTotal)));
     }

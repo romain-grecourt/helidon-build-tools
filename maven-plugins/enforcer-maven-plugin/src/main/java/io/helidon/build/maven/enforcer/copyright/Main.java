@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.maven.enforcer.FileFinder;
 import io.helidon.build.maven.enforcer.RuleFailure;
 
@@ -53,6 +53,7 @@ import io.helidon.build.maven.enforcer.RuleFailure;
  * </code></pre>
  */
 public final class Main {
+
     private Main() {
     }
 
@@ -62,8 +63,9 @@ public final class Main {
      * @param args options as documented on {@link Main}
      */
     public static void main(String[] args) {
-        FileFinder.Builder filesBuilder = FileFinder.builder();
-        Copyright.Builder copyrightBuilder = Copyright.builder();
+        Logger log = Logger.create();
+        FileFinder.Builder filesBuilder = FileFinder.builder().logger(log);
+        Copyright.Builder copyrightBuilder = Copyright.builder().logger(log);
         boolean verbose = false;
         boolean debug = false;
         Path baseDirectory = Paths.get(".").toAbsolutePath();
@@ -117,22 +119,22 @@ public final class Main {
         }
 
         if (debug) {
-            LogLevel.set(LogLevel.DEBUG);
+            log.level(Level.DEBUG);
         } else if (verbose) {
-            LogLevel.set(LogLevel.VERBOSE);
+            log.level(Level.VERBOSE);
         }
 
         Copyright copyright = copyrightBuilder.build();
 
         List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));
         if (errors.isEmpty()) {
-            Log.info("Copyright OK");
+            log.info("Copyright OK");
             return;
         }
 
-        Log.error("Copyright failures (" + errors.size() + "):");
+        log.error("Copyright failures (" + errors.size() + "):");
         for (RuleFailure failure : errors) {
-            Log.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
+            log.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
         }
 
         System.exit(147);

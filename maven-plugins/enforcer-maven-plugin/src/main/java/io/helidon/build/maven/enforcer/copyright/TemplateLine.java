@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.FileRequest;
 import io.helidon.build.maven.enforcer.RuleFailureException;
 
@@ -136,6 +136,7 @@ public abstract class TemplateLine {
         private final Pattern yearsPattern;
         private final CopyrightLine backup;
         private final String currentYear;
+        private final Logger log;
 
         private CopyrightLine(CopyrightLineSetup setup, CopyrightLineSetup backup) {
             this.prefix = setup.prefix;
@@ -153,6 +154,7 @@ public abstract class TemplateLine {
             this.minLength = prefixLength + licensorLength + suffixLength + 5;
             this.yearsPattern = Pattern.compile("\\d\\d\\d\\d" + yearSeparator + "\\d\\d\\d\\d ");
             this.currentYear = setup.currentYear;
+            this.log = setup.log;
 
             if (setup.licensor.contains("Oracle")) {
                 this.backup = (backup == null ? null : new CopyrightLine(backup, null));
@@ -278,7 +280,7 @@ public abstract class TemplateLine {
                 validateYearFormat(file, lineNumber, actualLine, yearSection);
 
                 if (!checkFormatOnly) {
-                    Log.debug("Expected year: " + expectedYear + ", actual year: " + yearSection);
+                    log.debug("Expected year: " + expectedYear + ", actual year: " + yearSection);
                     validateYear(file, lineNumber, yearSection, expectedYear);
                 }
             } else {
@@ -300,7 +302,7 @@ public abstract class TemplateLine {
                                                                + logBad(actualLine));
                     }
                     if (!checkFormatOnly) {
-                        Log.debug("Expected year: " + expectedYear + ", actual years: " + yearSection);
+                        log.debug("Expected year: " + expectedYear + ", actual years: " + yearSection);
                         validateYear(file, lineNumber, firstYear, secondYear, expectedYear);
                     }
                 } else {
@@ -378,6 +380,7 @@ public abstract class TemplateLine {
             private final String yearSeparator;
             private final boolean checkFormatOnly;
             private final String currentYear;
+            private final Logger log;
 
             private CopyrightLineSetup(Validator.ValidatorConfig config,
                                        String prefix,
@@ -389,6 +392,7 @@ public abstract class TemplateLine {
                 this.yearSeparator = config.yearSeparator();
                 this.checkFormatOnly = config.checkFormatOnly();
                 this.currentYear = config.currentYear();
+                this.log = config.logger();
             }
         }
     }
