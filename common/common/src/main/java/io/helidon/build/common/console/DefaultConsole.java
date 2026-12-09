@@ -15,158 +15,135 @@
  */
 package io.helidon.build.common.console;
 
-import java.util.IdentityHashMap;
-import java.util.Map;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.Reader;
 import java.util.Objects;
 
-import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.logging.BaseLogger;
-import io.helidon.build.common.logging.Logger;
+final class DefaultConsole implements Console {
+    private final ConsoleInput input;
+    private final ConsoleOutput output;
+    private final ConsoleOutput error;
+    private final ConsoleRecorder recorder;
+    private final boolean ansi;
 
-abstract class DefaultConsole implements Console {
-    private final Input input;
-    private final Output output;
-    private final Output error;
-    private final Settings settings;
-    private final Logger logger;
-    private final Recorder recorder;
+    private DefaultConsole(Builder builder) {
+        this.input = builder.input == null ? ConsoleInput.empty() : builder.input;
+        this.ansi = builder.ansi;
+        this.recorder = builder.recorder;
+        this.output = ConsoleOutput.rendering(recorder.attach(builder.output, false), this::ansi);
+        this.error = ConsoleOutput.rendering(recorder.attach(builder.error, true), this::ansi);
+    }
 
-    DefaultConsole(Input input, Output output, Output error, Settings settings, Recorder recorder) {
-        this.input = input;
-        this.output = ConsoleOutput.rendering(output, this::ansi);
-        this.error = ConsoleOutput.rendering(error, this::ansi);
-        this.settings = settings;
-        this.recorder = recorder;
-        logger = new BaseLogger((level, thrown, message, args) ->
-                Logger.Formatter.of(ansi()).format(level, thrown, message, args),
-                (level, thrown, message) -> {
-                    Output channel = level.ordinal() < Logger.Level.WARN.ordinal() ? out() : err();
-                    channel.raw().print(message + System.lineSeparator());
-                    channel.flush();
-                }) {
-            @Override
-            public Level level() {
-                return settings.level();
-            }
-
-            @Override
-            public Logger level(Level level) {
-                settings.level(Objects.requireNonNull(level));
-                return this;
-            }
-        };
+    static Builder builder() {
+        return new Builder();
     }
 
     @Override
-    public Input in() {
+    public ConsoleInput in() {
         return input;
     }
 
     @Override
-    public Output out() {
+    public ConsoleOutput out() {
         return output;
     }
 
     @Override
-    public Output err() {
+    public ConsoleOutput err() {
         return error;
     }
 
     @Override
-    public Logger logger() {
-        return logger;
-    }
-
-    @Override
-    public Recorder recorder() {
+    public ConsoleRecorder recorder() {
         return recorder;
     }
 
-    Console snapshot() {
-        if (this instanceof AnsiConsole || this instanceof PlainTextConsole) {
+    @Override
+    public boolean ansi() {
+        return ansi;
+    }
+
+    static final class Builder implements Console.Builder {
+        private ConsoleInput input;
+        private ConsoleOutput output;
+        private ConsoleOutput error;
+        private boolean ansi;
+        private ConsoleRecorder recorder = ConsoleRecorder.empty();
+
+        private Builder() {
+            output(OutputStream.nullOutputStream());
+            error(OutputStream.nullOutputStream());
+        }
+
+        @Override
+        public Builder from(Console source) {
+            Console console = Objects.requireNonNull(source).detach();
+            input = console.in().unwrap();
+            output = console.out().unwrap();
+            error = console.err().unwrap();
+            ansi(console.ansi());
+            recorder = console.recorder();
             return this;
         }
-        if (ansi()) {
-            return new AnsiConsole(input, output, error, settings, recorder);
-        }
-        return new PlainTextConsole(input, output, error, settings, recorder);
-    }
 
-    static Console recording(Console console) {
-        ConsoleRecorder recorder = new ConsoleRecorder();
-        return console instanceof ForwardingConsole ? new RecordingConsole(console, recorder) : record(console, recorder);
-    }
-
-    private static final class RecordingConsole extends ForwardingConsole {
-        private final Console source;
-        private final ConsoleRecorder recorder;
-        private final Map<Console, Console> views = new IdentityHashMap<>();
-
-        RecordingConsole(Console source, ConsoleRecorder recorder) {
-            this.source = source;
-            this.recorder = recorder;
+        @Override
+        public Builder input(InputStream value) {
+            input = ConsoleInput.create(Objects.requireNonNull(value));
+            return this;
         }
 
         @Override
-        synchronized Console resolve() {
-            Console selected = GlobalConsole.resolve(source);
-            return views.computeIfAbsent(selected, value -> record(value, recorder));
+        public Builder input(Reader value) {
+            input = ConsoleInput.create(new ReaderStream(Objects.requireNonNull(value)));
+            return this;
         }
 
         @Override
-        public Recorder recorder() {
-            return recorder;
+        public Builder input(ConsoleInput value) {
+            input = Objects.requireNonNull(value).unwrap();
+            return this;
         }
 
         @Override
-        public Console detach() {
-            Console detached = source.detach();
-            return detached == source ? this : new RecordingConsole(detached, recorder);
-        }
-    }
-
-    private static Console record(Console console, ConsoleRecorder recorder) {
-        console = GlobalConsole.resolve(console);
-        Settings settings;
-        if (console instanceof DefaultConsole) {
-            settings = ((DefaultConsole) console).settings;
-        } else {
-            settings = new Settings(console.logger());
-        }
-        Output out = recorder.tee(console.out(), false);
-        Output err = recorder.tee(console.err(), true);
-        Console selected = console;
-        return new DefaultConsole(selected.in(), out, err, settings, recorder) {
-            @Override
-            public boolean ansi() {
-                return selected.ansi();
-            }
-        };
-    }
-
-    static final class Settings {
-        private final Logger owner;
-        private volatile Logger.Level level;
-
-        Settings(Logger.Level level) {
-            this.level = level;
-            owner = null;
+        public Builder output(OutputStream value) {
+            Objects.requireNonNull(value);
+            return output(ConsoleOutput.create(value));
         }
 
-        Settings(Logger owner) {
-            this.owner = owner;
+        @Override
+        public Builder output(ConsoleOutput value) {
+            output = Objects.requireNonNull(value).unwrap();
+            return this;
         }
 
-        Logger.Level level() {
-            return owner == null ? level : owner.level();
+        @Override
+        public Builder error(OutputStream value) {
+            Objects.requireNonNull(value);
+            return error(ConsoleOutput.create(value));
         }
 
-        void level(Logger.Level value) {
-            if (owner == null) {
-                level = value;
-            } else {
-                owner.level(value);
-            }
+        @Override
+        public Builder error(ConsoleOutput value) {
+            error = Objects.requireNonNull(value).unwrap();
+            return this;
+        }
+
+        @Override
+        public Builder ansi(boolean value) {
+            ansi = value;
+            return this;
+        }
+
+        @Override
+        public Builder recorder(ConsoleRecorder value) {
+            recorder = Objects.requireNonNull(value);
+            return this;
+        }
+
+        @Override
+        public DefaultConsole build() {
+            return new DefaultConsole(this);
         }
     }
 }

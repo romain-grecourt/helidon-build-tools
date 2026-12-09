@@ -18,6 +18,7 @@ package io.helidon.build.common.logging;
 import java.util.List;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * Simple logger.
@@ -35,29 +36,80 @@ public interface Logger {
      * @return global logger
      */
     static Logger global() {
-        return Console.global().logger();
+        return GlobalLogger.INSTANCE;
+    }
+
+    /**
+     * Bind a diagnostic backend to this thread.
+     *
+     * @param logger backend, or the global logger to retain its current selection
+     * @return binding, which must be closed on this thread in reverse order
+     */
+    static Binding bind(Logger logger) {
+        return GlobalLogger.bind(logger);
+    }
+
+    /**
+     * Get the resolved backend for a thread handoff. The default backend retains its shared
+     * level and follows the receiving thread's console.
+     *
+     * @return current backend
+     */
+    static Logger current() {
+        return GlobalLogger.current();
+    }
+
+    /**
+     * Capture a backend for an output adapter. The live default captures fixed destinations
+     * and its initial level to remain independent of later console bindings.
+     *
+     * @param logger source logger
+     * @return captured backend
+     */
+    static Logger capture(Logger logger) {
+        return GlobalLogger.capture(logger);
+    }
+
+    /**
+     * Thread-confined logger scope.
+     */
+    interface Binding extends AutoCloseable {
+        @Override
+        void close();
     }
 
     /**
      * Create a logger that captures the effective console rendering, channels, and initial level.
+     * The logger has an independent mutable level.
      *
      * @return scoped logger
      */
     static Logger create() {
-        return create(Console.current());
+        Console console = Console.global().detach();
+        return create(console, global().level());
     }
 
     /**
-     * Create a logger capturing the supplied console and current global level.
+     * Create a logger that writes to the console's output channels with an independent level.
      *
-     * @param console console
+     * @param console source console
+     * @param level initial level
      * @return scoped logger
      */
-    static Logger create(Console console) {
-        console = Console.builder(console).build();
-        Formatter formatter = Formatter.of(console.ansi());
-        Writer writer = new DefaultWriter(console.out().raw(), console.err().raw());
-        return new DefaultLogger(formatter, writer, console.logger().level());
+    static Logger create(Console console, Level level) {
+        return create(console.out(), console.err(), level);
+    }
+
+    /**
+     * Create a logger with captured output destinations, ANSI modes, and an independent level.
+     *
+     * @param out standard output
+     * @param err standard error
+     * @param level initial level
+     * @return scoped logger
+     */
+    static Logger create(ConsoleOutput out, ConsoleOutput err, Level level) {
+        return new DefaultLogger(out, err, level);
     }
 
     /**
@@ -225,7 +277,7 @@ public interface Logger {
          *
          * @return Level
          */
-        static Level initial() {
+        public static Level initial() {
             return Level.valueOf(System.getProperty(LEVEL_PROPERTY, "info").toUpperCase(java.util.Locale.ROOT));
         }
     }

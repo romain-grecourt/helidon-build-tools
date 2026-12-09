@@ -70,7 +70,7 @@ final class UsageCommand extends CommandModel {
         }
         appendLine(output, "%nRun $(BLUE %s) $(italic COMMAND) $(BLUE --help) for more information on a command.",
                 context.cliName());
-        context.console().out().print(output.toString());
+        context.console().out().render(output.toString());
     }
 
     private static void appendLine(StringBuilder target, String format, Object... args) {

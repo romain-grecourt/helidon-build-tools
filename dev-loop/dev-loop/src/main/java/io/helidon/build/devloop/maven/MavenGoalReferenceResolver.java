@@ -17,6 +17,7 @@ package io.helidon.build.devloop.maven;
 
 import java.util.List;
 
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.lifecycle.NoGoalSpecifiedException;
 
@@ -101,7 +102,7 @@ public class MavenGoalReferenceResolver {
         switch (components.length) {
             case 1:
                 if (executionId != null) {
-                    environment.logger().warn("Ignoring executionId %s in %s", executionId, reference);
+                    Logger.global().warn("Ignoring executionId %s in %s", executionId, reference);
                 }
                 goals.addAll(environment.phase(components[0]));
                 break;
@@ -112,12 +113,12 @@ public class MavenGoalReferenceResolver {
                 goals.add(MavenGoal.create(components[0], components[1], components[2], executionId, environment));
                 break;
             default: // >= 4
-                environment.logger().warn("Ignoring version in %s", reference);
+                Logger.global().warn("Ignoring version in %s", reference);
                 goals.add(MavenGoal.create(components[0], components[1], components[3], executionId, environment));
                 break;
         }
 
-        environment.logger().debug("%s resolved to %s", reference, goals);
+        Logger.global().debug("%s resolved to %s", reference, goals);
         return goals;
     }
 

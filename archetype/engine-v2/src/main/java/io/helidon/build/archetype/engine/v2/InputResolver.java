@@ -16,10 +16,7 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -488,37 +485,7 @@ public abstract class InputResolver implements Node.Visitor {
         private static final String ENTER_LIST_SELECTION_SUFFIX = " (numbers separated by spaces or 'none')";
 
         private final Console console;
-        private final Logger log;
         private String lastName;
-
-        /**
-         * Create an interactive input resolver.
-         *
-         * @param context context
-         */
-        public InteractiveResolver(Context context) {
-            this(context, Console.global());
-        }
-
-        /**
-         * Create a new interactive input resolver.
-         *
-         * @param context context
-         * @param in      input stream to use for reading user input
-         */
-        public InteractiveResolver(Context context, InputStream in) {
-            this(context, new BufferedReader(new InputStreamReader(Objects.requireNonNull(in, "input stream is null"))));
-        }
-
-        /**
-         * Create a new interactive input resolver.
-         *
-         * @param context context
-         * @param reader  reader to use for reading user input
-         */
-        public InteractiveResolver(Context context, BufferedReader reader) {
-            this(context, Console.builder().input(reader).build());
-        }
 
         /**
          * Create a new interactive input resolver.
@@ -527,25 +494,13 @@ public abstract class InputResolver implements Node.Visitor {
          * @param console console
          */
         public InteractiveResolver(Context context, Console console) {
-            this(context, console, console.logger());
-        }
-
-        /**
-         * Create a new interactive input resolver.
-         *
-         * @param context context
-         * @param console console
-         * @param log scoped log
-         */
-        public InteractiveResolver(Context context, Console console, Logger log) {
             super(context);
             this.console = Objects.requireNonNull(console, "console is null");
-            this.log = Objects.requireNonNull(log, "log is null");
         }
 
         @Override
         protected void onVisitStep(Node node) {
-            console.out().printf("%n| %s%n%n", node.attribute("name").getString());
+            console.out().renderLine("%n| %s%n", node.attribute("name").getString());
         }
 
         @Override
@@ -568,8 +523,8 @@ public abstract class InputResolver implements Node.Visitor {
                         try {
                             value = Value.of(parseBoolean(response));
                         } catch (Exception e) {
-                            console.err().printf("$(bold,red Invalid response: %s)%n", response);
-                            log.debug(e.getMessage());
+                            console.err().render("$(bold,red Invalid response: %s)%n", response);
+                            Logger.global().debug(e.getMessage());
                             continue;
                         }
                     }
@@ -654,8 +609,8 @@ public abstract class InputResolver implements Node.Visitor {
                             .value(value, Value.isEqual(defaultValue, value) ? ValueKind.DEFAULT : ValueKind.USER);
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
-                    console.err().printf("$(bold,red Invalid response: %s)%n", response);
-                    log.debug(e.getMessage());
+                    console.err().renderLine("$(bold,red Invalid response: %s)", response);
+                    Logger.global().debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
                 }
@@ -692,8 +647,8 @@ public abstract class InputResolver implements Node.Visitor {
                             .value(value, Value.isEqual(defaultValue, value) ? ValueKind.DEFAULT : ValueKind.USER);
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
-                    console.err().printf("$(bold,red Invalid response: %s)%n", response);
-                    log.debug(e.getMessage());
+                    console.err().render("$(bold,red Invalid response: %s)%n", response);
+                    Logger.global().debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
                 }
@@ -703,7 +658,7 @@ public abstract class InputResolver implements Node.Visitor {
 
         private void printName(String name) {
             if (name != null && !name.equals(lastName)) {
-                console.out().printf("$(bold %s)%n", name);
+                console.out().render("$(bold %s)%n", name);
             }
         }
 
@@ -715,14 +670,14 @@ public abstract class InputResolver implements Node.Visitor {
                 output.append(optionText(option, maxKeyWidth, index)).append(System.lineSeparator());
                 index++;
             }
-            console.out().print(output.toString());
+            console.out().render(output.toString());
         }
 
         private String prompt(String prompt, String defaultText) throws IOException {
             String promptText = defaultText != null
                     ? String.format("%s (default: %s): ", prompt, defaultText)
                     : String.format("%s: ", prompt);
-            console.out().print(promptText);
+            console.out().render(promptText);
             console.out().flush();
             return console.in().readLine();
         }

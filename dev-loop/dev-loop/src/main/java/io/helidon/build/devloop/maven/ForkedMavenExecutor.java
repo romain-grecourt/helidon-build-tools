@@ -68,7 +68,11 @@ public class ForkedMavenExecutor extends BuildExecutor {
         MavenCommand.builder()
                     .directory(projectDirectory())
                     .arguments(Arrays.asList(args))
-                    .console(Console.builder(console).output(monitor().stdOut()).error(monitor().stdErr()).build())
+                    .console(Console.builder()
+                            .from(console)
+                            .output(monitor().stdOut())
+                            .error(monitor().stdErr())
+                            .build())
                     .maxWaitSeconds(maxBuildWaitSeconds)
                     .build()
                     .execute();

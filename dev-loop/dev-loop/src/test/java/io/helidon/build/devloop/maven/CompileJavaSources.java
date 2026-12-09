@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,6 @@
 package io.helidon.build.devloop.maven;
 
 import java.io.File;
-import java.io.PrintStream;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,7 +32,7 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 
-import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.devloop.BuildComponent;
 import io.helidon.build.devloop.BuildFile;
 import io.helidon.build.devloop.BuildRoot;
@@ -69,8 +68,8 @@ public class CompileJavaSources implements BuildStep {
 
     @Override
     public void incrementalBuild(BuildRoot.Changes changes,
-                                 PrintStream stdOut,
-                                 PrintStream stdErr) throws Exception {
+                                 ConsoleOutput stdOut,
+                                 ConsoleOutput stdErr) throws Exception {
         if (!changes.isEmpty()) {
             final BuildRoot sources = changes.root();
             final BuildComponent component = sources.component();
@@ -108,8 +107,10 @@ public class CompileJavaSources implements BuildStep {
 
             final Set<Path> recompile = sourcesToCompile(changes);
             if (!recompile.isEmpty()) {
-                PrintStream stdErrAutoFlush = PrintStreams.autoFlush(stdErr);
-                final DiagnosticListener<JavaFileObject> diagnostics = d -> stdErrAutoFlush.println(format(d));
+                final DiagnosticListener<JavaFileObject> diagnostics = d -> {
+                    stdErr.println(format(d));
+                    stdErr.flush();
+                };
                 final List<String> compilerFlags = project.compilerFlags();
                 final List<File> sourceFiles = recompile.stream().map(Path::toFile).collect(Collectors.toList());
                 stdOut.println("Compiling " + sourceFiles.size() + " source file" + (sourceFiles.size() == 1 ? "" : "s"));

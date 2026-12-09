@@ -15,8 +15,7 @@
  */
 package io.helidon.build.cli.impl;
 
-import io.helidon.build.cli.impl.ArchetypeInvoker.V1Invoker;
-import io.helidon.build.cli.impl.ArchetypeInvoker.V2Invoker;
+import io.helidon.build.common.console.Console;
 
 import org.junit.jupiter.api.Test;
 
@@ -31,22 +30,25 @@ class ArchetypeInvokerTest {
 
     @Test
     void testHelidonVersion() {
-        // V1Invoker
-        assertThat(invoker("2.0.1"), is(instanceOf(V1Invoker.class)));
-        assertThat(invoker("0.9.0"), is(instanceOf(V1Invoker.class)));
-        assertThat(invoker("1.0.0"), is(instanceOf(V1Invoker.class)));
-        assertThat(invoker("2.5.1"), is(instanceOf(V1Invoker.class)));
+        assertThat(invoker("2.0.1"), is(instanceOf(ArchetypeInvoker.V1Invoker.class)));
+        assertThat(invoker("0.9.0"), is(instanceOf(ArchetypeInvoker.V1Invoker.class)));
+        assertThat(invoker("1.0.0"), is(instanceOf(ArchetypeInvoker.V1Invoker.class)));
+        assertThat(invoker("2.5.1"), is(instanceOf(ArchetypeInvoker.V1Invoker.class)));
 
-        // V2Invoker
-        assertThat(invoker("3.0.0-RC1"), is(instanceOf(V2Invoker.class)));
-        assertThat(invoker("3.0.0-SNAPSHOT"), is(instanceOf(V2Invoker.class)));
-        assertThat(invoker("3.0.0"), is(instanceOf(V2Invoker.class)));
-        assertThat(invoker("3.0.1"), is(instanceOf(V2Invoker.class)));
+        assertThat(invoker("3.0.0-RC1"), is(instanceOf(ArchetypeInvoker.V2Invoker.class)));
+        assertThat(invoker("3.0.0-SNAPSHOT"), is(instanceOf(ArchetypeInvoker.V2Invoker.class)));
+        assertThat(invoker("3.0.0"), is(instanceOf(ArchetypeInvoker.V2Invoker.class)));
+        assertThat(invoker("3.0.1"), is(instanceOf(ArchetypeInvoker.V2Invoker.class)));
     }
 
-    private static ArchetypeInvoker invoker(String version) {
+    private static ArchetypeInvoker invoker(String helidonVersion) {
         return ArchetypeInvoker.builder()
-                               .initOptions(new InitOptions(null, null, version, null, null, null, null, null, null, false))
+                               .console(Console.builder().build())
+                               .initOptions(initOptions(helidonVersion))
                                .build();
+    }
+
+    private static InitOptions initOptions(String helidonVersion) {
+        return new InitOptions(null, null, helidonVersion, null, null, null, null, null, null, false);
     }
 }

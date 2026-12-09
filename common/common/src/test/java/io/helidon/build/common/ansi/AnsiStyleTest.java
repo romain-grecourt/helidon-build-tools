@@ -41,7 +41,9 @@ class AnsiStyleTest {
 
     @BeforeEach
     void disableAnsi() {
-        binding = Console.bind(Console.builder().ansi(false).build());
+        binding = Console.bind(Console.builder()
+                .ansi(false)
+                .build());
     }
 
     @AfterEach
@@ -52,7 +54,9 @@ class AnsiStyleTest {
     @Test
     void testExactBytesAndOrderIgnoreStateTransitions() {
         assertStyles();
-        try (Console.Binding ignored = Console.bind(Console.builder().ansi(true).build())) {
+        try (Console.Binding ignored = Console.bind(Console.builder()
+                .ansi(true)
+                .build())) {
             assertStyles();
         }
         assertStyles();

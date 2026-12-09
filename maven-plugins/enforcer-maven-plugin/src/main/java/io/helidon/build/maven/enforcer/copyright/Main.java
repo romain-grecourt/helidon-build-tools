@@ -64,8 +64,8 @@ public final class Main {
      */
     public static void main(String[] args) {
         Logger log = Logger.create();
-        FileFinder.Builder filesBuilder = FileFinder.builder().logger(log);
-        Copyright.Builder copyrightBuilder = Copyright.builder().logger(log);
+        FileFinder.Builder filesBuilder = FileFinder.builder();
+        Copyright.Builder copyrightBuilder = Copyright.builder();
         boolean verbose = false;
         boolean debug = false;
         Path baseDirectory = Paths.get(".").toAbsolutePath();
@@ -124,20 +124,22 @@ public final class Main {
             log.level(Level.VERBOSE);
         }
 
-        Copyright copyright = copyrightBuilder.build();
+        try (Logger.Binding ignored = Logger.bind(log)) {
+            Copyright copyright = copyrightBuilder.build();
 
-        List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));
-        if (errors.isEmpty()) {
-            log.info("Copyright OK");
-            return;
+            List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));
+            if (errors.isEmpty()) {
+                log.info("Copyright OK");
+                return;
+            }
+
+            log.error("Copyright failures (" + errors.size() + "):");
+            for (RuleFailure failure : errors) {
+                log.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
+            }
+
+            System.exit(147);
         }
-
-        log.error("Copyright failures (" + errors.size() + "):");
-        for (RuleFailure failure : errors) {
-            log.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
-        }
-
-        System.exit(147);
     }
 
     private static void unknownOption(String option) {

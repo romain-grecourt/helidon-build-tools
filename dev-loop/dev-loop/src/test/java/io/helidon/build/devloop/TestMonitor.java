@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,10 +16,10 @@
 
 package io.helidon.build.devloop;
 
-import java.io.PrintStream;
 import java.util.concurrent.CountDownLatch;
 
-import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 
 import static io.helidon.build.common.PrintStreams.STDERR;
 import static io.helidon.build.common.PrintStreams.STDOUT;
@@ -33,8 +33,8 @@ public class TestMonitor implements BuildMonitor {
     private final CountDownLatch stoppedLatch;
     private final StringBuilder output;
     private final int stopCycle;
-    private final PrintStream out;
-    private final PrintStream err;
+    private final ConsoleOutput out;
+    private final ConsoleOutput err;
     private int lastCycle;
     private boolean started;
     private boolean[] cycleStart;
@@ -63,23 +63,27 @@ public class TestMonitor implements BuildMonitor {
         this.loopFailed = new Throwable[stopCycle + 1];
         this.ready = new boolean[stopCycle + 1];
         this.cycleEnd = new boolean[stopCycle + 1];
-        this.out = PrintStreams.apply(STDOUT, s -> {
-            output.append(s);
-            return s.charAt(0) == '[' ? "   " + s : s;
-        });
-        this.err = PrintStreams.apply(STDERR, s -> {
-            output.append(s);
-            return s.charAt(0) == '[' ? "   " + s : s;
-        });
+        Console console = Console.builder()
+                .from(Console.global())
+                .output(STDOUT)
+                .error(STDERR)
+                .build();
+        this.out = console.out().lines(line -> true, this::capture);
+        this.err = console.err().lines(line -> true, this::capture);
+    }
+
+    private String capture(String text) {
+        output.append(text).append(EOL);
+        return text.startsWith("[") ? "   " + text : text;
     }
 
     @Override
-    public PrintStream stdOut() {
+    public ConsoleOutput stdOut() {
         return out;
     }
 
     @Override
-    public PrintStream stdErr() {
+    public ConsoleOutput stdErr() {
         return err;
     }
 

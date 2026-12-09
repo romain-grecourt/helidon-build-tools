@@ -17,7 +17,6 @@ package io.helidon.build.cli.impl;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,6 +33,8 @@ import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
 import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
 import io.helidon.build.common.Proxies;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -47,7 +48,7 @@ import static java.util.Objects.requireNonNull;
 public class Plugins {
 
     private static final String EOL = System.lineSeparator();
-    private static final Logger LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     private static final AtomicReference<Path> PLUGINS_JAR = new AtomicReference<>();
     private static final String JAR_NAME_PREFIX = "cli-plugins-";
     private static final String JAR_NAME_SUFFIX = ".jar";
@@ -61,7 +62,7 @@ public class Plugins {
     private static final String TIMED_OUT_SUFFIX = " timed out";
     private static final String UNSUPPORTED_CLASS_VERSION_ERROR = UnsupportedClassVersionError.class.getSimpleName();
 
-    private static Path pluginJar(Logger log) {
+    private static Path pluginJar() {
         Path pluginJar = PLUGINS_JAR.get();
         if (pluginJar == null) {
             final String cliVersion = Config.buildRevision();
@@ -71,7 +72,7 @@ public class Plugins {
                 final String resourcePath = JAR_RESOURCE_DIR + "/" + jarName;
                 final ClassLoader loader = Plugins.class.getClassLoader();
                 final InputStream input = requireNonNull(loader.getResourceAsStream(resourcePath), resourcePath + " not found!");
-                log.debug("unpacked %s", pluginJar);
+                LOGGER.debug("unpacked %s", pluginJar);
                 try {
                     Files.copy(input, pluginJar);
                 } catch (IOException ex) {
@@ -95,7 +96,7 @@ public class Plugins {
                 try {
                     Files.delete(existing);
                 } catch (IOException e) {
-                    LOG.warn("Could not delete %s: %s", existing, e.toString());
+                    LOGGER.warn("Could not delete %s: %s", existing, e.toString());
                 }
             }
         }
@@ -132,9 +133,12 @@ public class Plugins {
     public static void execute(String pluginName,
                                List<String> pluginArgs,
                                int maxWaitSeconds,
-                               PrintStream stdOut) throws PluginFailed {
+                               ConsoleOutput stdOut) throws PluginFailed {
 
-        execute(pluginName, pluginArgs, maxWaitSeconds, Console.builder().output(stdOut).build());
+        execute(pluginName, pluginArgs, maxWaitSeconds, Console.builder()
+                .from(Console.global())
+                .output(stdOut)
+                .build());
     }
 
     static void execute(String pluginName,
@@ -146,7 +150,7 @@ public class Plugins {
         if (FORK || ImageInfo.inImageRuntimeCode()) {
             spawned(pluginName, pluginArgs, maxWaitSeconds, console);
         } else {
-            embedded(pluginName, pluginArgs, console.out().raw(), console.logger().level());
+            embedded(pluginName, pluginArgs, console.out(), Logger.global().level());
         }
     }
 
@@ -164,7 +168,7 @@ public class Plugins {
 
     private static void embedded(String pluginName,
                                  List<String> pluginArgs,
-                                 PrintStream stdOut,
+                                 ConsoleOutput stdOut,
                                  Level level) throws PluginFailed {
         try {
             List<String> command = pluginArgs(pluginName, pluginArgs, level);
@@ -184,7 +188,6 @@ public class Plugins {
                                 List<String> pluginArgs,
                                 int maxWaitSeconds,
                                 Console console) throws PluginFailed {
-        Logger log = console.logger();
 
         // Create the command
         final List<String> command = new ArrayList<>();
@@ -198,19 +201,23 @@ public class Plugins {
         command.add("-D" + Console.ANSI_PROPERTY + "=" + console.ansi());
         command.add("-Djansi.force=" + console.ansi());
         command.add("-jar");
-        command.add(pluginJar(log).toString());
-        command.addAll(pluginArgs(pluginName, pluginArgs, log.level()));
+        command.add(pluginJar().toString());
+        command.addAll(pluginArgs(pluginName, pluginArgs, LOGGER.level()));
 
         // Create the process builder
 
         final ProcessBuilder processBuilder = JavaProcessBuilder.newInstance().command(command);
         ProcessMonitor process = ProcessMonitor.builder()
                                                .processBuilder(processBuilder)
-                                               .console(Console.builder(console).error(DEVNULL).build().recording())
+                                               .console(Console.builder()
+                                                       .from(console)
+                                                       .error(DEVNULL)
+                                                       .recorder(ConsoleRecorder.create())
+                                                       .build())
                                                .build();
 
         try {
-            log.debug("executing %s", command);
+            LOGGER.debug("executing %s", command);
             process.execute(maxWaitSeconds, TimeUnit.SECONDS);
         } catch (ProcessFailedException error) {
             if (process.stdErr().contains(UNSUPPORTED_CLASS_VERSION_ERROR)) {

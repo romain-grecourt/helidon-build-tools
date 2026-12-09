@@ -25,6 +25,7 @@ import java.util.Map;
 
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.VirtualFileSystem;
+import io.helidon.build.common.console.Console;
 
 import org.junit.jupiter.api.Test;
 
@@ -473,6 +474,7 @@ class ArchetypeEngineV2Test {
              Map<String, String> externalDefaults) {
 
         ArchetypeEngineV2 engine = ArchetypeEngineV2.builder()
+                .console(Console.builder().build())
                 .cwd(cwd)
                 .batch(true)
                 .output(c -> unique(outputDir, c.scope().get("artifactId").value().getString()))

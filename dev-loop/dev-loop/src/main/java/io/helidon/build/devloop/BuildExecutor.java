@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import static io.helidon.build.common.FileUtils.requireDirectory;
 /**
  * An abstract build executor.
  */
-public abstract class BuildExecutor {
+public abstract class BuildExecutor implements AutoCloseable {
     private static final String[] EMPTY = new String[0];
     private final Path projectDir;
     private final BuildMonitor monitor;
@@ -55,6 +55,14 @@ public abstract class BuildExecutor {
      * @throws Exception on error.
      */
     public abstract void execute(String... args) throws Exception;
+
+    /**
+     * Release resources after the complete build loop, including incremental builds, has stopped.
+     * The default implementation has no resources to release.
+     */
+    @Override
+    public void close() {
+    }
 
     /**
      * Execute maven with the given arguments.

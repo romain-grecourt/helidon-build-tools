@@ -44,15 +44,16 @@ import static io.helidon.build.common.FileUtils.unzip;
 
 class MavenInvocation extends ProcessInvocation {
 
-    static {
-        Proxies.setProxyPropertiesFromEnv();
-        Logger.global().level(Level.DEBUG);
-    }
-
     private static final boolean IS_WINDOWS = OSType.CURRENT_OS == OSType.Windows;
     private static final Path MAVEN_DOWNLOADS = Path.of(".maven-downloads").toAbsolutePath();
     private static final String TEST_LOCAL_REPOSITORY_PROPERTY = "test.localRepository";
     private static final String LOCAL_REPO_ARG = localRepoArg();
+    private static final Logger LOGGER = Logger.global();
+
+    static {
+        Proxies.setProxyPropertiesFromEnv();
+        LOGGER.level(Level.DEBUG);
+    }
 
     private final String mavenVersion;
 
@@ -67,19 +68,22 @@ class MavenInvocation extends ProcessInvocation {
         Recorder recorder = new Recorder();
         Path distDir = downloadMaven(mavenVersion);
         Path logFile = unique(logDir != null ? logDir : cwd, "maven", ".log");
-        try {
+        try (Logger.Binding logging = Logger.bind(Logger.create().level(Level.INFO))) {
             PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
             MavenCommand cmd = MavenCommand.builder()
                     .executable(mavenBin(distDir.resolve("bin")))
                     .directory(cwd)
-                    .console(Console.builder().level(Logger.Level.INFO).input(java.io.InputStream.nullInputStream())
+                    .console(Console.builder()
+                            .from(Console.global())
+                            .input(java.io.InputStream.nullInputStream())
                             .output(PrintStreams.accept(printStream, recorder::record))
-                            .error(PrintStreams.accept(printStream, recorder::record)).build())
+                            .error(PrintStreams.accept(printStream, recorder::record))
+                            .build())
                     .addOptionalArgument(LOCAL_REPO_ARG)
                     .addArguments(args)
                     .build();
 
-            Logger.global().info("Invoking maven, logs: %s", logFile);
+            LOGGER.info("Invoking maven, logs: %s", logFile);
             return new Monitor(cmd.start(), recorder, cwd);
         } catch (IllegalStateException ex) {
             throw ex;
@@ -97,13 +101,13 @@ class MavenInvocation extends ProcessInvocation {
             Path distZip = MAVEN_DOWNLOADS.resolve("apache-maven-" + version + "-bin.zip");
             URL url = downloadUrl(version);
 
-            Logger.global().info("Downloading " + url);
+            LOGGER.info("Downloading " + url);
             download(distZip, url);
 
-            Logger.global().info("Unzipping " + distZip + " to " + MAVEN_DOWNLOADS);
+            LOGGER.info("Unzipping " + distZip + " to " + MAVEN_DOWNLOADS);
             unzip(distZip, MAVEN_DOWNLOADS);
 
-            Logger.global().info("Deleting " + distZip);
+            LOGGER.info("Deleting " + distZip);
             delete(distZip);
         }
         return distDir;
@@ -137,7 +141,7 @@ class MavenInvocation extends ProcessInvocation {
             Path file = dir.resolve(executable);
             if (Files.exists(dir.resolve(executable))) {
                 if (!FileUtils.setExecutable(file, true, true)) {
-                    Logger.global().warn("Unable to make %s executable", file);
+                    LOGGER.warn("Unable to make %s executable", file);
                 }
                 return file;
             }

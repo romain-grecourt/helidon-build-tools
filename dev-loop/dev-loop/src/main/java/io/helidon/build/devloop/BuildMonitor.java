@@ -16,9 +16,8 @@
 
 package io.helidon.build.devloop;
 
-import java.io.PrintStream;
-
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * A receiver of build loop messages and events.
@@ -30,8 +29,8 @@ public interface BuildMonitor {
      *
      * @return The consumer.
      */
-    default PrintStream stdOut() {
-        return Console.global().out().raw();
+    default ConsoleOutput stdOut() {
+        return Console.global().out();
     }
 
     /**
@@ -39,8 +38,8 @@ public interface BuildMonitor {
      *
      * @return The consumer.
      */
-    default PrintStream stdErr() {
-        return Console.global().err().raw();
+    default ConsoleOutput stdErr() {
+        return Console.global().err();
     }
 
     /**

@@ -15,13 +15,14 @@
  */
 package io.helidon.build.common;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -29,15 +30,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static java.util.Objects.requireNonNullElseGet;
 
 /**
- * Executes a process with coordinated console I/O and complete output draining.
+ * Executes a process with console I/O and bounded draining of output available at direct-child exit.
  */
 public final class ProcessMonitor {
     private static final String EOL = System.lineSeparator();
-    private static final MonitorThread MONITOR_THREAD = new MonitorThread();
     private final ProcessBuilder builder;
     private final String description;
     private final Runnable beforeShutdown;
@@ -46,12 +47,14 @@ public final class ProcessMonitor {
     private final AtomicBoolean shutdown = new AtomicBoolean();
     private final AtomicBoolean stopping = new AtomicBoolean();
     private Console console;
+    private Logger logger;
     private volatile Process process;
     private volatile IOException inputFailure;
     private volatile boolean inputReleased;
     private volatile InputStream input;
     private Pipe output;
     private Pipe error;
+    private boolean exited;
 
     private ProcessMonitor(Builder builder) {
         this.builder = builder.processBuilder;
@@ -99,71 +102,82 @@ public final class ProcessMonitor {
             throw new IllegalStateException("already started");
         }
         console = console.detach();
-        try (Console.Binding ignored = Console.bind(console)) {
+        logger = Logger.current();
+        try (Console.Binding ignored = Console.bind(console);
+             Logger.Binding logging = Logger.bind(logger)) {
             if (description != null) {
-                console.out().println(description);
+                console.out().renderLine(description);
             }
-            console.logger().debug("Executing command: %s", String.join(" ", builder.command()));
-            input = console.in().openStream();
+            Logger.global().debug("Executing command: %s", String.join(" ", builder.command()));
             try {
-                builder.redirectInput(ProcessBuilder.Redirect.PIPE);
+                if (builder.redirectInput() == ProcessBuilder.Redirect.PIPE) {
+                    if (console.in().inheritable()) {
+                        builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                    } else if (console.in().exhausted()) {
+                        File nullDevice = new File(File.separatorChar == '\\' ? "NUL" : "/dev/null");
+                        builder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
+                    } else {
+                        input = console.in().stream();
+                    }
+                }
                 builder.redirectOutput(ProcessBuilder.Redirect.PIPE);
                 builder.redirectError(ProcessBuilder.Redirect.PIPE);
                 process = builder.start();
-                output = new Pipe(process.getInputStream(), console.out().openStream(), stopping);
-                error = new Pipe(process.getErrorStream(), console.err().openStream(), stopping);
+                output = new Pipe(process.getInputStream(), console.out().outputStream(), stopping);
+                error = new Pipe(process.getErrorStream(), console.err().outputStream(), stopping);
+                Logger.global().debug("Process ID: %d", process.pid());
+                if (input != null) {
+                    Thread forwarding = new Thread(this::forwardInput, "process-input-" + process.pid());
+                    forwarding.setDaemon(true);
+                    forwarding.start();
+                }
+                MonitorThread.INSTANCE.register(this);
             } catch (IOException | RuntimeException e) {
                 releaseInput();
                 if (process != null) {
                     process.toHandle().destroyForcibly();
                 }
-                MonitorThread.abort(output, e);
-                MonitorThread.abort(error, e);
+                Pipe.abort(output, e);
+                Pipe.abort(error, e);
                 throw e;
             }
-            Thread forwarding = new Thread(() -> {
-                try (Console.Binding ignored2 = Console.bind(console)) {
-                    forwardInput();
-                }
-            }, "process-input-" + process.pid());
-            forwarding.setDaemon(true);
-            forwarding.start();
-            console.logger().debug("Process ID: %d", process.pid());
-            MONITOR_THREAD.register(this);
             return this;
         }
     }
 
     private void forwardInput() {
-        try (OutputStream destination = process.getOutputStream()) {
-            byte[] bytes = new byte[8192];
-            while (!inputReleased) {
-                int count;
-                try {
-                    count = input.read(bytes);
-                } catch (IOException e) {
-                    if (!inputReleased && process.isAlive()) {
-                        inputFailure = e;
-                        stopping.set(true);
-                        process.toHandle().destroy();
+        try (Console.Binding ignored = Console.bind(console);
+             Logger.Binding logging = Logger.bind(logger)) {
+            try (OutputStream destination = process.getOutputStream()) {
+                byte[] bytes = new byte[8192];
+                while (!inputReleased) {
+                    int count;
+                    try {
+                        count = input.read(bytes);
+                    } catch (IOException e) {
+                        if (!inputReleased && process.isAlive()) {
+                            inputFailure = e;
+                            stopping.set(true);
+                            process.toHandle().destroy();
+                        }
+                        break;
                     }
-                    break;
+                    if (count < 0 || inputReleased) {
+                        break;
+                    }
+                    try {
+                        destination.write(bytes, 0, count);
+                        destination.flush();
+                    } catch (IOException e) {
+                        // the child may stop accepting input before it exits
+                        break;
+                    }
                 }
-                if (count < 0 || inputReleased) {
-                    break;
-                }
-                try {
-                    destination.write(bytes, 0, count);
-                    destination.flush();
-                } catch (IOException e) {
-                    // the child may stop accepting input before it exits
-                    break;
-                }
+            } catch (IOException ignoredFailure) {
+                // child exit may already have closed its stdin pipe
+            } finally {
+                releaseInput();
             }
-        } catch (IOException ignored) {
-            // child exit may already have closed its stdin pipe
-        } finally {
-            releaseInput();
         }
     }
 
@@ -193,7 +207,8 @@ public final class ProcessMonitor {
     }
 
     /**
-     * Wait for exit and complete draining, including when the process has already exited.
+     * Wait for direct-child exit and draining of the bytes available when its exit is observed.
+     * Descendants retaining pipe handles do not delay completion; their later output is not consumed.
      *
      * @param timeout maximum wait
      * @param unit    timeout unit
@@ -290,10 +305,8 @@ public final class ProcessMonitor {
         private ProcessBuilder processBuilder;
         private String description;
         private Console console = Console.global();
-        private Runnable beforeShutdown = () -> {
-        };
-        private Runnable afterShutdown = () -> {
-        };
+        private Runnable beforeShutdown;
+        private Runnable afterShutdown;
 
         private Builder() {
         }
@@ -367,146 +380,211 @@ public final class ProcessMonitor {
     private static final class Pipe {
         private final InputStream input;
         private final OutputStream output;
-        private final byte[] buffer = new byte[8192];
         private final AtomicBoolean stopping;
+        private byte[] buffer;
+        private int remaining = -1;
 
-        private Pipe(InputStream input, OutputStream output, AtomicBoolean stopping) {
+        Pipe(InputStream input, OutputStream output, AtomicBoolean stopping) {
             this.input = input;
             this.output = output;
             this.stopping = stopping;
         }
 
-        private boolean tick() throws IOException {
-            int available;
+        int available() throws IOException {
             try {
-                available = input.available();
+                return input.available();
             } catch (IOException e) {
                 if (stopping.get()) {
-                    return false;
+                    return 0;
                 }
                 throw e;
+            }
+        }
+
+        void freeze() throws IOException {
+            remaining = available();
+        }
+
+        boolean tick(Console console, Logger logger) throws IOException {
+            if (remaining == 0) {
+                return false;
+            }
+            int available = available();
+            if (remaining >= 0) {
+                available = Math.min(remaining, available);
+                if (available == 0) {
+                    remaining = 0;
+                }
             }
             if (available == 0) {
                 return false;
             }
-            int count = read(Math.min(buffer.length, available));
-            if (count > 0) {
-                output.write(buffer, 0, count);
-                output.flush();
+            if (buffer == null) {
+                buffer = new byte[8192];
             }
-            return count > 0;
-        }
-
-        private int read(int length) throws IOException {
+            int count;
             try {
-                return input.read(buffer, 0, length);
+                count = input.read(buffer, 0, Math.min(buffer.length, available));
             } catch (IOException e) {
-                if (stopping.get()) {
-                    return -1;
+                if (!stopping.get()) {
+                    throw e;
                 }
-                throw e;
+                count = -1;
+            }
+            if (count > 0) {
+                if (remaining >= 0) {
+                    remaining -= count;
+                }
+                try (Console.Binding ignored = Console.bind(console);
+                     Logger.Binding logging = Logger.bind(logger)) {
+                    output.write(buffer, 0, count);
+                    output.flush();
+                }
+                return true;
+            }
+            if (remaining >= 0) {
+                remaining = 0;
+            }
+            return false;
+        }
+
+        void finish() throws IOException {
+            try {
+                output.close();
+            } finally {
+                input.close();
             }
         }
 
-        private void drain() throws IOException {
-            try (InputStream ignored = input; OutputStream destination = output) {
-                int count;
-                while ((count = read(buffer.length)) >= 0) {
-                    destination.write(buffer, 0, count);
+        static void abort(Pipe pipe, Throwable failure) {
+            if (pipe == null) {
+                return;
+            }
+            try {
+                pipe.finish();
+            } catch (Throwable e) {
+                if (e != failure) {
+                    failure.addSuppressed(e);
                 }
             }
         }
     }
 
     private static final class MonitorThread extends Thread {
-        private final List<ProcessMonitor> processes = new CopyOnWriteArrayList<>();
+        private static final MonitorThread INSTANCE = new MonitorThread();
+        private volatile ProcessMonitor[] processes = new ProcessMonitor[0];
 
-        private MonitorThread() {
+        MonitorThread() {
             super("process-output-monitor");
             setDaemon(true);
-            start();
             Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown, "process-shutdown"));
-        }
-
-        private void register(ProcessMonitor monitor) {
-            processes.add(monitor);
-            LockSupport.unpark(this);
+            start();
         }
 
         @Override
         public void run() {
+            int delay = 0;
+            //noinspection InfiniteLoopStatement
             while (true) {
+                ProcessMonitor[] current = processes;
+                if (current.length == 0) {
+                    delay = 0;
+                    LockSupport.park(this);
+                    continue;
+                }
                 boolean work = false;
-                for (ProcessMonitor monitor : processes) {
+                for (ProcessMonitor monitor : current) {
                     work |= tick(monitor);
                 }
-                if (!work) {
-                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+                if (work) {
+                    delay = 0;
+                } else {
+                    delay = Math.min(delay + 50, 250);
+                    LockSupport.parkNanos(this, TimeUnit.MILLISECONDS.toNanos(delay));
                 }
             }
         }
 
-        private boolean tick(ProcessMonitor monitor) {
-            try (Console.Binding ignored = Console.bind(monitor.console)) {
-                boolean work = monitor.output.tick();
-                work |= monitor.error.tick();
-                if (!monitor.isAlive()) {
-                    monitor.releaseInput();
-                    try {
-                        monitor.output.drain();
-                    } finally {
-                        monitor.error.drain();
+        synchronized void register(ProcessMonitor monitor) {
+            monitor.process.onExit().thenRun(() -> LockSupport.unpark(this));
+            ProcessMonitor[] next = Arrays.copyOf(processes, processes.length + 1);
+            next[processes.length] = monitor;
+            processes = next;
+            LockSupport.unpark(this);
+        }
+
+        synchronized void remove(ProcessMonitor monitor) {
+            ProcessMonitor[] current = processes;
+            for (int i = 0; i < current.length; i++) {
+                if (current[i] == monitor) {
+                    ProcessMonitor[] next = new ProcessMonitor[current.length - 1];
+                    System.arraycopy(current, 0, next, 0, i);
+                    System.arraycopy(current, i + 1, next, i, next.length - i);
+                    processes = next;
+                    return;
+                }
+            }
+        }
+
+        boolean tick(ProcessMonitor monitor) {
+            try {
+                if (!monitor.exited && !monitor.isAlive()) {
+                    monitor.output.freeze();
+                    monitor.error.freeze();
+                    monitor.exited = true;
+                    try (Console.Binding ignored = Console.bind(monitor.console);
+                         Logger.Binding logging = Logger.bind(monitor.logger)) {
+                        monitor.releaseInput();
                     }
-                    if (monitor.inputFailure != null) {
-                        throw monitor.inputFailure;
+                }
+                boolean work = monitor.output.tick(monitor.console, monitor.logger);
+                work |= monitor.error.tick(monitor.console, monitor.logger);
+                if (monitor.exited && monitor.output.remaining == 0 && monitor.error.remaining == 0) {
+                    try (Console.Binding ignored = Console.bind(monitor.console);
+                         Logger.Binding logging = Logger.bind(monitor.logger)) {
+                        try {
+                            monitor.output.finish();
+                        } finally {
+                            monitor.error.finish();
+                        }
+                        if (monitor.inputFailure != null) {
+                            throw monitor.inputFailure;
+                        }
                     }
-                    processes.remove(monitor);
+                    remove(monitor);
                     monitor.exitFuture.complete(null);
+                    return true;
                 }
                 return work;
             } catch (Throwable e) {
-                try (Console.Binding ignored = Console.bind(monitor.console)) {
+                try (Console.Binding ignored = Console.bind(monitor.console);
+                     Logger.Binding logging = Logger.bind(monitor.logger)) {
                     monitor.releaseInput();
                     monitor.process.toHandle().destroyForcibly();
-                    abort(monitor.output, e);
-                    abort(monitor.error, e);
-                    processes.remove(monitor);
+                    Pipe.abort(monitor.output, e);
+                    Pipe.abort(monitor.error, e);
+                    remove(monitor);
                     monitor.exitFuture.completeExceptionally(e);
                     return true;
                 }
             }
         }
 
-        private static void abort(Pipe pipe, Throwable failure) {
-            if (pipe == null) {
-                return;
-            }
-            try {
-                pipe.input.close();
-            } catch (Throwable e) {
-                if (e != failure) {
-                    failure.addSuppressed(e);
-                }
-            }
-            try {
-                pipe.output.close();
-            } catch (Throwable e) {
-                if (e != failure) {
-                    failure.addSuppressed(e);
-                }
-            }
-        }
-
-        private void shutdown() {
+        void shutdown() {
             for (ProcessMonitor monitor : processes) {
-                try (Console.Binding ignored = Console.bind(monitor.console)) {
+                try (Console.Binding ignored = Console.bind(monitor.console);
+                     Logger.Binding logging = Logger.bind(monitor.logger)) {
                     monitor.shutdown.set(true);
                     try {
-                        monitor.beforeShutdown.run();
+                        if (monitor.beforeShutdown != null) {
+                            monitor.beforeShutdown.run();
+                        }
                     } finally {
                         monitor.stop();
                     }
-                    monitor.afterShutdown.run();
+                    if (monitor.afterShutdown != null) {
+                        monitor.afterShutdown.run();
+                    }
                 } catch (RuntimeException e) {
                     monitor.exitFuture.completeExceptionally(e);
                 }

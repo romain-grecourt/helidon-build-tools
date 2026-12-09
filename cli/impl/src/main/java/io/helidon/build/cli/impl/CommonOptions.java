@@ -45,7 +45,7 @@ import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 @CommandFragment
 final class CommonOptions {
 
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
 
     /**
      * Where to look for CLI update information.
@@ -101,23 +101,22 @@ final class CommonOptions {
             UserConfig config = UserConfig.current();
             if (resetCache) {
                 try {
-                    logger().debug("clearing plugins and metadata cache");
+                    Logger.global().debug("clearing plugins and metadata cache");
                     config.clearCache();
                     config.clearPlugins();
                 } catch (Exception e) {
-                    logger().warn("reset failed: ", e);
+                    Logger.global().warn("reset failed: ", e);
                 }
             }
             if (!metadataUrl.equals(Metadata.DEFAULT_URL)) {
-                logger().debug("using metadata url %s", metadataUrl);
+                Logger.global().debug("using metadata url %s", metadataUrl);
             }
             metadata = Metadata.builder()
                                .url(metadataUrl)
                                .debugPlugin(context != null && context.verbosity() == Verbosity.DEBUG)
                                .pluginStdOut(context != null && context.verbosity() == Verbosity.DEBUG
-                                       ? context.console().out().raw()
+                                       ? context.console().out()
                                        : null)
-                               .logger(logger())
                                .updateFrequency(config.checkForUpdatesIntervalHours())
                                .build();
         }
@@ -148,14 +147,14 @@ final class CommonOptions {
                     output.append(System.lineSeparator());
                 }
                 output.append(String.format("Please see $(blue %s) to update.%n%n", UPDATE_URL));
-                context.console().out().print(output.toString());
+                context.console().out().render(output.toString());
             } else {
-                logger().debug("no update available");
+                Logger.global().debug("no update available");
             }
         } catch (Plugins.PluginFailedUnchecked ignore) {
             // debug message has already been logged
         } catch (Exception e) {
-            logger().debug("check for updates failed: %s", e.toString());
+            Logger.global().debug("check for updates failed: %s", e.toString());
         }
     }
 
@@ -165,15 +164,11 @@ final class CommonOptions {
             metadata().cliReleaseNotesOf(helidonVersion, sinceCliVersion).forEach((v, m) -> notes.put("    " + v, m));
             return notes;
         } catch (Plugins.PluginFailedUnchecked e) {
-            logger().debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
+            Logger.global().debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
         } catch (Exception e) {
-            logger().debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
+            Logger.global().debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
         }
         return Collections.emptyMap();
-    }
-
-    private Logger logger() {
-        return context == null ? GLOBAL_LOG : context.logger();
     }
 
     private static Path projectDir(File projectDirOption, File projectDirArgument) {

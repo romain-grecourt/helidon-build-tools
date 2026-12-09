@@ -72,7 +72,7 @@ import static java.util.Collections.emptyList;
  * A {@code ProjectSupplier} for Maven projects.
  */
 public class MavenProjectSupplier implements ProjectSupplier {
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     private static final List<String> PASS_THROUGH_PROPERTIES = List.of("version.plugin.helidon-cli", "maven.repo.local");
     private static final List<String> DEFAULT_EXCLUDES = List.of("**/.*.swp");
     private static final String CLEAN_ARG = "clean";
@@ -100,7 +100,6 @@ public class MavenProjectSupplier implements ProjectSupplier {
     private final List<String> buildCmd;
     private ProjectConfig projectConfig;
     private BuildType buildType;
-    private final Logger log;
 
     /**
      * Constructor.
@@ -108,18 +107,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
      * @param config The build configuration.
      */
     public MavenProjectSupplier(DevLoopBuildConfig config) {
-        this(config, GLOBAL_LOG);
-    }
-
-    /**
-     * Constructor with a scoped diagnostic log.
-     *
-     * @param config The build configuration.
-     * @param log scoped diagnostic log
-     */
-    public MavenProjectSupplier(DevLoopBuildConfig config, Logger log) {
         this.buildConfig = config;
-        this.log = java.util.Objects.requireNonNull(log, "log is null");
         this.firstBuild = new AtomicBoolean(true);
         this.cleanBuildCmd = command(CLEAN_ARG, config.fullBuild().phase(), SKIP_TESTS_ARG, ENABLE_HELIDON_CLI);
         this.buildCmd = command(config.fullBuild().phase(), SKIP_TESTS_ARG, ENABLE_HELIDON_CLI);
@@ -127,24 +115,12 @@ public class MavenProjectSupplier implements ProjectSupplier {
 
     @Override
     public boolean hasChanges(Path projectDir, FileTime lastCheckTime) {
-        return changedSince(projectDir, lastCheckTime, FIRST, log).isPresent();
+        return changedSince(projectDir, lastCheckTime, FIRST).isPresent();
     }
 
     @Override
     public Optional<FileTime> changedSince(Path projectDir, FileTime lastCheckTime) {
-        return changedSince(projectDir, lastCheckTime, LATEST, log);
-    }
-
-    /**
-     * Checks whether any matching file has a modified time more recent than the given time.
-     *
-     * @param projectDir The project directory.
-     * @param lastCheckTime The time to check against.
-     * @param type The type of search.
-     * @return The time, if changed.
-     */
-    public static Optional<FileTime> changedSince(Path projectDir, FileTime lastCheckTime, DetectionType type) {
-        return changedSince(projectDir, lastCheckTime, type, GLOBAL_LOG);
+        return changedSince(projectDir, lastCheckTime, LATEST);
     }
 
     /**
@@ -164,7 +140,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
                                                   DetectionType type) {
 
         return FileChanges.changedSince(projectDir, lastCheckTime, NOT_HIDDEN.and(NOT_TARGET_DIR).and(dirFilter),
-                                        NOT_HIDDEN.and(fileFilter), type, GLOBAL_LOG);
+                                        NOT_HIDDEN.and(fileFilter), type);
     }
 
     @Override
@@ -224,7 +200,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
 
     private Project createProject(Path projectDir, BuildType buildType) {
         // Root directory
-        final Builder builder = Project.builder().buildType(buildType).logger(log);
+        final Builder builder = Project.builder().buildType(buildType);
         final ProjectDirectory root = createProjectDirectory(DirectoryType.Project, projectDir);
         builder.rootDirectory(root);
 
@@ -317,7 +293,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
                     builder.component(createBuildComponent(sources, classes, customDirectorySteps(customDir)));
                 }
             } else {
-                log.warn("%s not found", directory);
+                LOGGER.warn("%s not found", directory);
             }
         }
 
@@ -373,15 +349,21 @@ public class MavenProjectSupplier implements ProjectSupplier {
         return command;
     }
 
-    private static Optional<FileTime> changedSince(Path projectDir,
+    /**
+     * Checks whether matching project files changed after the given time.
+     *
+     * @param projectDir project directory
+     * @param lastCheckTime time to check against
+     * @param type search type
+     * @return modification time, if changed
+     */
+    public static Optional<FileTime> changedSince(Path projectDir,
                                                    FileTime lastCheckTime,
-                                                   DetectionType type,
-                                                   Logger logger) {
+                                                   DetectionType type) {
         return FileChanges.changedSince(projectDir,
                                         lastCheckTime,
                                         NOT_HIDDEN.and(NOT_TARGET_DIR),
                                         NOT_HIDDEN,
-                                        type,
-                                        logger);
+                                        type);
     }
 }

@@ -129,82 +129,84 @@ public class ServicesMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        if (skip) {
-            logger.info("Skipping execution.");
-            return;
-        }
-
-        if ("pom".equals(project.getPackaging())) {
-            logger.info("Skipping POM packaging project.");
-            return;
-        }
-
-        Path sourcePath = javaDirectory.toPath();
-        if (Files.notExists(sourcePath)) {
-            logger.info("$(YELLOW Skipping project with no sources): " + sourcePath);
-            return;
-        }
-
-        Path targetPath = targetDirectory.toPath();
-        Path moduleInfo = targetPath.resolve("module-info.class");
-
-        if (Files.notExists(moduleInfo)) {
-            if (failOnMissingModuleInfo) {
-                throw new MojoExecutionException("Project does not contain module-info.class: " + moduleInfo);
-            }
-            logger.info("$(YELLOW Skipping project with no module-info.)");
-            return;
-        }
-
-        logger.info("Mode is $(YELLOW " + mode + ")");
-
-        // now we have module info, let's validate existing files
-        Path targetServices = targetPath.resolve("META-INF/services");
-
-        if ("validate".equals(mode)) {
-            validate(moduleInfo, existing(targetServices));
-            return;
-        }
-
-        // source services files
-        Path sourceServices = resourceDirectory.toPath().resolve("META-INF/services");
-        List<Path> existing = existing(sourceServices);
-
-        if ("fail".equals(mode)) {
-            if (!existing.isEmpty()) {
-                throw new MojoExecutionException("Project must not contain META-INF/services in source folder");
-            }
-            mode = "overwrite";     // fall back
-        }
-
-        if ("ignore".equals(mode)) {
-            if (!existing.isEmpty()) {
-                logger.info("Ignoring module-info.java, existing META-INF/services in source folder");
-                logger.verbose("Existing files: " + existing);
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            if (skip) {
+                Logger.global().info("Skipping execution.");
                 return;
             }
-            mode = "overwrite";     // fall back
-        }
 
-        if ("overwrite".equals(mode)) {
-            deleteExisting(targetServices);
-            try {
-                createServices(targetServices, moduleInfo);
-            } catch (IOException e) {
-                throw new MojoFailureException("Failed to create META-INF/services in target folder for "
-                        + moduleInfo, e);
+            if ("pom".equals(project.getPackaging())) {
+                Logger.global().info("Skipping POM packaging project.");
+                return;
             }
-            return;
-        }
 
-        if ("clean".equals(mode)) {
-            if (!existing.isEmpty()) {
-                clean(sourceServices, moduleInfo, existing);
+            Path sourcePath = javaDirectory.toPath();
+            if (Files.notExists(sourcePath)) {
+                Logger.global().info("$(YELLOW Skipping project with no sources): " + sourcePath);
+                return;
             }
-            return;
-        }
 
-        throw new MojoExecutionException("Invalid plugin mode '" + mode + "'");
+            Path targetPath = targetDirectory.toPath();
+            Path moduleInfo = targetPath.resolve("module-info.class");
+
+            if (Files.notExists(moduleInfo)) {
+                if (failOnMissingModuleInfo) {
+                    throw new MojoExecutionException("Project does not contain module-info.class: " + moduleInfo);
+                }
+                Logger.global().info("$(YELLOW Skipping project with no module-info.)");
+                return;
+            }
+
+            Logger.global().info("Mode is $(YELLOW " + mode + ")");
+
+            // now we have module info, let's validate existing files
+            Path targetServices = targetPath.resolve("META-INF/services");
+
+            if ("validate".equals(mode)) {
+                validate(moduleInfo, existing(targetServices));
+                return;
+            }
+
+            // source services files
+            Path sourceServices = resourceDirectory.toPath().resolve("META-INF/services");
+            List<Path> existing = existing(sourceServices);
+
+            if ("fail".equals(mode)) {
+                if (!existing.isEmpty()) {
+                    throw new MojoExecutionException("Project must not contain META-INF/services in source folder");
+                }
+                mode = "overwrite";     // fall back
+            }
+
+            if ("ignore".equals(mode)) {
+                if (!existing.isEmpty()) {
+                    Logger.global().info("Ignoring module-info.java, existing META-INF/services in source folder");
+                    Logger.global().verbose("Existing files: " + existing);
+                    return;
+                }
+                mode = "overwrite";     // fall back
+            }
+
+            if ("overwrite".equals(mode)) {
+                deleteExisting(targetServices);
+                try {
+                    createServices(targetServices, moduleInfo);
+                } catch (IOException e) {
+                    throw new MojoFailureException("Failed to create META-INF/services in target folder for "
+                            + moduleInfo, e);
+                }
+                return;
+            }
+
+            if ("clean".equals(mode)) {
+                if (!existing.isEmpty()) {
+                    clean(sourceServices, moduleInfo, existing);
+                }
+                return;
+            }
+
+            throw new MojoExecutionException("Invalid plugin mode '" + mode + "'");
+            }
     }
 
     private void validate(Path moduleInfo, List<Path> existing)
@@ -214,7 +216,7 @@ public class ServicesMojo extends AbstractMojo {
         Map<String, Provider> fromMetaInf = loadProviders(existing);
 
         if (fromModuleInfo.isEmpty() && fromMetaInf.isEmpty()) {
-            logger.info("There are no services defined in module.");
+            Logger.global().info("There are no services defined in module.");
             return;
         }
 
@@ -258,7 +260,7 @@ public class ServicesMojo extends AbstractMojo {
             throw new MojoExecutionException("Mismatch between module-info.java and META-INF/services:\n"
                                                      + String.join("\n", problems));
         }
-        logger.info("Services are valid.");
+        Logger.global().info("Services are valid.");
     }
 
     private void clean(Path metaInfServices, Path moduleInfo, List<Path> existing)
@@ -317,7 +319,7 @@ public class ServicesMojo extends AbstractMojo {
                 throw new MojoExecutionException("Cannot clean META-INF/services, file " + path + " exists in output,"
                                                          + " but file " + source + " does not exist in sources");
             }
-            logger.info("Deleting source file " + basePath.relativize(source));
+            Logger.global().info("Deleting source file " + basePath.relativize(source));
             try {
                 Files.delete(source);
             } catch (IOException e) {
@@ -374,7 +376,7 @@ public class ServicesMojo extends AbstractMojo {
         // now we can safely create the new META-INF/services
         Map<String, Provider> provides = loadModuleInfo(moduleInfo);
         if (provides.isEmpty()) {
-            logger.info("There are no services provided by this module.");
+            Logger.global().info("There are no services provided by this module.");
             return;
         }
         for (Provider provide : provides.values()) {
@@ -386,12 +388,12 @@ public class ServicesMojo extends AbstractMojo {
             }
             providers.addAll(provide.providers());
 
-            logger.verbose("Creating service file " + serviceFile);
-            logger.debug("File lines: \n" + String.join("\n", providers));
+            Logger.global().verbose("Creating service file " + serviceFile);
+            Logger.global().debug("File lines: \n" + String.join("\n", providers));
             Files.write(serviceFile, providers, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
         }
 
-        logger.info("Created $(CYAN " + provides.size() + ") META-INF/services files");
+        Logger.global().info("Created $(CYAN " + provides.size() + ") META-INF/services files");
     }
 
     private Map<String, Provider> loadModuleInfo(Path moduleInfo) throws MojoFailureException {

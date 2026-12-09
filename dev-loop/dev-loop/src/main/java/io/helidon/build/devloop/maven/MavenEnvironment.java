@@ -21,7 +21,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.lifecycle.DefaultLifecycles;
@@ -60,10 +59,9 @@ public class MavenEnvironment {
     private final BuildPluginManager pluginManager;
     private final MojoExecutor mojoExecutor;
     private final ProjectIndex projectIndex;
-    private final Logger log;
 
     /**
-     * Constructor with a scoped diagnostic log.
+     * Constructor.
      *
      * @param project The project.
      * @param session The session.
@@ -73,7 +71,6 @@ public class MavenEnvironment {
      * @param lifecycleDelegates The lifecycle delegates, by phase.
      * @param buildPluginManager The build plugin manager.
      * @param mojoExecutor The mojo executor.
-     * @param log scoped diagnostic log
      */
     public MavenEnvironment(MavenProject project,
                             MavenSession session,
@@ -82,8 +79,7 @@ public class MavenEnvironment {
                             LifecycleMappingDelegate standardLifecycleDelegate,
                             Map<String, LifecycleMappingDelegate> lifecycleDelegates,
                             BuildPluginManager buildPluginManager,
-                            MojoExecutor mojoExecutor,
-                            Logger log) {
+                            MojoExecutor mojoExecutor) {
 
         // Initialize current session, making sure that current project is set
         session.setCurrentProject(project);
@@ -96,7 +92,6 @@ public class MavenEnvironment {
         this.lifecycleDelegates = lifecycleDelegates;
         this.pluginManager = buildPluginManager;
         this.mojoExecutor = mojoExecutor;
-        this.log = requireNonNull(log, "log is null");
     }
 
     /**
@@ -115,15 +110,6 @@ public class MavenEnvironment {
      */
     public MavenSession session() {
         return CurrentMavenSession.get();
-    }
-
-    /**
-     * Get the scoped diagnostic log.
-     *
-     * @return log
-     */
-    public Logger logger() {
-        return log;
     }
 
     /**

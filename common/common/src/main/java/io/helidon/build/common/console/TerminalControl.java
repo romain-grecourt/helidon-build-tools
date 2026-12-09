@@ -15,7 +15,6 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.PrintStream;
 import java.util.Objects;
 
 import io.helidon.build.common.ansi.PlainText;
@@ -31,7 +30,6 @@ public final class TerminalControl {
     private static final String RESET = ESC + "m";
     private static final PlainText PLAIN_TEXT = PlainText.get();
     private final Console console;
-    private final PrintStream out;
 
     /**
      * Create terminal controls.
@@ -40,7 +38,6 @@ public final class TerminalControl {
      */
     public TerminalControl(Console console) {
         this.console = Objects.requireNonNull(console);
-        this.out = console.out().raw();
     }
 
     /**
@@ -60,8 +57,8 @@ public final class TerminalControl {
      */
     public boolean clearScreen(int startRow) {
         if (console.ansi()) {
-            out.print(ESC + Math.max(1, startRow) + ";1H" + ESC + "2J");
-            out.flush();
+            console.out().print(ESC + Math.max(1, startRow) + ";1H" + ESC + "2J");
+            console.out().flush();
             return true;
         }
         return false;
@@ -92,8 +89,8 @@ public final class TerminalControl {
             } else if (charsToBackUp < 0) {
                 movement = ESC + -(long) charsToBackUp + "C";
             }
-            out.print(movement + console.render(message));
-            out.flush();
+            console.out().print(movement + console.render(message));
+            console.out().flush();
             return true;
         }
         return false;
@@ -122,15 +119,15 @@ public final class TerminalControl {
      */
     public void reset() {
         if (console.ansi()) {
-            out.print(RESET + EOL);
-            out.flush();
+            console.out().print(RESET + EOL);
+            console.out().flush();
         }
     }
 
     private boolean writeControl(String value) {
         if (console.ansi()) {
-            out.print(value);
-            out.flush();
+            console.out().print(value);
+            console.out().flush();
             return true;
         }
         return false;

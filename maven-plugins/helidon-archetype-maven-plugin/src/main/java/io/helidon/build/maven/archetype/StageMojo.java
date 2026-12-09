@@ -60,42 +60,44 @@ public class StageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        try {
-            Path cliData = ensureDirectory(cliDataDirectory.toPath());
-            Path jarFile = project.getArtifact().getFile().toPath();
-            String version = project.getVersion();
-            Files.writeString(cliData.resolve("versions.xml"),
-                    "<data>\n"
-                    + "    <archetypes>\n"
-                    + "        <version default=\"true\">" + version + "</version>\n"
-                    + "    </archetypes>\n"
-                    + "</data>\n");
-            Path versionDir = ensureDirectory(cliData.resolve(version));
-            try (FileSystem fs = newZipFileSystem(versionDir.resolve("cli-data.zip"))) {
-                Files.copy(jarFile, fs.getPath("helidon-" + version + ".jar"), REPLACE_EXISTING);
-            }
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            try {
+                Path cliData = ensureDirectory(cliDataDirectory.toPath());
+                Path jarFile = project.getArtifact().getFile().toPath();
+                String version = project.getVersion();
+                Files.writeString(cliData.resolve("versions.xml"),
+                        "<data>\n"
+                        + "    <archetypes>\n"
+                        + "        <version default=\"true\">" + version + "</version>\n"
+                        + "    </archetypes>\n"
+                        + "</data>\n");
+                Path versionDir = ensureDirectory(cliData.resolve(version));
+                try (FileSystem fs = newZipFileSystem(versionDir.resolve("cli-data.zip"))) {
+                    Files.copy(jarFile, fs.getPath("helidon-" + version + ".jar"), REPLACE_EXISTING);
+                }
 
-            // splash message
-            logger.info("\n" + """
-                |
-                |                      /')
-                |               $(cyan! /)$(blue /)$(blue! /)$(magenta /)  /' )'
-                |              $(blue @)   \\/'  )'
-                |  { $(yellow! note) }   $(yellow! <) (  (_...)'
-                |               \\      )
-                |                \\,,,,/
-                |                 $(red _|_)
-                |
-                |  You can test the archetype locally with the Helidon CLI using the following arguments:
-                |
-                |     --reset --url %s
-                |
-                |  For example:
-                |
-                |     helidon init --reset --url %s
-                |""", cliData.toUri(), cliData.toUri());
-        } catch (IOException ioe) {
-            throw new MojoExecutionException(ioe.getMessage(), ioe);
-        }
+                // splash message
+                Logger.global().info("\n" + """
+                    |
+                    |                      /')
+                    |               $(cyan! /)$(blue /)$(blue! /)$(magenta /)  /' )'
+                    |              $(blue @)   \\/'  )'
+                    |  { $(yellow! note) }   $(yellow! <) (  (_...)'
+                    |               \\      )
+                    |                \\,,,,/
+                    |                 $(red _|_)
+                    |
+                    |  You can test the archetype locally with the Helidon CLI using the following arguments:
+                    |
+                    |     --reset --url %s
+                    |
+                    |  For example:
+                    |
+                    |     helidon init --reset --url %s
+                    |""", cliData.toUri(), cliData.toUri());
+            } catch (IOException ioe) {
+                throw new MojoExecutionException(ioe.getMessage(), ioe);
+            }
+            }
     }
 }

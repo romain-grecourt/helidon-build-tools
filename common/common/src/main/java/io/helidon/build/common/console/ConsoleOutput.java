@@ -18,235 +18,310 @@ package io.helidon.build.common.console;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
-import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
-import io.helidon.build.common.TextOutputStream;
+import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.PlainText;
 import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
-final class ConsoleOutput implements Console.Output {
-    private final Supplier<OutputStream> sessions;
-    private final Function<String, String> renderer;
-    private final PrintStream raw;
-    private final BiFunction<ConsoleRecorder, Boolean, Console.Output> recording;
-    private final Console.Output source;
+/**
+ * Borrowed UTF-8 output with literal printing and explicit rich-text rendering.
+ * Ordinary operations report I/O failures as {@link java.io.UncheckedIOException}.
+ * This persistent view is not closeable; borrowed {@link #outputStream()} wrappers share its pending data.
+ * Implementations are controlled by this package; use the builder to adapt streams.
+ */
+public abstract class ConsoleOutput {
+    private final OutputStream destination;
+    private final ConsoleOutput source;
     private final ConsoleRecorder recorder;
 
-    private ConsoleOutput(Supplier<OutputStream> sessions,
-                          Function<String, String> renderer,
-                          BiFunction<ConsoleRecorder, Boolean, Console.Output> recording,
-                          Console.Output source,
-                          ConsoleRecorder recorder) {
+    /**
+     * Send delimiter-free literal lines to a logger.
+     *
+     * @param logger logger
+     * @param level  level
+     * @return logging output
+     */
+    public static ConsoleOutput logging(Logger logger, Level level) {
+        Logger destination = Logger.capture(logger);
+        Objects.requireNonNull(level);
+        return create(OutputStreams.lines((line, terminator) -> destination.log(level, "%s", line)));
+    }
 
-        this.recording = recording;
+    ConsoleOutput() {
+        this(null, null, ConsoleRecorder.empty());
+    }
+
+    ConsoleOutput(OutputStream destination, ConsoleOutput source, ConsoleRecorder recorder) {
+        this.destination = destination;
         this.source = source;
         this.recorder = recorder;
-        this.sessions = sessions;
-        this.renderer = renderer;
-        this.raw = new ChannelStream(sessions.get());
     }
 
-    private final class ChannelStream extends PrintStream {
-        private ChannelStream(OutputStream continuous) {
-            super(new OutputStream() {
-                @Override
-                public void write(int value) throws IOException {
-                    continuous.write(value);
-                }
-
-                @Override
-                public void write(byte[] bytes, int offset, int length) throws IOException {
-                    continuous.write(bytes, offset, length);
-                }
-
-                @Override
-                public void flush() throws IOException {
-                    continuous.flush();
-                }
-            }, false, StandardCharsets.UTF_8);
+    /**
+     * Print literal text without interpreting rendering directives or percent signs.
+     *
+     * @param text literal text
+     */
+    public void print(String text) {
+        byte[] bytes = String.valueOf(text).getBytes(StandardCharsets.UTF_8);
+        try {
+            destination.write(bytes, 0, bytes.length);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
+    }
 
-        private Console.Output channel() {
-            return ConsoleOutput.this;
+    /**
+     * Print one platform line separator.
+     */
+    public void println() {
+        print(System.lineSeparator());
+    }
+
+    /**
+     * Print literal text and one platform line separator.
+     *
+     * @param text literal text
+     */
+    public void println(String text) {
+        print(text + System.lineSeparator());
+    }
+
+    /**
+     * Format and print literal text without applying rich-text rendering.
+     *
+     * @param format format
+     * @param args arguments
+     * @return this output
+     */
+    public ConsoleOutput printf(String format, Object... args) {
+        print(String.format(format, args));
+        return this;
+    }
+
+    /**
+     * Render and print text without interpreting percent signs as formatting.
+     *
+     * @param text text
+     */
+    public void render(String text) {
+        print(renderText(text));
+    }
+
+    /**
+     * Format once, then render and print text.
+     *
+     * @param format format
+     * @param args arguments
+     */
+    public void render(String format, Object... args) {
+        render(String.format(format, args));
+    }
+
+    /**
+     * Render and print text followed by one platform line separator.
+     * Percent signs in the text are literal.
+     *
+     * @param text text
+     */
+    public void renderLine(String text) {
+        print(renderText(text) + System.lineSeparator());
+    }
+
+    /**
+     * Format once, then render and print text followed by one platform line separator.
+     *
+     * @param format format
+     * @param args arguments
+     */
+    public void renderLine(String format, Object... args) {
+        renderLine(String.format(format, args));
+    }
+
+    /**
+     * Borrow an output stream, capturing its destination once.
+     * Wrappers share destination UTF-8 and partial-line state with direct writes.
+     * Closing flushes without closing or finalizing the destination.
+     * Stream operations report I/O failures as checked {@link IOException}.
+     *
+     * @return independently closeable borrowing stream
+     */
+    public OutputStream outputStream() {
+        return OutputStreams.borrowed(unwrap().destination);
+    }
+
+    /**
+     * Open a UTF-8 print stream, capturing its destination once.
+     * Closing finalizes the print encoder and flushes the shared destination without closing it.
+     * I/O failures are reported as {@link java.io.UncheckedIOException}.
+     *
+     * @return owned print stream, which the caller must close
+     */
+    public PrintStream printStream() {
+        return PrintStreams.unchecked(outputStream());
+    }
+
+    /**
+     * Flush without finalizing UTF-8 or partial-line state.
+     */
+    public void flush() {
+        try {
+            destination.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Test whether this output renders ANSI styles.
+     *
+     * @return ANSI mode
+     */
+    public boolean ansi() {
+        return source != null && source.ansi();
+    }
+
+    /**
+     * Adapt complete lines while preserving their original terminators.
+     *
+     * @param filter    delimiter-free line filter
+     * @param transform delimiter-free line transformation
+     * @return adapted output
+     */
+    public ConsoleOutput lines(Predicate<String> filter, Function<String, String> transform) {
+        return lines(this, filter, transform);
+    }
+
+    ConsoleOutput unwrap() {
+        return this;
+    }
+
+    final ConsoleOutput source() {
+        return source;
+    }
+
+    final ConsoleRecorder recorder() {
+        return recorder;
+    }
+
+    String renderText(String text) {
+        return source == null ? text : source.renderText(text);
+    }
+
+    final ConsoleOutput recording(ConsoleRecorder recorder, boolean error) {
+        ConsoleOutput output = unwrap();
+        for (ConsoleOutput channel = output; channel != null; channel = channel.source()) {
+            if (channel.recorder() == recorder) {
+                return output;
+            }
+        }
+        return output.recorded(recorder, error);
+    }
+
+    ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
+        return new RecordedOutput(this, recorder, error);
+    }
+
+    static ConsoleOutput create(OutputStream destination) {
+        return new LiteralOutput(destination);
+    }
+
+    static ConsoleOutput rendering(ConsoleOutput output, BooleanSupplier ansi) {
+        return new RenderingOutput(output.unwrap(), ansi);
+    }
+
+    static ConsoleOutput lines(ConsoleOutput output, Predicate<String> filter, Function<String, String> transform) {
+        return new LineOutput(output.unwrap(), Objects.requireNonNull(filter), Objects.requireNonNull(transform));
+    }
+
+    private static final class LiteralOutput extends ConsoleOutput {
+        LiteralOutput(OutputStream destination) {
+            super(OutputStreams.borrowed(destination), null, ConsoleRecorder.empty());
+        }
+    }
+
+    private static final class RenderingOutput extends ConsoleOutput {
+        private final BooleanSupplier ansi;
+
+        RenderingOutput(ConsoleOutput source, BooleanSupplier ansi) {
+            super(source.outputStream(), source, ConsoleRecorder.empty());
+            this.ansi = ansi;
         }
 
         @Override
-        public void close() {
-            flush();
+        public boolean ansi() {
+            return ansi.getAsBoolean();
+        }
+
+        @Override
+        String renderText(String text) {
+            return (ansi() ? Ansi.get() : PlainText.get()).render(text);
+        }
+
+        @Override
+        ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
+            return rendering(source().recording(recorder, error), ansi);
         }
     }
 
-    static Console.Output sessions(Supplier<OutputStream> sessions, Function<String, String> renderer) {
-        return new ConsoleOutput(sessions, renderer, null, null, null);
-    }
-
-    static Console.Output recordedSessions(Supplier<OutputStream> sessions, Console.Output source, ConsoleRecorder recorder) {
-        return new ConsoleOutput(sessions, source::render, null, source, recorder);
-    }
-
-    private static boolean records(Console.Output output, ConsoleRecorder recorder) {
-        while (output instanceof ConsoleOutput) {
-            ConsoleOutput channel = (ConsoleOutput) output;
-            if (channel.recorder == recorder) {
-                return true;
-            }
-            output = channel.source;
-        }
-        return false;
-    }
-
-    static Console.Output borrowed(OutputStream stream) {
-        OutputStream destination = ForwardingConsole.output(Objects.requireNonNull(stream));
-        if (destination instanceof ChannelStream) {
-            return ((ChannelStream) destination).channel();
-        }
-        return sessions(() -> new OutputStream() {
-            @Override
-            public void write(int value) throws IOException {
-                destination.write(value);
-            }
-
-            @Override
-            public void write(byte[] bytes, int offset, int length) throws IOException {
-                destination.write(bytes, offset, length);
-            }
-
-            @Override
-            public void flush() throws IOException {
-                destination.flush();
-            }
-
-            @Override
-            public void close() throws IOException {
-                flush();
-            }
-        }, Function.identity());
-    }
-
-    static Console.Output rendering(Console.Output output, BooleanSupplier ansi) {
-        return new ConsoleOutput(output::openStream,
-                text -> (ansi.getAsBoolean() ? Ansi.get() : PlainText.get()).render(text),
-                (recorder, error) -> rendering(recording(output, recorder, error), ansi), output, null);
-    }
-
-    static Console.Output lines(Console.Output output, Predicate<String> filter, Function<String, String> transform) {
-        Console.Output destination = ForwardingConsole.output(output);
-        Objects.requireNonNull(filter);
-        Objects.requireNonNull(transform);
-        return new ConsoleOutput(() -> new Lines(destination.openStream(), filter, transform, null), destination::render,
-                (recorder, error) -> lines(recording(destination, recorder, error), filter, transform), destination, null);
-    }
-
-    static Console.Output recording(Console.Output output, ConsoleRecorder recorder, boolean error) {
-        if (records(output, recorder)) {
-            return output;
-        }
-        if (output instanceof ConsoleOutput) {
-            BiFunction<ConsoleRecorder, Boolean, Console.Output> factory = ((ConsoleOutput) output).recording;
-            if (factory != null) {
-                return factory.apply(recorder, error);
-            }
-        }
-        return recorder.teeBytes(output, error);
-    }
-
-    static Console.Output logging(Logger logger, Logger.Level level) {
-        Logger destination = ForwardingConsole.logger(Objects.requireNonNull(logger));
-        Objects.requireNonNull(level);
-        return sessions(() -> new Lines(OutputStream.nullOutputStream(),
-                line -> true,
-                Function.identity(),
-                line -> destination.log(level, "%s", line)), Function.identity());
-    }
-
-    @Override
-    public PrintStream raw() {
-        return raw;
-    }
-
-    @Override
-    public OutputStream openStream() {
-        return sessions.get();
-    }
-
-    @Override
-    public String render(String text) {
-        return renderer.apply(text);
-    }
-
-    private static final class Lines extends TextOutputStream {
-        private final OutputStream destination;
+    private static final class LineOutput extends ConsoleOutput {
         private final Predicate<String> filter;
         private final Function<String, String> transform;
-        private final Consumer<String> logger;
-        private final StringBuilder line = new StringBuilder();
-        private boolean cr;
 
-        private Lines(OutputStream destination,
-                      Predicate<String> filter, Function<String, String> transform,
-                      Consumer<String> logger) {
-            this.destination = destination;
+        LineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
+            super(stream(source, filter, transform), source, ConsoleRecorder.empty());
             this.filter = filter;
             this.transform = transform;
-            this.logger = logger;
         }
 
         @Override
-        protected void writeText(String text) throws IOException {
-            for (int i = 0; i < text.length(); i++) {
-                char ch = text.charAt(i);
-                if (cr) {
-                    emit(ch == '\n' ? "\r\n" : "\r");
-                    cr = false;
-                    if (ch == '\n') {
-                        continue;
+        ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
+            return lines(source().recording(recorder, error), filter, transform);
+        }
+
+        private static OutputStream stream(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
+            OutputStream stream = source.outputStream();
+            return OutputStreams.lines((line, terminator) -> {
+                if (filter.test(line)) {
+                    stream.write((transform.apply(line) + terminator).getBytes(StandardCharsets.UTF_8));
+                }
+            }, stream::flush, stream::close);
+        }
+    }
+
+    private static final class RecordedOutput extends ConsoleOutput {
+        RecordedOutput(ConsoleOutput source, ConsoleRecorder recorder, boolean error) {
+            super(stream(source, recorder, error), source, recorder);
+        }
+
+        private static OutputStream stream(ConsoleOutput source, ConsoleRecorder recorder, boolean error) {
+            OutputStream destination = source.outputStream();
+            OutputStream capture = OutputStreams.text(text -> recorder.capture(text, error));
+            return OutputStreams.delegate((bytes, offset, length) -> {
+                synchronized (recorder) {
+                    destination.write(bytes, offset, length);
+                    capture.write(bytes, offset, length);
+                }
+            }, () -> {
+                synchronized (recorder) {
+                    destination.flush();
+                }
+            }, () -> {
+                synchronized (recorder) {
+                    try (OutputStream ignored = destination) {
+                        capture.close();
                     }
                 }
-                if (ch == '\r') {
-                    cr = true;
-                } else if (ch == '\n') {
-                    emit("\n");
-                } else {
-                    line.append(ch);
-                }
-            }
-        }
-
-        private void emit(String terminator) throws IOException {
-            String text = line.toString();
-            line.setLength(0);
-            if (filter.test(text)) {
-                text = transform.apply(text);
-                if (logger != null) {
-                    logger.accept(text);
-                } else {
-                    destination.write((text + terminator).getBytes(StandardCharsets.UTF_8));
-                }
-            }
-        }
-
-        @Override
-        public void flush() throws IOException {
-            destination.flush();
-        }
-
-        @Override
-        protected void finish() throws IOException {
-            if (cr) {
-                emit("\r");
-                cr = false;
-            } else if (line.length() > 0) {
-                emit("");
-            }
-            destination.close();
+            });
         }
     }
 }

@@ -77,7 +77,9 @@ class AnsiTest {
         assertThat(ansi.render("$(RED example)"), is("\033[1;31mexample\033[m"));
 
         for (boolean enabled : new boolean[]{true, false}) {
-            try (Console.Binding ignored = Console.bind(Console.builder().ansi(enabled).build())) {
+            try (Console.Binding ignored = Console.bind(Console.builder()
+                    .ansi(enabled)
+                    .build())) {
                 assertThat(ansi.render("$(RED example)"), is("\033[1;31mexample\033[m"));
             }
         }

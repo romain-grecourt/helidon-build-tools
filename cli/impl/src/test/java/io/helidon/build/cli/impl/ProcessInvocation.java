@@ -28,10 +28,11 @@ import java.util.concurrent.TimeUnit;
 import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
-import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
+import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -42,8 +43,10 @@ import static io.helidon.build.common.FileUtils.unique;
 
 class ProcessInvocation {
 
+    private static final Logger LOGGER = Logger.global();
+
     static {
-        Logger.global().level(Level.DEBUG);
+        LOGGER.level(Level.DEBUG);
     }
 
     static final LazyValue<String> CLI_JAR = new LazyValue<>(ProcessInvocation::cliJar);
@@ -76,18 +79,24 @@ class ProcessInvocation {
         Recorder recorder = new Recorder();
         Path logFile = unique(cwd, "cli", ".log");
         try {
+            ProcessBuilder builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+            if (stdIn != null) {
+                builder.redirectInput(stdIn.toFile());
+            }
             PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
             ProcessMonitor processMonitor = ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder()
-                            .command(cmd)
-                            .directory(cwd.toFile()))
-                    .console(Console.builder().level(Logger.Level.INFO)
-                            .input(new java.io.ByteArrayInputStream(stdIn == null ? new byte[0] : Files.readAllBytes(stdIn)))
+                    .processBuilder(builder)
+                    .console(Console.builder()
+                            .input(ConsoleInput.empty())
                             .output(PrintStreams.accept(printStream, recorder::record))
-                            .error(PrintStreams.accept(printStream, recorder::record)).build().recording())
+                            .error(PrintStreams.accept(printStream, recorder::record))
+                            .recorder(ConsoleRecorder.create())
+                            .build())
                     .build();
-            Logger.global().debug("Executing: " + String.join(" ", cmd));
-            return new Monitor(processMonitor.start(), recorder, cwd);
+            LOGGER.debug("Executing: " + String.join(" ", cmd));
+            try (Logger.Binding logging = Logger.bind(Logger.create().level(Logger.Level.INFO))) {
+                return new Monitor(processMonitor.start(), recorder, cwd);
+            }
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         } catch (Exception ex) {
@@ -150,9 +159,7 @@ class ProcessInvocation {
         void await() throws MonitorException {
             try {
                 monitor.waitForCompletion(10, TimeUnit.MINUTES);
-            } catch (ProcessTimeoutException
-                     | ProcessFailedException
-                     | InterruptedException e) {
+            } catch (ProcessException | InterruptedException e) {
                 throw new MonitorException(recorder.sb.toString(), e);
             }
         }

@@ -18,6 +18,8 @@ package io.helidon.build.common.console;
 import java.io.PrintStream;
 
 import io.helidon.build.common.ansi.RichText;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,14 +44,14 @@ class GlobalConsoleTest {
     void saveConfiguration() {
         configValue = System.getProperty(Console.ANSI_PROPERTY);
         legacyForceValue = System.getProperty(LEGACY_FORCE_PROPERTY);
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
     }
 
     @AfterEach
     void restoreConfiguration() {
         restoreProperty(Console.ANSI_PROPERTY, configValue);
         restoreProperty(LEGACY_FORCE_PROPERTY, legacyForceValue);
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
     }
 
     @Test
@@ -102,8 +104,46 @@ class GlobalConsoleTest {
         System.setProperty(Console.ANSI_PROPERTY, "false");
         assertThat(Console.global().ansi(), is(true));
 
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
         assertThat(Console.global().ansi(), is(false));
+    }
+
+    @Test
+    void testDetachmentCapturesTheFirstConfiguredModeAndSurvivesReconfiguration() {
+        configure("true", null);
+        Console enabled = Console.global().detach();
+        configure("false", null);
+        Console disabled = Console.global().detach();
+        configure("true", null);
+        assertThat(Console.global().detach().render("$(red fresh)"), is("\033[31mfresh\033[m"));
+        assertThat(enabled.render("$(red captured)"), is("\033[31mcaptured\033[m"));
+        assertThat(disabled.render("$(red captured)"), is("captured"));
+    }
+
+    @Test
+    void testFallbackChannelsAndLoggerStayLiveWhileDetachedSettingsAreFixed() {
+        Console fallback = GlobalConsole.current();
+        try {
+            AnsiState.enable();
+            Console detached = Console.global().detach();
+            Logger logger = Logger.create();
+            assertThat(fallback.out().renderText("$(red live)"), is("\033[31mlive\033[m"));
+            assertThat(fallback.err().renderText("$(red live)"), is("\033[31mlive\033[m"));
+            AnsiState.disable();
+            assertThat(fallback.out().renderText("$(red live)"), is("live"));
+            assertThat(fallback.err().renderText("$(red live)"), is("live"));
+            assertThat(detached.out().renderText("$(red fixed)"), is("\033[31mfixed\033[m"));
+            assertThat(detached.err().renderText("$(red fixed)"), is("\033[31mfixed\033[m"));
+            try (Logger.Recorder recorder = Logger.recorder(Level.INFO).start()) {
+                Logger.create(fallback, Level.INFO).info("$(red live)");
+                logger.info("$(red fixed)");
+                assertThat(recorder.output(), is("live" + System.lineSeparator()
+                        + "\033[31mfixed\033[m" + System.lineSeparator()));
+            }
+            logger.level(Level.DEBUG);
+        } finally {
+            AnsiState.reset();
+        }
     }
 
     @Test
@@ -111,24 +151,24 @@ class GlobalConsoleTest {
         configure("true", null);
         assertThat(Console.global().ansi(), is(true));
 
-        GlobalConsole.disable();
+        AnsiState.disable();
         assertThat(Console.global().ansi(), is(false));
 
-        GlobalConsole.enable();
+        AnsiState.enable();
         assertThat(Console.global().ansi(), is(true));
 
         System.setProperty(Console.ANSI_PROPERTY, "false");
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
         assertThat(Console.global().ansi(), is(false));
 
-        GlobalConsole.enable();
+        AnsiState.enable();
         assertThat(Console.global().ansi(), is(true));
 
-        GlobalConsole.disable();
+        AnsiState.disable();
         assertThat(Console.global().ansi(), is(false));
 
         System.setProperty(Console.ANSI_PROPERTY, "true");
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
         assertThat(Console.global().ansi(), is(true));
     }
 
@@ -138,7 +178,7 @@ class GlobalConsoleTest {
         PrintStream err = System.err;
         configure("true", null);
 
-        Console.current();
+        Console.global().detach();
         assertThat(Console.global().ansi(), is(true));
         assertThat(System.out, sameInstance(out));
         assertThat(System.err, sameInstance(err));
@@ -146,20 +186,20 @@ class GlobalConsoleTest {
 
     @Test
     void testConfiguredRenderingTracksAnsiState() {
-        GlobalConsole.enable();
+        AnsiState.enable();
         assertThat(RichText.current().render("$(red example)"), is("\033[31mexample\033[m"));
 
-        GlobalConsole.disable();
+        AnsiState.disable();
         assertThat(RichText.current().render("$(red example)"), is("example"));
 
-        GlobalConsole.enable();
+        AnsiState.enable();
         assertThat(RichText.current().render("$(red example)"), is("\033[31mexample\033[m"));
     }
 
     private static void configure(String config, String legacyForce) {
         restoreProperty(Console.ANSI_PROPERTY, config);
         restoreProperty(LEGACY_FORCE_PROPERTY, legacyForce);
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
     }
 
     private static void restoreProperty(String name, String value) {

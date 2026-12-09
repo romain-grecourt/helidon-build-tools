@@ -15,12 +15,101 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.OutputStream;
+/**
+ * Thread-safe, non-draining snapshots of emitted output.
+ * Implementations are controlled by this package and obtained through the static factories.
+ */
+public abstract class ConsoleRecorder {
+    private static final ConsoleRecorder NONE = new EmptyRecorder();
 
-import io.helidon.build.common.TextOutputStream;
+    private ConsoleRecorder() {
+    }
 
-final class ConsoleRecorder implements Console.Recorder {
-    static final Console.Recorder NONE = new Console.Recorder() {
+    abstract ConsoleOutput attach(ConsoleOutput channel, boolean error);
+
+    abstract void capture(String text, boolean error);
+
+    /**
+     * Create a recorder that captures emitted output from consoles built with it.
+     *
+     * @return new recorder
+     */
+    public static ConsoleRecorder create() {
+        return new ActiveRecorder();
+    }
+
+    /**
+     * Get a recorder that adds no capture. Borrowed destinations retain any downstream recording.
+     *
+     * @return empty recorder
+     */
+    public static ConsoleRecorder empty() {
+        return NONE;
+    }
+
+    /**
+     * Get standard output.
+     *
+     * @return output snapshot
+     */
+    public abstract String stdOut();
+
+    /**
+     * Get standard error.
+     *
+     * @return error snapshot
+     */
+    public abstract String stdErr();
+
+    /**
+     * Get output in observed emission order across both channels.
+     *
+     * @return combined snapshot
+     */
+    public abstract String output();
+
+    private static final class ActiveRecorder extends ConsoleRecorder {
+        private final StringBuilder output = new StringBuilder();
+        private final StringBuilder out = new StringBuilder();
+        private final StringBuilder err = new StringBuilder();
+
+        @Override
+        ConsoleOutput attach(ConsoleOutput channel, boolean error) {
+            return channel.recording(this, error);
+        }
+
+        @Override
+        synchronized void capture(String text, boolean error) {
+            output.append(text);
+            (error ? err : out).append(text);
+        }
+
+        @Override
+        public synchronized String stdOut() {
+            return out.toString();
+        }
+
+        @Override
+        public synchronized String stdErr() {
+            return err.toString();
+        }
+
+        @Override
+        public synchronized String output() {
+            return output.toString();
+        }
+    }
+
+    private static final class EmptyRecorder extends ConsoleRecorder {
+        @Override
+        ConsoleOutput attach(ConsoleOutput channel, boolean error) {
+            return channel;
+        }
+
+        @Override
+        void capture(String text, boolean error) {
+        }
+
         @Override
         public String stdOut() {
             return "";
@@ -35,77 +124,5 @@ final class ConsoleRecorder implements Console.Recorder {
         public String output() {
             return "";
         }
-    };
-    private final StringBuilder output = new StringBuilder();
-    private final StringBuilder out = new StringBuilder();
-    private final StringBuilder err = new StringBuilder();
-
-    Console.Output tee(Console.Output channel, boolean error) {
-        return ConsoleOutput.recording(channel, this, error);
-    }
-
-    Console.Output teeBytes(Console.Output channel, boolean error) {
-        return ConsoleOutput.recordedSessions(() -> {
-            OutputStream destination = channel.openStream();
-            TextOutputStream capture = new TextOutputStream() {
-                @Override
-                protected void writeText(String text) {
-                    synchronized (ConsoleRecorder.this) {
-                        output.append(text);
-                        (error ? err : out).append(text);
-                    }
-                }
-            };
-            return new OutputStream() {
-                @Override
-                public void write(int value) throws java.io.IOException {
-                    synchronized (ConsoleRecorder.this) {
-                        destination.write(value);
-                        capture.write(value);
-                    }
-                }
-
-                @Override
-                public void write(byte[] bytes, int offset, int length) throws java.io.IOException {
-                    synchronized (ConsoleRecorder.this) {
-                        destination.write(bytes, offset, length);
-                        capture.write(bytes, offset, length);
-                    }
-                }
-
-                @Override
-                public void flush() throws java.io.IOException {
-                    synchronized (ConsoleRecorder.this) {
-                        destination.flush();
-                    }
-                }
-
-                @Override
-                public void close() throws java.io.IOException {
-                    synchronized (ConsoleRecorder.this) {
-                        try {
-                            capture.close();
-                        } finally {
-                            destination.close();
-                        }
-                    }
-                }
-            };
-        }, channel, this);
-    }
-
-    @Override
-    public synchronized String stdOut() {
-        return out.toString();
-    }
-
-    @Override
-    public synchronized String stdErr() {
-        return err.toString();
-    }
-
-    @Override
-    public synchronized String output() {
-        return output.toString();
     }
 }

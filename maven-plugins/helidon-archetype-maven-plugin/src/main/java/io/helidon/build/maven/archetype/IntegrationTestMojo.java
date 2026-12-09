@@ -43,9 +43,8 @@ import io.helidon.build.common.Maps;
 import io.helidon.build.common.PathFinder;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessException;
-import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
-import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.plugin.MavenArtifact;
 import io.helidon.build.maven.archetype.config.Validation;
@@ -119,6 +118,9 @@ public class IntegrationTestMojo extends AbstractMojo {
 
     @Component
     private Logger logger;
+
+    @Component
+    private Console console;
 
     /**
      * The archetype project to execute the integration tests on.
@@ -291,59 +293,62 @@ public class IntegrationTestMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        if (skip) {
-            return;
-        }
-
-        // support skipTests
-        String skipTests = session.getUserProperties().getProperty("skipTests");
-        if (skipTests != null && !"false" .equalsIgnoreCase(skipTests)) {
-            return;
-        }
-
-        File archetypeFile = project.getArtifact().getFile();
-        if (archetypeFile == null) {
-            throw new MojoFailureException("Archetype not found");
-        }
-
-        String testName = fileName(project.getFile().toPath().getParent());
-        try {
-            if (generateTests) {
-                logVariations(testName);
-
-                logger.info("");
-                logger.info("Computing variations...");
-                variations = variations(archetypeFile.toPath());
-                logger.info("");
-                logger.info("Total projects: " + variations.size());
-                if (!variations.exhaustive()) {
-                    logger.warn("Computed variations are not exhaustive, unbounded inputs: "
-                             + String.join(", ", variations.unboundedInputs()));
-                }
-                logger.info("Markdown file: " + writeSummary());
-                logger.info("CSV file: " + writeCsv());
-
-                if (generateOnly) {
-                    return;
-                }
-
-                Map<Integer, Variations.Entry> variations = filterVariations();
-                for (Map.Entry<Integer, Variations.Entry> entry : variations.entrySet()) {
-                    index = entry.getKey();
-                    Map<String, String> variation = new LinkedHashMap<>(entry.getValue());
-                    String artifactId = variation.getOrDefault("artifactId", "myproject");
-                    if (index > 1) {
-                        variation.put("artifactId", artifactId + "-" + index);
-                    }
-                    processIntegrationTest(testName, variation, archetypeFile);
-                }
-            } else {
-                processIntegrationTest(testName, externalValues, archetypeFile);
+        try (Logger.Binding logging = Logger.bind(logger);
+             Console.Binding channels = Console.bind(console)) {
+            if (skip) {
+                return;
             }
-        } catch (IOException e) {
-            logger.error(e, "Integration test failed with error(s)");
-            throw new MojoExecutionException("Integration test failed with error(s)");
-        }
+
+            // support skipTests
+            String skipTests = session.getUserProperties().getProperty("skipTests");
+            if (skipTests != null && !"false" .equalsIgnoreCase(skipTests)) {
+                return;
+            }
+
+            File archetypeFile = project.getArtifact().getFile();
+            if (archetypeFile == null) {
+                throw new MojoFailureException("Archetype not found");
+            }
+
+            String testName = fileName(project.getFile().toPath().getParent());
+            try {
+                if (generateTests) {
+                    logVariations(testName);
+
+                    Logger.global().info("");
+                    Logger.global().info("Computing variations...");
+                    variations = variations(archetypeFile.toPath());
+                    Logger.global().info("");
+                    Logger.global().info("Total projects: " + variations.size());
+                    if (!variations.exhaustive()) {
+                        Logger.global().warn("Computed variations are not exhaustive, unbounded inputs: "
+                                 + String.join(", ", variations.unboundedInputs()));
+                    }
+                    Logger.global().info("Markdown file: " + writeSummary());
+                    Logger.global().info("CSV file: " + writeCsv());
+
+                    if (generateOnly) {
+                        return;
+                    }
+
+                    Map<Integer, Variations.Entry> variations = filterVariations();
+                    for (Map.Entry<Integer, Variations.Entry> entry : variations.entrySet()) {
+                        index = entry.getKey();
+                        Map<String, String> variation = new LinkedHashMap<>(entry.getValue());
+                        String artifactId = variation.getOrDefault("artifactId", "myproject");
+                        if (index > 1) {
+                            variation.put("artifactId", artifactId + "-" + index);
+                        }
+                        processIntegrationTest(testName, variation, archetypeFile);
+                    }
+                } else {
+                    processIntegrationTest(testName, externalValues, archetypeFile);
+                }
+            } catch (IOException e) {
+                Logger.global().error(e, "Integration test failed with error(s)");
+                throw new MojoExecutionException("Integration test failed with error(s)");
+            }
+            }
     }
 
     private Variations variations(Path archetypeFile) throws MojoFailureException {
@@ -353,7 +358,7 @@ public class IntegrationTestMojo extends AbstractMojo {
         long max = maxVariations == -1 ? Long.MAX_VALUE : maxVariations;
         try (FileSystem fs = newFileSystem(archetypeFile, this.getClass().getClassLoader())) {
             Path cwd = fs.getPath("/");
-            ScriptCompiler compiler = new ScriptCompiler(() -> cwd.resolve("main.xml"), cwd, logger);
+            ScriptCompiler compiler = new ScriptCompiler(() -> cwd.resolve("main.xml"), cwd);
             List<VariationPlan> plans = plans();
             try {
                 Variations variations = plans.isEmpty()
@@ -376,8 +381,8 @@ public class IntegrationTestMojo extends AbstractMojo {
     private Variations variations(ScriptCompiler compiler, List<VariationPlan> plans, long maxVariations) {
         List<Variations> computed = new ArrayList<>();
         for (VariationPlan plan : plans) {
-            logger.info("");
-            logger.info("Computing plan %s...", plan.id());
+            Logger.global().info("");
+            Logger.global().info("Computing plan %s...", plan.id());
             Map<String, String> planValues = new LinkedHashMap<>(externalValues);
             planValues.putAll(plan.externalValues());
             Map<String, String> planDefaults = new LinkedHashMap<>(externalDefaults);
@@ -389,7 +394,7 @@ public class IntegrationTestMojo extends AbstractMojo {
                     planDefaults,
                     maxVariations);
             computed.add(computedPlan);
-            logger.info("Variations: %d", computedPlan.size());
+            Logger.global().info("Variations: %d", computedPlan.size());
         }
         return Variations.union(computed);
     }
@@ -487,11 +492,11 @@ public class IntegrationTestMojo extends AbstractMojo {
 
         switch (invokerId) {
             case "helidon":
-                logger.info("Generating project '" + projectName + "' using Helidon archetype engine");
+                Logger.global().info("Generating project '" + projectName + "' using Helidon archetype engine");
                 helidonEmbedded(archetypeFile.toPath(), values, outputDir);
                 break;
             case "maven":
-                logger.info("Generating project '" + projectName + "' using Maven archetype");
+                Logger.global().info("Generating project '" + projectName + "' using Maven archetype");
                 System.setProperty("interactiveMode", "false");
                 mavenEmbedded(
                         project.getGroupId(),
@@ -502,7 +507,7 @@ public class IntegrationTestMojo extends AbstractMojo {
                         testsDir);
                 break;
             default:
-                logger.info("Generating project '" + projectName + "' using Helidon CLI");
+                Logger.global().info("Generating project '" + projectName + "' using Helidon CLI");
                 helidonInit(values, outputDir);
         }
         invokePostArchetypeGenerationGoals(outputDir);
@@ -512,7 +517,7 @@ public class IntegrationTestMojo extends AbstractMojo {
         if (cli == null) {
             Path cliArtifact = resolveArtifact(MavenArtifact.create(invokerId));
             Path downloadDir = outputDirectory.toPath().resolve("downloads");
-            logger.debug("Unpacking %s to %s", cliArtifact, downloadDir);
+            Logger.global().debug("Unpacking %s to %s", cliArtifact, downloadDir);
             List<Path> entries = unzip(cliArtifact, downloadDir);
             cli = PathFinder.find("helidon", Lists.filter(entries, Files::isDirectory)).orElseThrow();
         }
@@ -529,12 +534,13 @@ public class IntegrationTestMojo extends AbstractMojo {
                             "--reset",
                             "--url", cliDataDirectory.toURI().toString()),
                     Lists.map(values.entrySet(), e -> "-D" + e));
-            logger.info("Executing: %s", String.join(" ", cmd));
+            Logger.global().info("Executing: %s", String.join(" ", cmd));
             ProcessMonitor.builder()
                     .processBuilder(new ProcessBuilder(cmd))
                     .console(Console.builder()
-                            .output(Console.Output.logging(logger, Logger.Level.DEBUG))
-                            .error(Console.Output.logging(logger, Logger.Level.WARN))
+                            .from(console)
+                            .output(ConsoleOutput.logging(logger, Logger.Level.DEBUG))
+                            .error(console.err())
                             .build())
                     .build()
                     .execute(1, TimeUnit.DAYS);
@@ -544,45 +550,45 @@ public class IntegrationTestMojo extends AbstractMojo {
     }
 
     private void logVariations(String testName) {
-        logger.info("");
-        logger.info("--------------------------------------");
-        logger.info("Generating Archetype Tests Variations");
-        logger.info("--------------------------------------");
-        logger.info("");
-        logger.info("$(bold Test: )$(bold,blue %s)", testName);
+        Logger.global().info("");
+        Logger.global().info("--------------------------------------");
+        Logger.global().info("Generating Archetype Tests Variations");
+        Logger.global().info("--------------------------------------");
+        Logger.global().info("");
+        Logger.global().info("$(bold Test: )$(bold,blue %s)", testName);
         int maxKeyWidth = maxKeyWidth(externalValues, externalDefaults);
         logInputs("externalValues", externalValues, maxKeyWidth);
         logInputs("externalDefaults", externalDefaults, maxKeyWidth);
     }
 
     private void logTestDescription(String testName, Map<String, String> externalValues) {
-        logger.info("");
-        logger.info("-------------------------------------");
-        logger.info("Processing Archetype Integration Test");
-        logger.info("-------------------------------------");
-        logger.info("");
+        Logger.global().info("");
+        Logger.global().info("-------------------------------------");
+        Logger.global().info("Processing Archetype Integration Test");
+        Logger.global().info("-------------------------------------");
+        Logger.global().info("");
         if (variations != null && index > 0) {
             int total = endIndex == -1 ? variations.size() : endIndex;
-            logger.info("$(bold Test: )$(bold,blue %s, progress: %s/%s)", testName, index, total);
+            Logger.global().info("$(bold Test: )$(bold,blue %s, progress: %s/%s)", testName, index, total);
         } else {
-            logger.info("$(bold Test: )$(bold,blue %s)", testName);
+            Logger.global().info("$(bold Test: )$(bold,blue %s)", testName);
         }
         int maxKeyWidth = maxKeyWidth(externalValues);
         logInputs("externalValues", externalValues, maxKeyWidth);
-        logger.info("");
+        Logger.global().info("");
     }
 
     private void logInputs(String label, Map<String, String> inputs, int maxKeyWidth) {
         boolean empty = inputs.isEmpty();
-        logger.info("");
+        Logger.global().info("");
         if (empty) {
-            logger.info("$(bold %s):$(italic [none])", label);
+            Logger.global().info("$(bold %s):$(italic [none])", label);
         } else {
-            logger.info("$(bold %s):", label);
-            logger.info("");
+            Logger.global().info("$(bold %s):", label);
+            Logger.global().info("");
             inputs.forEach((k, v) -> {
                 String padding = padding(" ", maxKeyWidth, k);
-                logger.info("    $(cyan %s)%s $(bold,blue %s)", k, padding, v);
+                Logger.global().info("    $(cyan %s)%s $(bold,blue %s)", k, padding, v);
             });
         }
     }
@@ -604,7 +610,7 @@ public class IntegrationTestMojo extends AbstractMojo {
             ArchetypeEngineV2 engine = ArchetypeEngineV2.builder()
                     .cwd(root)
                     .batch(true)
-                    .logger(logger)
+                    .console(console)
                     .externalValues(externalValues)
                     .output(() -> outputDir)
                     .build();
@@ -651,7 +657,7 @@ public class IntegrationTestMojo extends AbstractMojo {
     private void invokePostArchetypeGenerationGoals(Path basedir) throws IOException, MojoExecutionException {
         FileLogger outputLogger = setupBuildLogger(basedir);
 
-        logger.info(String.format("Invoking post-archetype-generation goal: %s, profiles: %s", testGoal, testProfiles));
+        Logger.global().info(String.format("Invoking post-archetype-generation goal: %s, profiles: %s", testGoal, testProfiles));
 
         File localRepo = session.getRepositorySession().getLocalRepository().getBasedir();
         InvocationRequest request = new DefaultInvocationRequest()
@@ -684,7 +690,7 @@ public class IntegrationTestMojo extends AbstractMojo {
 
         try {
             InvocationResult result = invoker.execute(request);
-            logger.info("Post-archetype-generation invoker exit code: " + result.getExitCode());
+            Logger.global().info("Post-archetype-generation invoker exit code: " + result.getExitCode());
 
             // validate projects
             if (validations != null) {
@@ -722,7 +728,7 @@ public class IntegrationTestMojo extends AbstractMojo {
         if (!noLog) {
             Path logFile = basedir.resolve("build.log");
             outputLogger = new FileLogger(logFile, streamLogs);
-            logger.debug("build log initialized in: " + logFile);
+            Logger.global().debug("build log initialized in: " + logFile);
         }
         return outputLogger;
     }

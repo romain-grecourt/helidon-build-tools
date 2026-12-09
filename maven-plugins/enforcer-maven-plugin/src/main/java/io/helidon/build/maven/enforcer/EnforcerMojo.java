@@ -146,108 +146,109 @@ public class EnforcerMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        if (skip) {
-            logger.info("Skipping execution.");
-            return;
-        }
-
-        Path path;
-        Path rootDir;
-        try {
-            // We need  to canonicalize to ensure that on MacOS case insensitive filesystems
-            // we don't end up with the same file path having different (and therefore mismatching)
-            // cases. See issue 661
-            if (repositoryRoot != null) {
-                repositoryRoot = repositoryRoot.getCanonicalFile();
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            if (skip) {
+                Logger.global().info("Skipping execution.");
+                return;
             }
-            baseDirectory = baseDirectory.getCanonicalFile();
-            path = baseDirectory.toPath().toRealPath();
-            rootDir = Paths.get(session.getExecutionRootDirectory()).toRealPath();
-        } catch (IOException ex) {
-            throw new MojoExecutionException("Could not canonicalize base directories ", ex);
-        }
 
-        if (!path.equals(rootDir) && path.startsWith(rootDir)) {
-            // this is not the root dir, and the root dir is my parent
-            // all rules run on the whole subpath of current module, so this always makes sense
-            logger.info("Parent path " + rootDir + " already checked");
-            return;
-        }
-
-        if (rules.length == 0) {
-            logger.info("No rules enabled.");
-            return;
-        }
-
-        // let's get the files
-        FileFinder.Builder fileConfigBuilder = FileFinder.builder()
-                .logger(logger)
-                .useGit(useGit)
-                .honorGitIgnore(honorGitIgnore);
-
-        if (repositoryRoot != null) {
-            fileConfigBuilder.repositoryRoot(repositoryRoot.toPath());
-        }
-
-        FileFinder fileConfig = fileConfigBuilder.build();
-
-        logger.verbose("File config: " + fileConfig);
-        FoundFiles filesToCheck = fileConfig.findFiles(baseDirectory.toPath());
-        logger.verbose("Discovered " + filesToCheck.fileRequests().size() + " files");
-
-        // now run the rules
-        Map<String, List<RuleFailure>> failuresByRule = new HashMap<>();
-        Map<String, List<RuleFailure>> warningsByRule = new HashMap<>();
-
-        for (String rule : rules) {
-            switch (rule) {
-            case "copyright":
-                runCopyright(filesToCheck, failuresByRule, warningsByRule);
-                break;
-            case "typos":
-                runTypos(filesToCheck, failuresByRule, warningsByRule);
-                break;
-            case "native-image":
-                runNativeImage(failuresByRule, warningsByRule);
-                break;
-            case "inclusive-naming":
-                runInclusiveNaming(filesToCheck, failuresByRule, warningsByRule);
-                break;
-            default:
-                throw new MojoExecutionException("Unsupported rule defined: " + rule);
-            }
-        }
-
-        if (enforcerOutputFile != null) {
-            Path enforcerOutputPath = enforcerOutputFile.toPath();
-            if (warningsByRule.isEmpty()) {
-                FileSystem.write(enforcerOutputPath, "ENFORCER OK", Map.of());
-            } else {
-                FileSystem.write(enforcerOutputPath, "ENFORCER ERROR", warningsByRule);
-            }
-        }
-
-        if (!failuresByRule.isEmpty()) {
-            logger.info("-- $(MAGENTA enforcer results)");
-            failuresByRule.forEach((rule, failures) -> {
-                logger.error("Rule $(magenta " + rule + ") failed. Errors:");
-                for (RuleFailure failure : failures) {
-                    logger.error(failure.toString());
+            Path path;
+            Path rootDir;
+            try {
+                // We need  to canonicalize to ensure that on MacOS case insensitive filesystems
+                // we don't end up with the same file path having different (and therefore mismatching)
+                // cases. See issue 661
+                if (repositoryRoot != null) {
+                    repositoryRoot = repositoryRoot.getCanonicalFile();
                 }
-            });
-
-            if (failOnError) {
-                throw new MojoExecutionException("Failed to validate rules: " + String.join(", " + failuresByRule.keySet()));
-            } else {
-                logger.warn("Plugin is configured not to fail on error");
+                baseDirectory = baseDirectory.getCanonicalFile();
+                path = baseDirectory.toPath().toRealPath();
+                rootDir = Paths.get(session.getExecutionRootDirectory()).toRealPath();
+            } catch (IOException ex) {
+                throw new MojoExecutionException("Could not canonicalize base directories ", ex);
             }
-        }
+
+            if (!path.equals(rootDir) && path.startsWith(rootDir)) {
+                // this is not the root dir, and the root dir is my parent
+                // all rules run on the whole subpath of current module, so this always makes sense
+                Logger.global().info("Parent path " + rootDir + " already checked");
+                return;
+            }
+
+            if (rules.length == 0) {
+                Logger.global().info("No rules enabled.");
+                return;
+            }
+
+            // let's get the files
+            FileFinder.Builder fileConfigBuilder = FileFinder.builder()
+                    .useGit(useGit)
+                    .honorGitIgnore(honorGitIgnore);
+
+            if (repositoryRoot != null) {
+                fileConfigBuilder.repositoryRoot(repositoryRoot.toPath());
+            }
+
+            FileFinder fileConfig = fileConfigBuilder.build();
+
+            Logger.global().verbose("File config: " + fileConfig);
+            FoundFiles filesToCheck = fileConfig.findFiles(baseDirectory.toPath());
+            Logger.global().verbose("Discovered " + filesToCheck.fileRequests().size() + " files");
+
+            // now run the rules
+            Map<String, List<RuleFailure>> failuresByRule = new HashMap<>();
+            Map<String, List<RuleFailure>> warningsByRule = new HashMap<>();
+
+            for (String rule : rules) {
+                switch (rule) {
+                case "copyright":
+                    runCopyright(filesToCheck, failuresByRule, warningsByRule);
+                    break;
+                case "typos":
+                    runTypos(filesToCheck, failuresByRule, warningsByRule);
+                    break;
+                case "native-image":
+                    runNativeImage(failuresByRule, warningsByRule);
+                    break;
+                case "inclusive-naming":
+                    runInclusiveNaming(filesToCheck, failuresByRule, warningsByRule);
+                    break;
+                default:
+                    throw new MojoExecutionException("Unsupported rule defined: " + rule);
+                }
+            }
+
+            if (enforcerOutputFile != null) {
+                Path enforcerOutputPath = enforcerOutputFile.toPath();
+                if (warningsByRule.isEmpty()) {
+                    FileSystem.write(enforcerOutputPath, "ENFORCER OK", Map.of());
+                } else {
+                    FileSystem.write(enforcerOutputPath, "ENFORCER ERROR", warningsByRule);
+                }
+            }
+
+            if (!failuresByRule.isEmpty()) {
+                Logger.global().info("-- $(MAGENTA enforcer results)");
+                failuresByRule.forEach((rule, failures) -> {
+                    Logger.global().error("Rule $(magenta " + rule + ") failed. Errors:");
+                    for (RuleFailure failure : failures) {
+                        Logger.global().error(failure.toString());
+                    }
+                });
+
+                if (failOnError) {
+                    throw new MojoExecutionException("Failed to validate rules: " + String.join(", " + failuresByRule.keySet()));
+                } else {
+                    Logger.global().warn("Plugin is configured not to fail on error");
+                }
+            }
+            }
     }
 
     private void runNativeImage(Map<String, List<RuleFailure>> failuresByRule,
                                 Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        logger.info("-- native image rule");
-        logger.verbose("Native Image config: " + nativeImageConfig);
+        Logger.global().info("-- native image rule");
+        Logger.global().verbose("Native Image config: " + nativeImageConfig);
 
         NativeImageRule rule = new NativeImageRule(nativeImageConfig);
         List<RuleFailure> errors;
@@ -263,7 +264,7 @@ public class EnforcerMojo extends AbstractMojo {
                 failuresByRule.put("native-image", errors);
             } else {
                 for (RuleFailure error : errors) {
-                    logger.warn(error.toString());
+                    Logger.global().warn(error.toString());
                 }
             }
         }
@@ -272,11 +273,10 @@ public class EnforcerMojo extends AbstractMojo {
     private void runInclusiveNaming(FoundFiles filesToCheck,
             Map<String, List<RuleFailure>> failuresByRule,
             Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        logger.info("-- inclusive naming rule");
-        logger.verbose("Inclusive naming config: " + inclusiveNamingConfig);
+        Logger.global().info("-- inclusive naming rule");
+        Logger.global().verbose("Inclusive naming config: " + inclusiveNamingConfig);
 
         InclusiveNamingRule rule = InclusiveNamingRule.builder()
-          .logger(logger)
           .config(inclusiveNamingConfig)
           .build();
 
@@ -293,7 +293,7 @@ public class EnforcerMojo extends AbstractMojo {
               failuresByRule.put("inclusiveNaming", errors);
             } else {
               for (RuleFailure error : errors) {
-                  logger.warn(error.toString());
+                  Logger.global().warn(error.toString());
               }
             }
         }
@@ -302,11 +302,10 @@ public class EnforcerMojo extends AbstractMojo {
     private void runTypos(FoundFiles filesToCheck,
                           Map<String, List<RuleFailure>> failuresByRule,
                           Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        logger.info("-- typos rule");
-        logger.verbose("Typos config: " + typosConfig);
+        Logger.global().info("-- typos rule");
+        Logger.global().verbose("Typos config: " + typosConfig);
 
         TyposRule typoRule = TyposRule.builder()
-                .logger(logger)
                 .config(typosConfig)
                 .build();
 
@@ -323,7 +322,7 @@ public class EnforcerMojo extends AbstractMojo {
                 failuresByRule.put("typos", errors);
             } else {
                 for (RuleFailure error : errors) {
-                    logger.warn(error.toString());
+                    Logger.global().warn(error.toString());
                 }
             }
         }
@@ -332,11 +331,10 @@ public class EnforcerMojo extends AbstractMojo {
     private void runCopyright(FoundFiles filesToCheck,
                               Map<String, List<RuleFailure>> failuresByRule,
                               Map<String, List<RuleFailure>> warningsByRule) throws MojoFailureException {
-        logger.info("-- copyright rule");
+        Logger.global().info("-- copyright rule");
 
-        logger.verbose("Copyright config: " + copyrightConfig);
+        Logger.global().verbose("Copyright config: " + copyrightConfig);
         Copyright.Builder copyrightBuilder = Copyright.builder()
-                .logger(logger)
                 .config(copyrightConfig);
 
         Copyright copyright = copyrightBuilder.build();
@@ -354,7 +352,7 @@ public class EnforcerMojo extends AbstractMojo {
                 failuresByRule.put("copyright", errors);
             } else {
                 for (RuleFailure error : errors) {
-                    logger.warn(error.toString());
+                    Logger.global().warn(error.toString());
                 }
             }
         }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
+ * Copyright (c) 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,16 +17,19 @@ package io.helidon.build.common.logging;
 
 import java.util.Objects;
 
-/**
- * Default logger implementation.
- */
-class DefaultLogger extends BaseLogger {
+import io.helidon.build.common.console.ConsoleOutput;
 
+final class DefaultLogger extends BaseLogger {
+    private final Formatter outFormatter;
+    private final Formatter errFormatter;
+    private final DefaultWriter writer;
     private volatile Level level;
 
-    DefaultLogger(Formatter formatter, Writer writer, Level level) {
-        super(formatter, writer);
-        this.level = Objects.requireNonNull(level, "level is null");
+    DefaultLogger(ConsoleOutput out, ConsoleOutput err, Level level) {
+        this.level = Objects.requireNonNull(level);
+        this.outFormatter = Formatter.of(out.ansi());
+        this.errFormatter = Formatter.of(err.ansi());
+        this.writer = new DefaultWriter(out, err);
     }
 
     @Override
@@ -36,7 +39,18 @@ class DefaultLogger extends BaseLogger {
 
     @Override
     public Logger level(Level level) {
-        this.level = Objects.requireNonNull(level, "level is null");
+        this.level = Objects.requireNonNull(level);
         return this;
+    }
+
+    @Override
+    public String format(Level level, Throwable thrown, String message, Object... args) {
+        Formatter formatter = level.ordinal() < Level.WARN.ordinal() ? outFormatter : errFormatter;
+        return formatter.format(level, thrown, message, args);
+    }
+
+    @Override
+    public void write(Level level, Throwable thrown, String message) {
+        writer.write(level, thrown, message);
     }
 }

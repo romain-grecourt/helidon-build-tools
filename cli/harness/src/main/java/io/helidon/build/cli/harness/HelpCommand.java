@@ -118,7 +118,7 @@ class HelpCommand extends CommandModel {
             }
             appendLine(output, "\nOptions\n");
             appendLine(output, "%s", OutputHelper.table(options, maxKeyWidth));
-            context.console().out().print(output.toString());
+            context.console().out().render(output.toString());
         }
 
         private static void appendLine(StringBuilder target, String format, Object... args) {

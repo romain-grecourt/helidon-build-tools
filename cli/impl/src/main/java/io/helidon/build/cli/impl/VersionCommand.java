@@ -73,7 +73,7 @@ final class VersionCommand extends BaseCommand {
         StringBuilder output = new StringBuilder();
         map.forEach((key, value) -> output.append(String.format("$(italic %s) %s $(bold,blue %s)%n",
                 key, padding(" ", maxWidth, key.toString()), value)));
-        context.console().out().print(output.toString());
+        context.console().out().render(output.toString());
     }
 
     /**

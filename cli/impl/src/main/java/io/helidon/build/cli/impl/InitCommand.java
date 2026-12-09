@@ -29,6 +29,7 @@ import io.helidon.build.cli.impl.InitOptions.BuildSystem;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.RequirementFailure;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.common.maven.VersionRange;
 
@@ -59,7 +60,7 @@ public final class InitCommand extends BaseCommand {
     @Override
     protected void assertPreconditions() {
         if (initOptions.build() == BuildSystem.MAVEN) {
-            requireMinimumMavenVersion(logger());
+            requireMinimumMavenVersion();
         } else {
             failed("$(red Gradle is not yet supported.)");
         }
@@ -68,7 +69,7 @@ public final class InitCommand extends BaseCommand {
     @Override
     protected void invoke(CommandContext context) throws Exception {
         Console console = context.console();
-        Console.Output out = console.out();
+        ConsoleOutput out = console.out();
         Prompter prompter = new Prompter(console);
 
         // Make sure we have a valid Helidon version
@@ -80,7 +81,7 @@ public final class InitCommand extends BaseCommand {
                 helidonVersion = resolveHelidonVersion(helidonVersionPropValue);
             } else if (batch) {
                 helidonVersion = archetypesData.defaultVersion().toString();
-                out.println("Using Helidon version " + helidonVersion);
+                out.renderLine("Using Helidon version " + helidonVersion);
             } else {
                 helidonVersion = promptHelidonVersion(archetypesData, true, prompter);
             }
@@ -90,7 +91,7 @@ public final class InitCommand extends BaseCommand {
             initOptions.helidonVersion(helidonVersion);
         }
 
-        out.printf("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
+        out.render("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
         out.flush();
 
         ArchetypeInvoker archetypeInvoker = ArchetypeInvoker
@@ -102,17 +103,16 @@ public final class InitCommand extends BaseCommand {
                 .initProperties(context.properties())
                 .prompter(prompter)
                 .console(console)
-                .logger(context.logger())
                 .projectDir(this::initProjectDir)
                 .build();
 
         Path projectDir = archetypeInvoker.invoke();
 
-        out.printf("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
+        out.render("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
         out.flush();
 
         if (!batch) {
-            out.printf("%n");
+            out.println();
             boolean startDev = prompter.promptYesNo("Start development loop?", false);
             if (startDev) {
                 CommonOptions commonOptions = new CommonOptions(projectDir, this.commonOptions);
@@ -154,7 +154,7 @@ public final class InitCommand extends BaseCommand {
             if (projectDirSpecified || config.failOnProjectNameCollision()) {
                 failed("$(red Directory $(plain %s) already exists)", projectDir);
             }
-            console().err().printf("$(italic,yellow Directory $(plain %s) already exists, generating unique name)%n",
+            console().err().render("$(italic,yellow Directory $(plain %s) already exists, generating unique name)%n",
                     projectDir);
             Path parentDirectory = projectDir.getParent();
             for (int i = 2; i < 128; i++) {

@@ -37,15 +37,18 @@ class MavenCommandTest {
     void testChildReceivesOwningLoggersEffectiveLevel() {
         Level globalLevel = Logger.global().level();
         String property = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console console = Console.builder().level(Level.ERROR).build();
-        Logger scoped = console.logger();
-        MavenCommand.Builder builder = MavenCommand.builder().directory(directory).console(console);
-        scoped.level(Level.DEBUG);
-        assertTrue(builder.build().command().contains("-Dlog.level=DEBUG"));
-        assertTrue(builder.build().command().contains("--debug"));
-        scoped.level(Level.VERBOSE);
-        assertTrue(builder.build().command().contains("-Dlog.level=VERBOSE"));
-        org.junit.jupiter.api.Assertions.assertFalse(builder.build().command().contains("--debug"));
+        Console console = Console.builder()
+                .build();
+        Logger scoped = Logger.create(console, Level.ERROR);
+        try (Logger.Binding logging = Logger.bind(scoped)) {
+            MavenCommand.Builder builder = MavenCommand.builder().directory(directory).console(console);
+            scoped.level(Level.DEBUG);
+            assertTrue(builder.build().command().contains("-Dlog.level=DEBUG"));
+            assertTrue(builder.build().command().contains("--debug"));
+            scoped.level(Level.VERBOSE);
+            assertTrue(builder.build().command().contains("-Dlog.level=VERBOSE"));
+            org.junit.jupiter.api.Assertions.assertFalse(builder.build().command().contains("--debug"));
+        }
         assertEquals(globalLevel, Logger.global().level());
         assertEquals(property, System.getProperty(Logger.LEVEL_PROPERTY));
     }
@@ -54,12 +57,17 @@ class MavenCommandTest {
         String ansi = System.getProperty(Console.ANSI_PROPERTY);
         String force = System.getProperty("jansi.force");
         String log = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console console = Console.builder().ansi(false).level(Level.WARN).build();
-        List<String> command = MavenCommand.builder().directory(directory).console(console)
+        Console console = Console.builder()
+                .ansi(false)
+                .build();
+        List<String> command;
+        try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.WARN))) {
+            command = MavenCommand.builder().directory(directory).console(console)
                 .addArgument("-Dio.helidon.build.ansi=true")
                 .addArgument("-Djansi.force=true")
                 .addArgument("-Dlog.level=DEBUG")
                 .build().command();
+        }
         assertTrue(command.indexOf("-Dio.helidon.build.ansi=false") > command.indexOf("-Dio.helidon.build.ansi=true"));
         assertTrue(command.indexOf("-Djansi.force=false") > command.indexOf("-Djansi.force=true"));
         assertTrue(command.indexOf("-Dlog.level=WARN") > command.indexOf("-Dlog.level=DEBUG"));

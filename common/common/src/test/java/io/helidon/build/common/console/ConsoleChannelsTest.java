@@ -18,7 +18,6 @@ package io.helidon.build.common.console;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 
@@ -40,7 +39,7 @@ class ConsoleChannelsTest {
 
     @AfterEach
     void resetConfiguration() {
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
         Logger.global().level(Level.INFO);
     }
 
@@ -50,26 +49,26 @@ class ConsoleChannelsTest {
         Console console = fixture.console;
 
         assertThat(console.in().readLine(), is("answer"));
-        assertThat(console.out().raw(), org.hamcrest.Matchers.not(sameInstance(fixture.out)));
-        assertThat(console.err().raw(), org.hamcrest.Matchers.not(sameInstance(fixture.err)));
+        assertThat(console.out(), org.hamcrest.Matchers.not(sameInstance(fixture.outBuffer)));
+        assertThat(console.err(), org.hamcrest.Matchers.not(sameInstance(fixture.errBuffer)));
 
-        console.out().print("$(bold first)");
-        console.out().println("$(red second)");
-        console.out().printf("$(blue %s)", "third");
-        console.err().println("$(yellow failure)");
+        console.out().render("$(bold first)");
+        console.out().renderLine("$(red second)");
+        console.out().render("$(blue %s)", "third");
+        console.err().renderLine("$(yellow failure)");
 
         assertThat(fixture.outBuffer.text(), is("firstsecond" + System.lineSeparator() + "third"));
         assertThat(fixture.errBuffer.text(), is("failure" + System.lineSeparator()));
-        assertThat(fixture.out.printCalls(), is(3));
-        assertThat(fixture.err.printCalls(), is(1));
+        assertThat(fixture.outBuffer.writes(), is(3));
+        assertThat(fixture.errBuffer.writes(), is(1));
     }
 
     @Test
     void testEnabledRenderingAndRawBypass() {
         Fixture fixture = fixture(true, "");
 
-        fixture.console.out().println("$(bold,red styled)");
-        fixture.console.out().raw().print("literal $(bold text)");
+        fixture.console.out().renderLine("$(bold,red styled)");
+        fixture.console.out().print("literal $(bold text)");
 
         assertThat(fixture.outBuffer.text(),
                    is("\033[1;31mstyled\033[m" + System.lineSeparator() + "literal $(bold text)"));
@@ -77,27 +76,27 @@ class ConsoleChannelsTest {
     }
 
     @Test
-    void testChannelOperationsEachUseOnePrintCall() {
+    void testChannelOperationsEachUseOneWrite() {
         Fixture fixture = fixture(false, "");
 
-        fixture.console.out().print("one");
+        fixture.console.out().render("one");
         fixture.console.out().println();
-        fixture.console.out().println("two");
-        fixture.console.out().printf("%s", "three");
+        fixture.console.out().renderLine("two");
+        fixture.console.out().render("%s", "three");
 
-        assertThat(fixture.out.printCalls(), is(4));
+        assertThat(fixture.outBuffer.writes(), is(4));
     }
 
     @Test
     void testConstructionSnapshotsAnsiMode() {
-        GlobalConsole.enable();
+        AnsiState.enable();
         Fixture enabled = fixtureFromGlobal();
-        GlobalConsole.disable();
-        enabled.console.out().print("$(red enabled)");
+        AnsiState.disable();
+        enabled.console.out().render("$(red enabled)");
 
         Fixture disabled = fixtureFromGlobal();
-        GlobalConsole.enable();
-        disabled.console.out().print("$(red disabled)");
+        AnsiState.enable();
+        disabled.console.out().render("$(red disabled)");
 
         assertThat(enabled.outBuffer.text(), is("\033[31menabled\033[m"));
         assertThat(disabled.outBuffer.text(), is("disabled"));
@@ -106,9 +105,9 @@ class ConsoleChannelsTest {
     @Test
     void testScopedLogSnapshotsRendererAndLevel() {
         Fixture fixture = fixture(true, "");
-        Logger log = Logger.create(fixture.console).level(Level.WARN);
+        Logger log = Logger.create(fixture.console, Level.WARN);
 
-        GlobalConsole.disable();
+        AnsiState.disable();
         Logger.global().level(Level.DEBUG);
         log.debug("$(red hidden)");
         log.warn("$(blue visible)");
@@ -116,15 +115,15 @@ class ConsoleChannelsTest {
         assertThat(fixture.outBuffer.text(), is(""));
         assertThat(fixture.errBuffer.text(),
                    is("\033[1;33mwarning: \033[m\033[34mvisible\033[m" + System.lineSeparator()));
-        assertThat(fixture.out.printCalls(), is(0));
-        assertThat(fixture.err.printCalls(), is(1));
+        assertThat(fixture.outBuffer.writes(), is(0));
+        assertThat(fixture.errBuffer.writes(), is(1));
         assertThat(fixture.errBuffer.flushes(), is(1));
     }
 
     @Test
-    void testEachLogEntryUsesOnePrintCall() {
+    void testEachLogEntryUsesOneWrite() {
         Fixture fixture = fixture(false, "");
-        Logger logger = Logger.create(fixture.console).level(Level.INFO);
+        Logger logger = Logger.create(fixture.console, Level.INFO);
 
         logger.info("information");
         logger.warn("warning");
@@ -133,8 +132,8 @@ class ConsoleChannelsTest {
         assertThat(fixture.outBuffer.text(), is("information" + System.lineSeparator()));
         assertThat(fixture.errBuffer.text(),
                    is("WARNING: warning" + System.lineSeparator() + "ERROR: error" + System.lineSeparator()));
-        assertThat(fixture.out.printCalls(), is(1));
-        assertThat(fixture.err.printCalls(), is(2));
+        assertThat(fixture.outBuffer.writes(), is(1));
+        assertThat(fixture.errBuffer.writes(), is(2));
         assertThat(fixture.outBuffer.flushes(), is(1));
         assertThat(fixture.errBuffer.flushes(), is(2));
     }
@@ -145,9 +144,9 @@ class ConsoleChannelsTest {
         Recorder recorder = Logger.recorder(Level.DEBUG);
         recorder.start();
         try (recorder) {
-            GlobalConsole.disable();
+            AnsiState.disable();
             Logger.global().info("$(red plain)");
-            GlobalConsole.enable();
+            AnsiState.enable();
             Logger.global().info("$(red ansi)");
         }
 
@@ -221,19 +220,25 @@ class ConsoleChannelsTest {
     private static Fixture fixtureFromGlobal() {
         TrackingOutputStream outBuffer = new TrackingOutputStream();
         TrackingOutputStream errBuffer = new TrackingOutputStream();
-        TrackingPrintStream out = new TrackingPrintStream(outBuffer);
-        TrackingPrintStream err = new TrackingPrintStream(errBuffer);
-        Console console = Console.builder().input(new BufferedReader(new StringReader(""))).output(out).error(err).build();
-        return new Fixture(console, out, err, outBuffer, errBuffer);
+        Console console = Console.builder()
+                .from(Console.global())
+                .input(new BufferedReader(new StringReader("")))
+                .output(outBuffer)
+                .error(errBuffer)
+                .build();
+        return new Fixture(console, outBuffer, errBuffer);
     }
 
     private static Fixture fixture(boolean enabled, String input) {
         TrackingOutputStream outBuffer = new TrackingOutputStream();
         TrackingOutputStream errBuffer = new TrackingOutputStream();
-        TrackingPrintStream out = new TrackingPrintStream(outBuffer);
-        TrackingPrintStream err = new TrackingPrintStream(errBuffer);
-        Console console = Console.builder().input(new BufferedReader(new StringReader(input))).output(out).error(err).ansi(enabled).build();
-        return new Fixture(console, out, err, outBuffer, errBuffer);
+        Console console = Console.builder()
+                .input(new BufferedReader(new StringReader(input)))
+                .output(outBuffer)
+                .error(errBuffer)
+                .ansi(enabled)
+                .build();
+        return new Fixture(console, outBuffer, errBuffer);
     }
 
     @FunctionalInterface
@@ -243,44 +248,31 @@ class ConsoleChannelsTest {
 
     private static final class Fixture {
         private final Console console;
-        private final TrackingPrintStream out;
-        private final TrackingPrintStream err;
         private final TrackingOutputStream outBuffer;
         private final TrackingOutputStream errBuffer;
 
         private Fixture(Console console,
-                        TrackingPrintStream out,
-                        TrackingPrintStream err,
                         TrackingOutputStream outBuffer,
                         TrackingOutputStream errBuffer) {
             this.console = console;
-            this.out = out;
-            this.err = err;
             this.outBuffer = outBuffer;
             this.errBuffer = errBuffer;
         }
     }
 
-    private static final class TrackingPrintStream extends PrintStream {
-        private int printCalls;
-
-        private TrackingPrintStream(TrackingOutputStream output) {
-            super(output, false, StandardCharsets.UTF_8);
-        }
-
-        @Override
-        public void write(byte[] value, int offset, int length) {
-            printCalls++;
-            super.write(value, offset, length);
-        }
-
-        private int printCalls() {
-            return printCalls;
-        }
-    }
-
     private static final class TrackingOutputStream extends ByteArrayOutputStream {
         private int flushes;
+        private int writes;
+
+        @Override
+        public synchronized void write(byte[] bytes, int offset, int length) {
+            writes++;
+            super.write(bytes, offset, length);
+        }
+
+        private int writes() {
+            return writes;
+        }
 
         @Override
         public void flush() throws IOException {

@@ -30,10 +30,10 @@ import java.util.TreeSet;
 import java.util.spi.ToolProvider;
 import java.util.stream.Collectors;
 
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
-import static io.helidon.build.common.InputStreams.toPrintStream;
-import static io.helidon.build.common.PrintStreams.STDERR;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
 import static java.util.Objects.requireNonNull;
 
@@ -42,38 +42,23 @@ import static java.util.Objects.requireNonNull;
  */
 public final class JavaDependencies {
 
-    private static final Logger GLOBAL_LOG = Logger.global();
-
     private final ToolProvider jdeps = ToolProvider.findFirst("jdeps")
             .orElseThrow(() -> new IllegalStateException("jdeps not found"));
-    private final PrintStream stdErr;
-    private final Logger log;
+    private final Console console;
 
-    private JavaDependencies(PrintStream stdErr, Logger log) {
-        this.stdErr = requireNonNull(stdErr, "stdErr is null");
-        this.log = requireNonNull(log, "log is null");
-    }
-
-    /**
-     * Collect the dependencies of the given jars on the given Java Runtime.
-     *
-     * @param jars The jars.
-     * @return The module names.
-     */
-    public static Set<String> collect(List<Jar> jars) {
-        return collect(jars, STDERR, GLOBAL_LOG);
+    private JavaDependencies(Console console) {
+        this.console = requireNonNull(console, "console is null");
     }
 
     /**
      * Collect dependencies using captured output configuration.
      *
      * @param jars jars
-     * @param stdErr raw JDK tool error stream
-     * @param log scoped diagnostic log
+     * @param console console used for JDK tool output and diagnostics
      * @return module names
      */
-    public static Set<String> collect(List<Jar> jars, PrintStream stdErr, Logger log) {
-        return new JavaDependencies(stdErr, log).collect0(jars);
+    public static Set<String> collect(List<Jar> jars, Console console) {
+        return new JavaDependencies(console).collect0(jars);
     }
 
     private Set<String> collect0(List<Jar> jars) {
@@ -81,7 +66,7 @@ public final class JavaDependencies {
         for (Jar jar : jars) {
             ModuleDescriptor descriptor = jar.moduleDescriptor();
             if (descriptor != null) {
-                log.info("  Checking module %s", descriptor.name());
+                Logger.global().info("  Checking module %s", descriptor.name());
                 for (ModuleDescriptor.Requires require : descriptor.requires()) {
                     String name = require.name();
                     if (CURRENT_JDK.moduleNames().contains(name)) {
@@ -129,7 +114,11 @@ public final class JavaDependencies {
         args.add(jar.path().toString());
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        int result = jdeps.run(toPrintStream(out, false), stdErr, args.toArray(new String[0]));
+        int result;
+        try (PrintStream output = PrintStreams.unchecked(out);
+             PrintStream error = console.err().printStream()) {
+            result = jdeps.run(output, error, args.toArray(new String[0]));
+        }
         if (result != 0) {
             throw new RuntimeException("Could not collect dependencies of " + jar);
         }
@@ -142,16 +131,16 @@ public final class JavaDependencies {
                 // known split packages;
                 return null;
             }
-            log.warn(jar + " -> " + line);
+            Logger.global().warn(jar + " -> " + line);
             return null;
         } else if (line.contains("not found")) {
-            log.debug(jar + " -> " + line);
+            Logger.global().debug(jar + " -> " + line);
             return null;
         } else if (line.contains("unnamed module")) {
-            log.debug(jar + " -> " + line);
+            Logger.global().debug(jar + " -> " + line);
             return null;
         } else if (line.contains("jdk8internals") || line.contains("JDK removed internal API")) {
-            log.debug(jar + " -> " + line);
+            Logger.global().debug(jar + " -> " + line);
             return null;
         } else if (!line.contains(":") && line.contains("/")) {
             return parseLine(jar, line.split("/")[0]);

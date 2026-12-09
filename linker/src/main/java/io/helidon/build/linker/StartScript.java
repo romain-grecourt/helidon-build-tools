@@ -38,6 +38,7 @@ import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.lastModifiedSeconds;
@@ -60,7 +61,6 @@ public class StartScript {
     private final String script;
     private final int maxAppStartSeconds;
     private final Console console;
-    private final Logger log;
 
     /**
      * Returns a new builder.
@@ -77,7 +77,6 @@ public class StartScript {
         this.script = builder.script;
         this.maxAppStartSeconds = builder.maxAppStartSeconds;
         this.console = builder.console;
-        this.log = builder.log;
     }
 
     /**
@@ -130,15 +129,17 @@ public class StartScript {
         }
         command.add(scriptFile.toString());
         command.addAll(Arrays.asList(args));
-        log.debug("Commands: %s", command.toString());
+        Logger.global().debug("Commands: %s", command.toString());
         processBuilder.command(command);
         processBuilder.directory(root.toFile());
         ProcessMonitor monitor = ProcessMonitor.builder()
                 .processBuilder(processBuilder)
-                .console(Console.builder(console)
+                .console(Console.builder()
+                        .from(console)
                         .output(console.out().lines(line -> true, transform))
                         .error(console.err().lines(line -> true, transform))
-                        .build().recording())
+                        .recorder(ConsoleRecorder.create())
+                        .build())
                 .build();
         try {
             monitor.execute(maxAppStartSeconds, TimeUnit.SECONDS);
@@ -489,7 +490,6 @@ public class StartScript {
         private String script;
         private int maxAppStartSeconds = Configuration.DEFAULT_MAX_APP_START_SECONDS;
         private Console console;
-        private Logger log;
 
         private Builder() {
         }
@@ -634,17 +634,6 @@ public class StartScript {
         }
 
         /**
-         * Sets the scoped diagnostic log.
-         *
-         * @param log log
-         * @return builder
-         */
-        public Builder logger(Logger log) {
-            this.log = requireNonNull(log, "log is null");
-            return this;
-        }
-
-        /**
          * Builds and returns the instance.
          *
          * @return The instance.
@@ -659,9 +648,6 @@ public class StartScript {
             }
             if (console == null) {
                 console = Console.global();
-            }
-            if (log == null) {
-                log = Logger.create(console);
             }
             this.scriptFile = scriptInstallDirectory.resolve(SCRIPT_FILE_NAME);
             this.config = toConfig();

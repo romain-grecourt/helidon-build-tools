@@ -21,6 +21,10 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.Set;
 
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 
@@ -39,6 +43,7 @@ import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.FileUtils.sizeOf;
 import static io.helidon.build.common.OSType.CURRENT_OS;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.lessThan;
 
@@ -61,9 +66,18 @@ class LinkerTestIT {
                                             .jriDirectory(targetDir.resolve("se-jri-no-cds"))
                                             .mainJar(mainJar)
                                             .replace(true)
+                                            .verbose(true)
                                             .cacheType(Configuration.CacheType.NONE)
                                             .build();
-        Path jri = Linker.linker(config).link();
+        Console console = Console.builder().recorder(ConsoleRecorder.create()).build();
+        Linker linker = Linker.linker(config, console);
+        Path jri;
+        try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.INFO))) {
+            jri = linker.link();
+            assertThat(console.recorder().stdOut(), containsString("Creating base image:"));
+            assertThat(Logger.global().level(), is(Level.INFO));
+            assertThat(console.recorder().stdOut().contains("Application classpath:"), is(false));
+        }
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -84,10 +98,19 @@ class LinkerTestIT {
                                             .mainJar(mainJar)
                                             .additionalModules("jdk.crypto.ec")
                                             .replace(true)
+                                            .verbose(true)
                                             .cacheType(Configuration.CacheType.NONE)
                                             .stripDebug(true)
                                             .build();
-        Path jri = Linker.linker(config).link();
+        Console caller = Console.builder().recorder(ConsoleRecorder.create()).build();
+        Path jri;
+        try (Console.Binding ignored = Console.bind(caller);
+             Logger.Binding logging = Logger.bind(Logger.create(caller, Level.ERROR))) {
+            Linker linker = Linker.linker(config);
+            jri = linker.link();
+            assertThat(Logger.global().level(), is(Level.ERROR));
+        }
+        assertThat(caller.recorder().stdOut(), containsString("Application classpath:"));
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());

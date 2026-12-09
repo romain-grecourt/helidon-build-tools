@@ -78,9 +78,10 @@ class GitCommandTest {
         String content = "2000-01-01" + System.lineSeparator() + "X\tfoo";
         RecordingWriter writer = new RecordingWriter();
 
-        Map<String, Integer> files = gitLog(Path.of("/root"),
-                                            new ByteArrayInputStream(content.getBytes()),
-                                            writer);
+        Map<String, Integer> files;
+        try (Logger.Binding logging = Logger.bind(writer)) {
+            files = gitLog(Path.of("/root"), new ByteArrayInputStream(content.getBytes()));
+        }
 
         assertThat(files, is(Map.of()));
         assertThat(writer.level, is(Level.WARN));

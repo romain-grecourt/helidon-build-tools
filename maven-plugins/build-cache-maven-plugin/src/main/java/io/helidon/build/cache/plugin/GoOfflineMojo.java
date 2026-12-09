@@ -235,62 +235,64 @@ public class GoOfflineMojo extends AbstractMojo {
 
     @Override
     public void execute() {
-        if (skip) {
-            logger.info("processing is skipped.");
-            return;
-        }
-
-        // init filters
-        pomFilter = MavenFilters.pomFilter(pomIncludes, pomExcludes);
-        pomIdentityFilter = MavenFilters.dirFilter(pomScanningIdentity);
-        pomScanningFilter = MavenFilters.pathFilter(pomScanningIncludes, pomScanningExcludes, Path.of(""));
-        profileFilter = MavenFilters.stringFilter(profileIncludes, profileExcludes);
-        scopeFilter = MavenFilters.stringFilter(scopeIncludes, scopeExcludes);
-
-        // scan workspace manually
-        workspace = scanWorkspace();
-
-        // derive projects from workspace
-        List<MavenProject> allProjects = collectProjects();
-
-        // expand projects into artifacts to traverse (via effective pom)
-        List<ResolvableArtifacts> initial = allProjects.stream()
-                .map(it -> collect(it, false, includeDeps, includeDepsMgmt, includePlugins, includePluginMgmt))
-                .flatMap(Collection::stream)
-                .distinct()
-                .toList();
-
-        // mark workspace artifacts as pre-resolved
-        resolved.addAll(workspace.keySet());
-
-        // depth-first traversal
-        Deque<ResolvableArtifacts> stack = new ArrayDeque<>(initial);
-        while (!stack.isEmpty()) {
-            ResolvableArtifacts e = stack.pop();
-            List<MavenArtifact> requests = Lists.filter(e.artifacts, this::filterArtifact);
-            if (requests.isEmpty()) {
-                continue;
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            if (skip) {
+                Logger.global().info("processing is skipped.");
+                return;
             }
-            List<MavenArtifact> result = resolve(requests, e.repos);
-            resolved.addAll(requests);
-            if (traverse) {
-                for (MavenArtifact artifact : result) {
-                    if (!filterArtifact(artifact)) {
-                        continue;
-                    }
-                    MavenArtifact pom = resolve(artifact.pom(), e.repos);
-                    if (pom != null) {
-                        logger.debug("Resolving for traversal: %s, requests: %s", artifact, requests);
-                        MavenProject project = effectivePom(pom.file());
-                        if (project != null) {
-                            logger.info("Traversing %s", pom);
-                            List<ResolvableArtifacts> downstream = collect(project, true, includeDeps, false, false, false);
-                            downstream.forEach(stack::push);
+
+            // init filters
+            pomFilter = MavenFilters.pomFilter(pomIncludes, pomExcludes);
+            pomIdentityFilter = MavenFilters.dirFilter(pomScanningIdentity);
+            pomScanningFilter = MavenFilters.pathFilter(pomScanningIncludes, pomScanningExcludes, Path.of(""));
+            profileFilter = MavenFilters.stringFilter(profileIncludes, profileExcludes);
+            scopeFilter = MavenFilters.stringFilter(scopeIncludes, scopeExcludes);
+
+            // scan workspace manually
+            workspace = scanWorkspace();
+
+            // derive projects from workspace
+            List<MavenProject> allProjects = collectProjects();
+
+            // expand projects into artifacts to traverse (via effective pom)
+            List<ResolvableArtifacts> initial = allProjects.stream()
+                    .map(it -> collect(it, false, includeDeps, includeDepsMgmt, includePlugins, includePluginMgmt))
+                    .flatMap(Collection::stream)
+                    .distinct()
+                    .toList();
+
+            // mark workspace artifacts as pre-resolved
+            resolved.addAll(workspace.keySet());
+
+            // depth-first traversal
+            Deque<ResolvableArtifacts> stack = new ArrayDeque<>(initial);
+            while (!stack.isEmpty()) {
+                ResolvableArtifacts e = stack.pop();
+                List<MavenArtifact> requests = Lists.filter(e.artifacts, this::filterArtifact);
+                if (requests.isEmpty()) {
+                    continue;
+                }
+                List<MavenArtifact> result = resolve(requests, e.repos);
+                resolved.addAll(requests);
+                if (traverse) {
+                    for (MavenArtifact artifact : result) {
+                        if (!filterArtifact(artifact)) {
+                            continue;
+                        }
+                        MavenArtifact pom = resolve(artifact.pom(), e.repos);
+                        if (pom != null) {
+                            Logger.global().debug("Resolving for traversal: %s, requests: %s", artifact, requests);
+                            MavenProject project = effectivePom(pom.file());
+                            if (project != null) {
+                                Logger.global().info("Traversing %s", pom);
+                                List<ResolvableArtifacts> downstream = collect(project, true, includeDeps, false, false, false);
+                                downstream.forEach(stack::push);
+                            }
                         }
                     }
                 }
             }
-        }
+            }
     }
 
     private boolean filterArtifact(MavenArtifact artifact) {
@@ -321,7 +323,7 @@ public class GoOfflineMojo extends AbstractMojo {
                     .filter(p -> pomScanningFilter.test(p))
                     .map(it -> {
                         Path file = it.resolve("pom.xml");
-                        logger.debug("Reading model: %s", file);
+                        Logger.global().debug("Reading model: %s", file);
                         return Map.entry(MavenModel.read(file), Lists.of(file));
                     })
                     .filter(it -> pomFilter.test(it.getKey()))
@@ -333,7 +335,7 @@ public class GoOfflineMojo extends AbstractMojo {
 
     private MavenArtifact resolve(MavenArtifact artifact, Set<RemoteRepository> repositories) {
         try {
-            logger.debug("Resolving artifact: %s, repositories: %s", artifact, repositories);
+            Logger.global().debug("Resolving artifact: %s, repositories: %s", artifact, repositories);
             ArtifactRequest request = new ArtifactRequest();
             request.setArtifact(artifact.toAetherArtifact());
             request.setRepositories(new ArrayList<>(repositories));
@@ -343,7 +345,7 @@ public class GoOfflineMojo extends AbstractMojo {
             if (failOnError) {
                 throw new RuntimeException(ex);
             }
-            logger.log(Level.DEBUG, ex,
+            Logger.global().log(Level.DEBUG, ex,
                                       "Unable to resolve artifact: %s, repositories: %s", artifact, repositories);
             return null;
         }
@@ -351,7 +353,7 @@ public class GoOfflineMojo extends AbstractMojo {
 
     private List<MavenArtifact> resolve(List<MavenArtifact> artifacts, Set<RemoteRepository> repositories) {
         try {
-            logger.debug("Resolving artifacts: %s, repositories: %s", artifacts, repositories);
+            Logger.global().debug("Resolving artifacts: %s, repositories: %s", artifacts, repositories);
             List<RemoteRepository> repos = new ArrayList<>(repositories);
             List<ArtifactRequest> requests = Lists.map(artifacts, it -> {
                 ArtifactRequest request = new ArtifactRequest();
@@ -365,7 +367,7 @@ public class GoOfflineMojo extends AbstractMojo {
             if (failOnError) {
                 throw new RuntimeException(ex);
             }
-            logger.log(Level.DEBUG, ex,
+            Logger.global().log(Level.DEBUG, ex,
                                       "Unable to resolve artifacts: %s, repositories: %s", artifacts, repositories);
             return List.of();
         }
@@ -373,7 +375,7 @@ public class GoOfflineMojo extends AbstractMojo {
 
     private MavenProject effectivePom(Path pomFile) {
         try {
-            logger.debug("resolving effective pom " + pomFile);
+            Logger.global().debug("resolving effective pom " + pomFile);
             ProjectBuildingRequest orig = session.getProjectBuildingRequest();
             ProjectBuildingRequest pbr = new DefaultProjectBuildingRequest(orig);
             pbr.setRemoteRepositories(orig.getRemoteRepositories());
@@ -386,7 +388,7 @@ public class GoOfflineMojo extends AbstractMojo {
             if (failOnError) {
                 throw new RuntimeException(ex);
             }
-            logger.log(Level.DEBUG, ex, "Unable to build effective model for: %s", pomFile);
+            Logger.global().log(Level.DEBUG, ex, "Unable to build effective model for: %s", pomFile);
             return null;
         }
     }

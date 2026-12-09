@@ -17,7 +17,6 @@
 package io.helidon.build.linker;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -30,7 +29,6 @@ import java.util.stream.Collectors;
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.javaExecutableInDir;
@@ -136,7 +134,6 @@ public final class ClassDataSharing {
         private String exitOnStartedValue = "!";
         private int maxWaitSeconds = DEFAULT_MAX_APP_START_SECONDS;
         private Console console;
-        private Logger log;
 
         private Builder() {
         }
@@ -295,17 +292,6 @@ public final class ClassDataSharing {
         }
 
         /**
-         * Sets the scoped diagnostic log.
-         *
-         * @param log log
-         * @return builder
-         */
-        public Builder logger(Logger log) {
-            this.log = requireNonNull(log, "log is null");
-            return this;
-        }
-
-        /**
          * Build the instance.
          *
          * @return The instance.
@@ -315,9 +301,6 @@ public final class ClassDataSharing {
             requireNonNull(jri, "java home required");
             if (console == null) {
                 console = Console.global();
-            }
-            if (log == null) {
-                log = Logger.create(console);
             }
             if (mainJar == null && applicationModule == null) {
                 throw new IllegalStateException("Either application jar or module name required");
@@ -430,27 +413,25 @@ public final class ClassDataSharing {
 
             processBuilder.directory(jri.toFile());
 
-            PrintStream stdOut;
-            PrintStream stdErr;
-            if (logOutput) {
-                stdOut = console.out().raw();
-                stdErr = console.err().raw();
-            } else {
-                stdOut = DEVNULL;
-                stdErr = DEVNULL;
-            }
+            Console destination = logOutput ? console : Console.builder()
+                    .from(console)
+                    .output(DEVNULL)
+                    .error(DEVNULL)
+                    .build();
             ProcessMonitor.builder()
                           .description(action)
                           .processBuilder(processBuilder)
-                          .console(filteredConsole(stdOut, stdErr))
+                          .console(filteredConsole(destination))
                           .build()
                           .execute(maxWaitSeconds, TimeUnit.SECONDS);
         }
 
-        private Console filteredConsole(PrintStream out, PrintStream err) {
-            Console destination = Console.builder(console).output(out).error(err).build();
-            return Console.builder(destination).output(destination.out().lines(Builder::filter, line -> line))
-                    .error(destination.err().lines(Builder::filter, line -> line)).build();
+        private Console filteredConsole(Console destination) {
+            return Console.builder()
+                    .from(destination)
+                    .output(destination.out().lines(Builder::filter, line -> line))
+                    .error(destination.err().lines(Builder::filter, line -> line))
+                    .build();
         }
 
         private static boolean filter(String line) {

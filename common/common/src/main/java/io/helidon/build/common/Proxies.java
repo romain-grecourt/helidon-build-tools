@@ -28,8 +28,7 @@ import io.helidon.build.common.logging.Logger;
  */
 public class Proxies {
 
-    private static final Logger LOG = Logger.global();
-
+    private static final Logger LOGGER = Logger.global();
     private static final String HTTP_PROXY_VAR = "HTTP_PROXY";
     private static final String HTTPS_PROXY_VAR = "HTTPS_PROXY";
     private static final String NO_PROXY_VAR = "NO_PROXY";
@@ -171,10 +170,10 @@ public class Proxies {
     private static void setProperty(String name, String value, Properties properties) {
         final String existing = properties.getProperty(name);
         if (existing == null) {
-            LOG.debug("Setting system entry \"%s\" to \"%s\"", name, value);
+            LOGGER.debug("Setting system entry \"%s\" to \"%s\"", name, value);
             properties.setProperty(name, value);
         } else {
-            LOG.debug("Skip set system entry \"%s\" to \"%s\". Already set to \"%s\"", name, value, existing);
+            LOGGER.debug("Skip set system entry \"%s\" to \"%s\". Already set to \"%s\"", name, value, existing);
         }
     }
 

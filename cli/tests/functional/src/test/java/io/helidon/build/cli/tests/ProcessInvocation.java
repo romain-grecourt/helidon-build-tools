@@ -24,8 +24,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
-import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
+import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -116,9 +115,7 @@ abstract class ProcessInvocation {
         void await() throws MonitorException {
             try {
                 monitor.waitForCompletion(10, TimeUnit.MINUTES);
-            } catch (ProcessTimeoutException
-                     | ProcessFailedException
-                     | InterruptedException e) {
+            } catch (ProcessException | InterruptedException e) {
                 throw new MonitorException(recorder.output(), e);
             }
         }

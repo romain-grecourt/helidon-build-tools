@@ -31,6 +31,7 @@ import io.helidon.build.cli.impl.TestMetadata.TestVersion;
 import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.Logger.Recorder;
@@ -719,6 +720,7 @@ class MetadataTest {
 
         final Recorder recorder;
         final Logger log;
+        Logger.Binding logging;
         final MetadataServer server;
         final UserConfig userConfig;
 
@@ -733,6 +735,7 @@ class MetadataTest {
         }
 
         TestContext start() {
+            logging = Logger.bind(log);
             recorder.start();
             server.start();
             return this;
@@ -745,8 +748,9 @@ class MetadataTest {
                     .updateFrequency(frequency)
                     .updateFrequencyUnits(frequencyUnit)
                     .debugPlugin(true)
-                    .pluginStdOut(PrintStreams.accept(STDOUT, recorder::addEntry))
-                    .logger(log)
+                    .pluginStdOut(Console.builder()
+                            .output(PrintStreams.accept(STDOUT, recorder::addEntry))
+                            .build().out())
                     .build();
         }
 
@@ -754,6 +758,7 @@ class MetadataTest {
         public void close() {
             server.stop();
             recorder.close();
+            logging.close();
             UserConfig config = THREAD_LOCAL.get().pop();
             Config.setUserConfig(config);
             Config.setUserHome(config.homeDir());

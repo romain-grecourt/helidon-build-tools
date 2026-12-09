@@ -50,7 +50,7 @@ import io.helidon.build.maven.enforcer.copyright.spi.ValidatorProvider;
  * @see #check(io.helidon.build.maven.enforcer.FoundFiles)
  */
 public class Copyright {
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     // quick lookup of validators that handle a file suffix
     private final Map<String, Validator> suffixToValidator = new HashMap<>();
     // list of all validators for files not handled by a specific one
@@ -58,11 +58,9 @@ public class Copyright {
 
     private final List<FileMatcher> excludes;
     private final Validator textValidator;
-    private final Logger log;
 
     private Copyright(Builder builder) {
         this.excludes = builder.excludes;
-        this.log = builder.log;
 
         // add all validators
         ServiceLoader<ValidatorProvider> loader = ServiceLoader.load(ValidatorProvider.class);
@@ -119,7 +117,7 @@ public class Copyright {
      * @return list of problems
      */
     public List<RuleFailure> check(FoundFiles files) {
-        log.info("Obtaining last modified year for up to " + files.fileRequests().size() + " files");
+        LOGGER.info("Obtaining last modified year for up to " + files.fileRequests().size() + " files");
         // find files to check and their last modified year (if checking year as well)
         List<FileRequest> validPaths = findFilesToCheck(files);
 
@@ -142,7 +140,7 @@ public class Copyright {
             return;
         }
         if (FileSystem.size(path) == 0L) {
-            log.debug(relativePath + ": ignoring empty file");
+            LOGGER.debug(relativePath + ": ignoring empty file");
             return;
         }
 
@@ -156,11 +154,11 @@ public class Copyright {
             }
         }
         if (validator == null) {
-            log.debug(relativePath + ": using fallback text validator.");
+            LOGGER.debug(relativePath + ": using fallback text validator.");
             validator = textValidator;
         }
 
-        log.verbose(relativePath + " checking copyright with " + validator.getClass().getName());
+        LOGGER.verbose(relativePath + " checking copyright with " + validator.getClass().getName());
         try {
             validator.validate(file, path);
         } catch (RuleFailureException e) {
@@ -184,13 +182,13 @@ public class Copyright {
 
         for (FileMatcher exclude : excludes) {
             if (exclude.matches(file)) {
-                log.debug("Excluding " + file.relativePath());
+                LOGGER.debug("Excluding " + file.relativePath());
                 return;
             }
         }
 
         // now I need to get last modified date from git
-        log.debug("Including " + file.relativePath() + " with modified year (" + file.lastModifiedYear() + ")");
+        LOGGER.debug("Including " + file.relativePath() + " with modified year (" + file.lastModifiedYear() + ")");
         validPaths.add(file);
     }
 
@@ -212,7 +210,6 @@ public class Copyright {
 
         private Validator.ValidatorConfig validatorConfig;
         private List<TemplateLine> templateLines;
-        private Logger log = GLOBAL_LOG;
 
         private Builder() {
         }
@@ -226,14 +223,13 @@ public class Copyright {
             validatorConfig = validatorConfigBuilder
                     .yearSeparator(yearSeparator)
                     .currentYear(currentYear)
-                    .logger(log)
                     .build();
 
             if (templateFile == null) {
-                log.verbose("Parsing default template file (Apache 2).");
+                LOGGER.verbose("Parsing default template file (Apache 2).");
                 this.templateLines = TemplateLine.parseTemplate(validatorConfig, defaultCopyrightTemplate());
             } else {
-                log.verbose("Parsing template file: " + templateFile.toAbsolutePath());
+                LOGGER.verbose("Parsing template file: " + templateFile.toAbsolutePath());
                 this.templateLines = TemplateLine.parseTemplate(validatorConfig, FileSystem.toLines(templateFile));
             }
 
@@ -254,18 +250,7 @@ public class Copyright {
             return this;
         }
 
-        /**
-         * Sets the scoped diagnostic log.
-         *
-         * @param log log
-         * @return updated builder
-         */
-        public Builder logger(Logger log) {
-            this.log = java.util.Objects.requireNonNull(log);
-            return this;
-        }
-
-        /**
+            /**
          * File with excludes.
          *
          * @param excludesFile excludes file
@@ -321,7 +306,7 @@ public class Copyright {
             }
 
             try {
-                log.verbose("Parsing matches file: " + excludesFile.toAbsolutePath());
+                LOGGER.verbose("Parsing matches file: " + excludesFile.toAbsolutePath());
                 return Files.readAllLines(excludesFile)
                         .stream()
                         .map(String::trim)

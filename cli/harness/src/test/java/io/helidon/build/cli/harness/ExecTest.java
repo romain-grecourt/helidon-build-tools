@@ -94,7 +94,12 @@ class ExecTest {
     private static TestExecution execution(boolean ansi) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Console console = Console.builder().input(new BufferedReader(new StringReader(""))).output(new PrintStream(out, false, UTF_8)).error(new PrintStream(err, false, UTF_8)).ansi(ansi).build();
+        Console console = Console.builder()
+                .input(new BufferedReader(new StringReader("")))
+                .output(new PrintStream(out, false, UTF_8))
+                .error(new PrintStream(err, false, UTF_8))
+                .ansi(ansi)
+                .build();
         return new TestExecution(new CommandContext(REGISTRY, null, false, console), out);
     }
 
@@ -145,11 +150,11 @@ class ExecTest {
         public CommandExecution createExecution(CommandParser.Resolver resolver) {
             return (context) -> {
                 if (resolver.resolve(FOO)) {
-                    context.console().out().println("foo");
+                    context.console().out().renderLine("foo");
                 } else if (resolver.resolve(BAR)) {
-                    context.console().out().println("bar");
+                    context.console().out().renderLine("bar");
                 } else {
-                    context.console().out().println("noop");
+                    context.console().out().renderLine("noop");
                 }
             };
         }
@@ -170,9 +175,9 @@ class ExecTest {
             return (context) -> {
                 String key = COMMON_OPTIONS.resolve(resolver).key;
                 if (resolver.resolve(FOO)) {
-                    context.console().out().println("foo: " + key);
+                    context.console().out().renderLine("foo: " + key);
                 } else {
-                    context.console().out().println(key);
+                    context.console().out().renderLine(key);
                 }
             };
         }

@@ -16,7 +16,6 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.BufferedReader;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Function;
@@ -25,7 +24,6 @@ import java.util.function.Supplier;
 import io.helidon.build.archetype.engine.v2.InputResolver.BatchResolver;
 import io.helidon.build.archetype.engine.v2.InputResolver.InteractiveResolver;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.writeProperties;
 import static java.util.Objects.requireNonNull;
@@ -43,7 +41,6 @@ public class ArchetypeEngineV2 {
     private final Function<Context, Path> outputResolver;
     private final String outputPropsFile;
     private final Console console;
-    private final Logger log;
 
     private ArchetypeEngineV2(Builder builder) {
         this.cwd = builder.cwd;
@@ -53,16 +50,7 @@ public class ArchetypeEngineV2 {
         this.onResolved = builder.onResolved;
         this.outputResolver = builder.outputResolver;
         this.outputPropsFile = builder.outputPropsFile;
-        if (builder.console == null) {
-            this.console = builder.inputReader == null
-                    ? Console.global()
-                    : Console.builder().input(builder.inputReader).build();
-        } else {
-            this.console = builder.console;
-        }
-        this.log = builder.log == null
-                ? console.logger()
-                : builder.log;
+        this.console = builder.console == null ? Console.global() : builder.console;
     }
 
     /**
@@ -83,7 +71,7 @@ public class ArchetypeEngineV2 {
         // resolve inputs (full traversal)
         InputResolver inputResolver = batch
                 ? new BatchResolver(context)
-                : new InteractiveResolver(context, console, log);
+                : new InteractiveResolver(context, console);
         ScriptInvoker.invoke(node, context, inputResolver);
 
         // resolve model (full traversal)
@@ -129,22 +117,9 @@ public class ArchetypeEngineV2 {
         private Function<Context, Path> outputResolver;
         private Runnable onResolved;
         private String outputPropsFile;
-        private BufferedReader inputReader;
         private Console console;
-        private Logger log;
 
         private Builder() {
-        }
-
-        /**
-         * Set the reader used for interactive input.
-         *
-         * @param inputReader input reader
-         * @return this builder
-         */
-        public Builder input(BufferedReader inputReader) {
-            this.inputReader = requireNonNull(inputReader, "inputReader is null");
-            return this;
         }
 
         /**
@@ -155,17 +130,6 @@ public class ArchetypeEngineV2 {
          */
         public Builder console(Console console) {
             this.console = requireNonNull(console, "console is null");
-            return this;
-        }
-
-        /**
-         * Set the scoped diagnostic log.
-         *
-         * @param log log
-         * @return this builder
-         */
-        public Builder logger(Logger log) {
-            this.log = requireNonNull(log, "log is null");
             return this;
         }
 

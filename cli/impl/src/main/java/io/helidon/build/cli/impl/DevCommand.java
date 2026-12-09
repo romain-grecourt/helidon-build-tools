@@ -16,7 +16,6 @@
 
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
 import java.util.function.Predicate;
 
 import io.helidon.build.cli.harness.Command;
@@ -25,10 +24,12 @@ import io.helidon.build.cli.harness.CommandContext.Verbosity;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
-import io.helidon.build.common.PrintStreams.PrintStreamAdapter;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.TerminalControl;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_CLI_PLUGIN_VERSION_PROPERTY;
@@ -110,7 +111,7 @@ public final class DevCommand extends BaseCommand {
 
     @Override
     protected void assertPreconditions() {
-        requireMinimumMavenVersion(logger());
+        requireMinimumMavenVersion();
         requireValidMavenProjectConfig(commonOptions);
     }
 
@@ -124,7 +125,7 @@ public final class DevCommand extends BaseCommand {
         String defaultPluginVersion = defaultHelidonPluginVersion(pluginVersion, useCurrentPluginVersion);
         String cliPluginVersion = cliPluginVersion(defaultPluginVersion);
         if (cliPluginVersion != null) {
-            logger().verbose("Using CLI plugin version %s", cliPluginVersion);
+            Logger.global().verbose("Using CLI plugin version %s", cliPluginVersion);
             devGoal += ":" + cliPluginVersion;
             // Pass along the version so that the loop can specify it when doing full builds
             cliPluginVersionProperty = String.format("-D%s=%s", HELIDON_CLI_PLUGIN_VERSION_PROPERTY, cliPluginVersion);
@@ -149,9 +150,12 @@ public final class DevCommand extends BaseCommand {
 
         // Execute helidon-maven-cli-plugin to enter dev loop
 
-        PrintStream stdOut = terminalMode
-                ? terminalModeOutput
-                : console.out().raw();
+        ConsoleOutput stdOut = terminalMode
+                ? Console.builder()
+                        .from(console)
+                        .output(OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { }))
+                        .build().out()
+                : console.out();
 
         Predicate<String> filter = terminalMode
                 ? terminalModeOutput
@@ -159,9 +163,11 @@ public final class DevCommand extends BaseCommand {
 
         MavenCommand.builder()
                     .beforeShutdown(this::exiting)
-                    .console(Console.builder(console)
-                            .output(Console.builder(console).output(stdOut).build().out().lines(filter, line -> line))
-                            .error(console.err().lines(filter, line -> line)).build())
+                    .console(Console.builder()
+                            .from(console)
+                            .output(stdOut.lines(filter, line -> line))
+                            .error(console.err().lines(filter, line -> line))
+                            .build())
                     .addArgument(devGoal)
                     .addArgument("-Ddev.clean=" + clean)
                     .addArgument("-Ddev.fork=" + fork)
@@ -176,7 +182,7 @@ public final class DevCommand extends BaseCommand {
     }
 
     private void exiting() {
-        new TerminalControl(console()).showCursor();
+        new TerminalControl(context().console()).showCursor();
         printState("exiting", true);
     }
 
@@ -185,7 +191,7 @@ public final class DevCommand extends BaseCommand {
         if (newline) {
             message += System.lineSeparator();
         }
-        console().out().print(message);
+        console().out().render(message);
         console().out().flush();
     }
 
@@ -196,7 +202,7 @@ public final class DevCommand extends BaseCommand {
     /**
      * A stateful filter/transform that cleans up output from {@code DevLoop}.
      */
-    private static class TerminalModeOutput extends PrintStreamAdapter implements Predicate<String> {
+    private static class TerminalModeOutput implements Predicate<String> {
 
         private static final String[] SPINNER = {
                 ".   ",
@@ -325,7 +331,7 @@ public final class DevCommand extends BaseCommand {
                 } else if (!skipHeader) {
                     if (line.contains("Downloading from")) {
                         header("$(bold helidon dev)");
-                        console.out().print("$(bold |) $(bold,blue  downloading artifacts ");
+                        console.out().render("$(bold |) $(bold,blue  downloading artifacts ");
                         console.out().flush();
                         skipHeader = true;
                         progressStarted = false;
@@ -346,7 +352,7 @@ public final class DevCommand extends BaseCommand {
                 }
             } else {
                 new TerminalControl(console).hideCursor();
-                console.out().print(SPINNER[progressIndex++]);
+                console.out().render(SPINNER[progressIndex++]);
                 console.out().flush();
                 progressStarted = true;
             }
@@ -374,7 +380,7 @@ public final class DevCommand extends BaseCommand {
                         .append(System.lineSeparator());
             }
             output.append(System.lineSeparator());
-            console.out().print(output.toString());
+            console.out().render(output.toString());
         }
 
         private static String errorMessage(String line) {
@@ -391,37 +397,35 @@ public final class DevCommand extends BaseCommand {
             return null;
         }
 
-        @Override
-        public void print(String line) {
+        private void writeText(String line) {
             if (line == null) {
                 return;
             }
             if (!line.isBlank()) {
                 if (insertLine) {
-                    console.out().raw().println();
+                    console.out().println();
                     insertLine = false;
                 }
                 if (line.startsWith("[")) {
                     String errorMessage = errorMessage(line);
                     if (Strings.isValid(errorMessage)) {
                         if (insertLineIfError) {
-                            console.out().raw().println();
+                            console.out().println();
                             insertLineIfError = false;
                         }
-                        console.out().raw().println(errorMessage);
+                        console.out().println(errorMessage);
                     }
                 } else {
-                    console.out().raw().print(line);
+                    console.out().print(line);
                 }
                 if (appendLine) {
-                    console.out().raw().println();
+                    console.out().println();
                     appendLine = false;
                 }
             }
         }
 
-        @Override
-        public void flush() {
+        private void flush() {
             console.out().flush();
         }
     }

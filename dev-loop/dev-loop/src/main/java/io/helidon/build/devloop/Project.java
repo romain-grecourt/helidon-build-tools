@@ -17,7 +17,6 @@
 package io.helidon.build.devloop;
 
 import java.io.File;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -33,7 +32,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import io.helidon.build.cli.common.ProjectConfig;
-import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.console.ConsoleOutput;
 
 import static io.helidon.build.common.FileChanges.DetectionType.LATEST;
 import static io.helidon.build.common.FileChanges.changedSince;
@@ -66,7 +65,6 @@ public class Project {
     private final String mainClassName;
     private final ProjectConfig config;
     private final Map<Path, ProjectDirectory> parents;
-    private final Logger logger;
 
     private Project(Builder builder) {
         this.name = builder.name;
@@ -81,7 +79,6 @@ public class Project {
         this.mainClassName = builder.mainClassName;
         this.config = builder.config;
         this.parents = new HashMap<>();
-        this.logger = builder.logger;
         components.forEach(c -> c.project(this));
         updateDependencies();
     }
@@ -213,7 +210,7 @@ public class Project {
     public Optional<FileTime> sourceChangesSince(FileTime time) {
         FileTime result = null;
         for (final BuildComponent component : components()) {
-            final Optional<FileTime> changed = changedSince(component.sourceRoot().path(), time, ANY, ANY, LATEST, logger);
+            final Optional<FileTime> changed = changedSince(component.sourceRoot().path(), time, ANY, ANY, LATEST);
             if (changed.isPresent()) {
                 if (newerThan(changed.get(), result)) {
                     result = changed.get();
@@ -310,8 +307,8 @@ public class Project {
      * @throws Exception on error.
      */
     protected void incrementalBuild(List<BuildRoot.Changes> changes,
-                                    PrintStream stdOut,
-                                    PrintStream stdErr) throws Exception {
+                                    ConsoleOutput stdOut,
+                                    ConsoleOutput stdErr) throws Exception {
         if (!changes.isEmpty()) {
             for (final BuildRoot.Changes changed : changes) {
                 changed.root().component().incrementalBuild(changed, stdOut, stdErr);
@@ -335,7 +332,6 @@ public class Project {
         private ProjectDirectory root;
         private String mainClassName;
         private ProjectConfig config;
-        private Logger logger = Logger.global();
 
         private Builder() {
             this.buildFiles = new ArrayList<>();
@@ -444,18 +440,7 @@ public class Project {
             return this;
         }
 
-        /**
-         * Sets the scoped logger.
-         *
-         * @param logger logger
-         * @return this builder
-         */
-        public Builder logger(Logger logger) {
-            this.logger = requireNonNull(logger);
-            return this;
-        }
-
-        /**
+            /**
          * Returns a new project.
          *
          * @return The project.

@@ -44,7 +44,9 @@ class PlexusLoggerProviderTest {
 
     @BeforeEach
     void bindPlainConsole() {
-        binding = Console.bind(Console.builder().ansi(false).build());
+        binding = Console.bind(Console.builder()
+                .ansi(false)
+                .build());
     }
 
     @AfterEach
@@ -62,6 +64,18 @@ class PlexusLoggerProviderTest {
         DefaultPlexusContainer first = container(firstPlexusLogger);
         DefaultPlexusContainer second = container(secondPlexusLogger);
         try {
+            Console firstConsole = first.lookup(Console.class);
+            Console secondConsole = second.lookup(Console.class);
+            assertSame(firstConsole, first.lookup(Console.class));
+            assertSame(firstConsole, first.lookup(Consumer.class).console);
+            assertSame(secondConsole, second.lookup(Consumer.class).console);
+            assertNotSame(firstConsole, secondConsole);
+            assertNotSame(Console.global(), firstConsole);
+            firstConsole.out().println("literal first");
+            secondConsole.err().println("literal second");
+            verify(firstPlexusLogger).info("literal first");
+            verify(secondPlexusLogger).warn("literal second");
+            verify(secondPlexusLogger, never()).info("literal first");
             Logger firstLogger = first.lookup(Logger.class);
             Logger secondLogger = second.lookup(Logger.class);
             assertSame(firstLogger, first.lookup(Logger.class));
@@ -98,10 +112,12 @@ class PlexusLoggerProviderTest {
     @Named
     public static class Consumer {
         private final Logger logger;
+        private final Console console;
 
         @Inject
-        public Consumer(Logger logger) {
+        public Consumer(Logger logger, Console console) {
             this.logger = logger;
+            this.console = console;
         }
     }
 }

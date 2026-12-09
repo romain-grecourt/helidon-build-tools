@@ -24,194 +24,307 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 
-final class ConsoleInput implements Console.Input {
-    private final InputStream source;
-    private final byte[] pending = new byte[8192];
-    private int head;
-    private int size;
-    private boolean eof;
-    private boolean requested;
-    private boolean started;
-    private boolean skipLf;
-    private IOException failure;
-    private Session consumer;
-    private final Deque<Session> consumers = new ArrayDeque<>();
-    private final InputStream raw = new InputStream() {
+/**
+ * Coordinated, borrowed input.
+ * Implementations are controlled by this package; use the builder to adapt streams and readers.
+ */
+public abstract class ConsoleInput {
+    ConsoleInput() {
+    }
+
+    ConsoleInput unwrap() {
+        return this;
+    }
+
+    static ConsoleInput create(InputStream source) {
+        return new CoordinatedInput(source);
+    }
+
+    static ConsoleInput create(InputStream source, boolean inheritable) {
+        return new CoordinatedInput(source, inheritable);
+    }
+
+    /**
+     * Get input that is already exhausted and needs no source reads.
+     *
+     * @return empty input
+     */
+    public static ConsoleInput empty() {
+        return new CoordinatedInput();
+    }
+
+    /**
+     * Test whether child processes may inherit this input directly.
+     * Untouched global input is inheritable; acquiring any consumer permanently disables inheritance.
+     * Explicitly supplied input is not inheritable by default.
+     * This non-blocking query performs no reads and starts no helper threads.
+     *
+     * @return whether native input may be inherited
+     */
+    public boolean inheritable() {
+        return false;
+    }
+
+    /**
+     * Test whether EOF is known and no buffered bytes remain.
+     * Unknown EOF and input failures do not count as exhaustion.
+     * This non-blocking query performs no reads and starts no helper threads.
+     *
+     * @return whether input is known to be exhausted
+     */
+    public boolean exhausted() {
+        return false;
+    }
+
+    /**
+     * Read one byte from the same coordinated source and pending bytes as {@link #readLine()}.
+     *
+     * @return unsigned byte, or -1 at EOF
+     * @throws IOException if input fails
+     */
+    public abstract int read() throws IOException;
+
+    /**
+     * Read bytes from the coordinated source, acquiring ownership for this operation.
+     *
+     * @param bytes destination
+     * @param offset first destination byte
+     * @param length maximum byte count
+     * @return byte count, or -1 at EOF
+     * @throws IOException if input fails
+     */
+    public abstract int read(byte[] bytes, int offset, int length) throws IOException;
+
+    /**
+     * Read a UTF-8 line without its CR, LF, or CRLF terminator.
+     *
+     * @return line, or null at EOF
+     * @throws IOException if input fails
+     */
+    public abstract String readLine() throws IOException;
+
+    /**
+     * Acquire exclusive consumption until the stream is closed.
+     * Closing releases ownership without closing the borrowed source.
+     *
+     * @return owned consumer session
+     */
+    public abstract InputStream stream();
+
+    private static final class CoordinatedInput extends ConsoleInput {
+        private static final int BUFFER_SIZE = 8192;
+        private final InputStream source;
+        private boolean inheritable;
+        private byte[] pending;
+        private int head;
+        private int size;
+        private boolean eof;
+        private boolean requested;
+        private boolean started;
+        private boolean skipLf;
+        private IOException failure;
+        private Session consumer;
+        private Deque<Session> consumers;
+
+        CoordinatedInput(InputStream source) {
+            this(source, false);
+        }
+
+        CoordinatedInput(InputStream source, boolean inheritable) {
+            this.source = Objects.requireNonNull(source);
+            this.inheritable = inheritable;
+        }
+
+        private CoordinatedInput() {
+            this(InputStream.nullInputStream());
+            eof = true;
+        }
+
+        @Override
+        public synchronized boolean inheritable() {
+            return inheritable;
+        }
+
+        @Override
+        public synchronized boolean exhausted() {
+            return eof && size == 0 && failure == null;
+        }
+
         @Override
         public int read() throws IOException {
-            try (InputStream session = openStream()) {
+            try (InputStream session = stream()) {
                 return session.read();
             }
         }
 
         @Override
         public int read(byte[] bytes, int offset, int length) throws IOException {
-            try (InputStream session = openStream()) {
+            try (InputStream session = stream()) {
                 return session.read(bytes, offset, length);
             }
         }
-    };
 
-    ConsoleInput(InputStream source) {
-        this.source = Objects.requireNonNull(source);
-    }
-
-    @Override
-    public InputStream raw() {
-        return raw;
-    }
-
-    @Override
-    public String readLine() throws IOException {
-        try (InputStream input = openStream()) {
-            ByteArrayOutputStream line = new ByteArrayOutputStream();
-            int ch;
-            while ((ch = input.read()) >= 0) {
-                if (ch == '\r') {
-                    synchronized (this) {
-                        skipLf = true;
+        @Override
+        public String readLine() throws IOException {
+            try (InputStream input = stream()) {
+                ByteArrayOutputStream line = new ByteArrayOutputStream();
+                int ch;
+                while ((ch = input.read()) >= 0) {
+                    if (ch == '\r') {
+                        synchronized (this) {
+                            skipLf = true;
+                        }
+                        break;
                     }
-                    break;
-                }
-                if (ch == '\n') {
-                    break;
-                }
-                line.write(ch);
-            }
-            return ch < 0 && line.size() == 0 ? null : line.toString(StandardCharsets.UTF_8);
-        }
-    }
-
-    @Override
-    public synchronized InputStream openStream() {
-        Session session = new Session();
-        consumers.addLast(session);
-        if (consumer == null) {
-            consumer = session;
-        }
-        return session;
-    }
-
-    private synchronized int read(Session session, byte[] bytes, int offset, int length) throws IOException {
-        Objects.checkFromIndexSize(offset, length, bytes.length);
-        if (length == 0) {
-            return 0;
-        }
-        while (true) {
-            if (session.closed) {
-                throw new InterruptedIOException("Console input consumer released");
-            }
-            if (consumer != session) {
-                awaitInput(session, true);
-                continue;
-            }
-            if (size > 0) {
-                if (skipLf) {
-                    skipLf = false;
-                    if (pending[head] == '\n') {
-                        head = (head + 1) % pending.length;
-                        size--;
-                        continue;
+                    if (ch == '\n') {
+                        break;
                     }
+                    line.write(ch);
                 }
-                int count = Math.min(length, Math.min(size, pending.length - head));
-                System.arraycopy(pending, head, bytes, offset, count);
-                head = (head + count) % pending.length;
-                size -= count;
-                return count;
+                return ch < 0 && line.size() == 0 ? null : line.toString(StandardCharsets.UTF_8);
             }
-            if (failure != null) {
-                throw failure;
-            }
-            if (eof) {
-                return -1;
-            }
-            requested = true;
-            if (!started) {
-                started = true;
-                Thread reader = new Thread(this::pump, "console-input");
-                reader.setDaemon(true);
-                reader.start();
-            }
-            notifyAll();
-            awaitInput(session, false);
         }
-    }
 
-    private void awaitInput(Session session, boolean ownership) throws InterruptedIOException {
-        try {
-            while (!session.closed && (consumer != session || (!ownership && size == 0 && !eof && failure == null))) {
-                wait();
+        @Override
+        public synchronized InputStream stream() {
+            inheritable = false;
+            if (consumers == null) {
+                consumers = new ArrayDeque<>();
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("Interrupted reading console input");
+            Session session = new Session();
+            consumers.addLast(session);
+            if (consumer == null) {
+                consumer = session;
+            }
+            return session;
         }
-    }
 
-    private void pump() {
-        byte[] bytes = new byte[pending.length];
-        while (true) {
-            synchronized (this) {
-                while (!requested || consumer == null || size != 0) {
-                    try {
-                        wait();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return;
+        private synchronized int read(Session session, byte[] bytes, int offset, int length) throws IOException {
+            Objects.checkFromIndexSize(offset, length, bytes.length);
+            if (length == 0) {
+                return 0;
+            }
+            while (true) {
+                if (session.closed) {
+                    throw new InterruptedIOException("Console input consumer released");
+                }
+                if (consumer != session) {
+                    awaitInput(session, true);
+                    continue;
+                }
+                if (size > 0) {
+                    if (skipLf) {
+                        skipLf = false;
+                        if (pending[head] == '\n') {
+                            head = (head + 1) % pending.length;
+                            size--;
+                            continue;
+                        }
                     }
+                    int count = Math.min(length, Math.min(size, pending.length - head));
+                    System.arraycopy(pending, head, bytes, offset, count);
+                    head = (head + count) % pending.length;
+                    size -= count;
+                    return count;
                 }
-                requested = false;
+                if (failure != null) {
+                    throw failure;
+                }
+                if (eof) {
+                    return -1;
+                }
+                requested = true;
+                if (!started) {
+                    started = true;
+                    pending = new byte[BUFFER_SIZE];
+                    Thread reader = new Thread(this::pump, "console-input");
+                    reader.setDaemon(true);
+                    reader.start();
+                }
+                notifyAll();
+                awaitInput(session, false);
             }
-            int count;
+        }
+
+        private void awaitInput(Session session, boolean ownership) throws InterruptedIOException {
             try {
-                count = source.read(bytes);
-            } catch (IOException | RuntimeException e) {
-                synchronized (this) {
-                    failure = e instanceof IOException ? (IOException) e : new IOException("Console input failed", e);
-                    notifyAll();
+                while (!session.closed && (consumer != session || (!ownership && size == 0 && !eof && failure == null))) {
+                    wait();
                 }
-                return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("Interrupted reading console input");
             }
-            synchronized (this) {
-                if (count < 0) {
-                    eof = true;
-                    notifyAll();
+        }
+
+        private void pump() {
+            byte[] bytes = new byte[BUFFER_SIZE];
+            while (true) {
+                synchronized (this) {
+                    while (!requested || consumer == null || size != 0) {
+                        try {
+                            wait();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
+                    requested = false;
+                }
+                int count;
+                try {
+                    count = source.read(bytes);
+                } catch (IOException | RuntimeException e) {
+                    synchronized (this) {
+                        if (e instanceof IOException) {
+                            failure = (IOException) e;
+                        } else {
+                            failure = new IOException("Console input failed", e);
+                        }
+                        notifyAll();
+                    }
                     return;
                 }
-                System.arraycopy(bytes, 0, pending, 0, count);
-                head = 0;
-                size = count;
-                notifyAll();
+                synchronized (this) {
+                    if (count < 0) {
+                        eof = true;
+                        notifyAll();
+                        return;
+                    }
+                    System.arraycopy(bytes, 0, pending, 0, count);
+                    head = 0;
+                    size = count;
+                    notifyAll();
+                }
             }
         }
-    }
 
-    private final class Session extends InputStream {
-        private volatile boolean closed;
+        private final class Session extends InputStream {
+            private volatile boolean closed;
 
-        @Override
-        public int read() throws IOException {
-            byte[] single = new byte[1];
-            return read(single, 0, 1) < 0 ? -1 : single[0] & 0xff;
-        }
+            @Override
+            public int read() throws IOException {
+                byte[] single = new byte[1];
+                return read(single, 0, 1) < 0 ? -1 : single[0] & 0xff;
+            }
 
-        @Override
-        public int read(byte[] bytes, int offset, int length) throws IOException {
-            return ConsoleInput.this.read(this, bytes, offset, length);
-        }
+            @Override
+            public int read(byte[] bytes, int offset, int length) throws IOException {
+                return CoordinatedInput.this.read(this, bytes, offset, length);
+            }
 
-        @Override
-        public void close() {
-            synchronized (ConsoleInput.this) {
-                if (!closed) {
-                    closed = true;
-                    consumers.remove(this);
-                    if (consumer == this) {
-                        consumer = consumers.peekFirst();
-                        requested = false;
+            @Override
+            public void close() {
+                synchronized (CoordinatedInput.this) {
+                    if (!closed) {
+                        closed = true;
+                        consumers.remove(this);
+                        if (consumer == this) {
+                            consumer = consumers.peekFirst();
+                            requested = false;
+                        }
+                        CoordinatedInput.this.notifyAll();
                     }
-                    ConsoleInput.this.notifyAll();
                 }
             }
         }

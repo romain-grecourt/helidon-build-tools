@@ -161,7 +161,12 @@ class EmbeddedModeTest {
         private final Console console;
 
         private TestConsole(boolean ansi) {
-            console = Console.builder().input(new BufferedReader(new StringReader(""))).output(new PrintStream(stdout, false, UTF_8)).error(new PrintStream(stderr, false, UTF_8)).ansi(ansi).build();
+            console = Console.builder()
+                    .input(new BufferedReader(new StringReader("")))
+                    .output(new PrintStream(stdout, false, UTF_8))
+                    .error(new PrintStream(stderr, false, UTF_8))
+                    .ansi(ansi)
+                    .build();
         }
 
         private String out() {

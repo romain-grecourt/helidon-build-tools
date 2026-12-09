@@ -42,7 +42,9 @@ class PlexusLoggerTest {
 
     @BeforeEach
     void bindPlainConsole() {
-        binding = Console.bind(Console.builder().ansi(false).build());
+        binding = Console.bind(Console.builder()
+                .ansi(false)
+                .build());
     }
 
     @AfterEach

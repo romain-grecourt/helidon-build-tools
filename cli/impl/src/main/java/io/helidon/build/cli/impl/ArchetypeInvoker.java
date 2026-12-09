@@ -16,7 +16,6 @@
 
 package io.helidon.build.cli.impl;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -48,7 +47,6 @@ import io.helidon.build.cli.impl.InitOptions.Flavor;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.RequirementFailure;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.PROJECT_ARCHETYPE;
@@ -82,10 +80,8 @@ abstract class ArchetypeInvoker {
     private final Function<String, Path> projectDirSupplier;
     private final UserConfig userConfig;
     private final Runnable onResolved;
-    private final BufferedReader reader;
     private final Prompter prompter;
     private final Console console;
-    private final Logger log;
 
     private ArchetypeInvoker(Builder builder) {
         metadata = builder.metadata;
@@ -94,17 +90,8 @@ abstract class ArchetypeInvoker {
         projectDirSupplier = builder.projectDirSupplier;
         userConfig = builder.userConfig;
         onResolved = builder.onResolved;
-        reader = builder.reader;
         prompter = builder.prompter;
-        if (builder.console != null) {
-            console = builder.console;
-        } else {
-            Console defaultConsole = Console.global();
-            console = reader == null
-                    ? defaultConsole
-                    : Console.builder(defaultConsole).input(reader).build();
-        }
-        log = builder.log != null ? builder.log : console.logger();
+        console = builder.console == null ? Console.global() : builder.console;
     }
 
     /**
@@ -153,15 +140,6 @@ abstract class ArchetypeInvoker {
     }
 
     /**
-     * Get the input reader.
-     *
-     * @return input reader
-     */
-    protected BufferedReader reader() {
-        return reader;
-    }
-
-    /**
      * Get the prompter.
      *
      * @return prompter
@@ -177,15 +155,6 @@ abstract class ArchetypeInvoker {
      */
     protected Console console() {
         return console;
-    }
-
-    /**
-     * Get the scoped diagnostic log.
-     *
-     * @return log
-     */
-    protected Logger logger() {
-        return log;
     }
 
     /**
@@ -242,10 +211,8 @@ abstract class ArchetypeInvoker {
         private Function<String, Path> projectDirSupplier;
         private UserConfig userConfig;
         private Runnable onResolved;
-        private BufferedReader reader;
         private Prompter prompter;
         private Console console;
-        private Logger log;
 
         private Builder() {
             initProperties = new HashMap<>();
@@ -307,17 +274,6 @@ abstract class ArchetypeInvoker {
         }
 
         /**
-         * Set the input reader.
-         *
-         * @param reader input reader
-         * @return this builder
-         */
-        Builder reader(BufferedReader reader) {
-            this.reader = reader;
-            return this;
-        }
-
-        /**
          * Set the prompter.
          *
          * @param prompter prompter
@@ -336,17 +292,6 @@ abstract class ArchetypeInvoker {
          */
         Builder console(Console console) {
             this.console = console;
-            return this;
-        }
-
-        /**
-         * Set the scoped diagnostic log.
-         *
-         * @param log log
-         * @return this builder
-         */
-        Builder logger(Logger log) {
-            this.log = log;
             return this;
         }
 
@@ -511,7 +456,7 @@ abstract class ArchetypeInvoker {
 
             // Warn if name provided on command-line
             if (initOptions.projectNameOption() != null) {
-                console().err().println("$(yellow --name option is not used in Helidon 3.x)");
+                console().err().renderLine("$(yellow --name option is not used in Helidon 3.x)");
             }
 
             if (isInteractive()) {
@@ -550,7 +495,6 @@ abstract class ArchetypeInvoker {
                         .externalValues(externalValues)
                         .externalDefaults(externalDefaults)
                         .console(console())
-                        .logger(logger())
                         .onResolved(onResolved())
                         .output(this::resolveProjectDir)
                         .outputPropsFile(initOptions.outputPropsFileOption())

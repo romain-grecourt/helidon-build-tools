@@ -34,7 +34,7 @@ class LoggerRenderingTest {
 
     @AfterEach
     void resetAnsi() {
-        GlobalConsole.resetConfiguration();
+        AnsiState.reset();
     }
 
     @Test
@@ -44,18 +44,18 @@ class LoggerRenderingTest {
 
     @Test
     void testPrefixesFollowStateTransitions() {
-        GlobalConsole.disable();
+        AnsiState.disable();
         Logger formatter = Logger.global();
         assertThat(entry(formatter, Level.WARN, null, "message"), is("WARNING: message"));
         assertThat(entry(formatter, Level.ERROR, null, "message"), is("ERROR: message"));
 
-        GlobalConsole.enable();
+        AnsiState.enable();
         assertThat(entry(formatter, Level.WARN, null, "message"),
                    is("\033[1;33mwarning: \033[mmessage"));
         assertThat(entry(formatter, Level.ERROR, null, "message"),
                    is("\033[31merror: \033[m\033[3;31mmessage\033[m"));
 
-        GlobalConsole.disable();
+        AnsiState.disable();
         assertThat(entry(formatter, Level.WARN, null, "message"), is("WARNING: message"));
         assertThat(entry(formatter, Level.ERROR, null, "message"), is("ERROR: message"));
     }
@@ -65,7 +65,7 @@ class LoggerRenderingTest {
         RuntimeException failure = new RuntimeException("failure");
         String tracePrefix = "message" + System.lineSeparator() + "java.lang.RuntimeException: failure";
 
-        GlobalConsole.disable();
+        AnsiState.disable();
         Logger formatter = Logger.global();
         String plain = entry(formatter, Level.DEBUG, failure, "message");
         assertThat(plain.startsWith(tracePrefix), is(true));
@@ -73,7 +73,7 @@ class LoggerRenderingTest {
         assertThat(entry(formatter, Level.VERBOSE, failure, "message"),
                    is("message" + System.lineSeparator() + failure));
 
-        GlobalConsole.enable();
+        AnsiState.enable();
         String ansi = entry(formatter, Level.DEBUG, failure, "message");
         assertThat(ansi.startsWith("\033[3m" + tracePrefix), is(true));
         assertThat(ansi.endsWith("\033[m"), is(true));
@@ -87,4 +87,3 @@ class LoggerRenderingTest {
         }
     }
 }
-

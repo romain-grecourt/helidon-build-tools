@@ -16,10 +16,8 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
+import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +33,9 @@ import io.helidon.build.archetype.engine.v2.InputResolver.InvalidInputException;
 import io.helidon.build.archetype.engine.v2.Node.Visitor;
 import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -79,6 +80,45 @@ class InputResolverTest {
         Node step = step("step", inputText("text-input").attribute("default", "value1"));
         assertThat(promptOutput(step, false), not(containsString("\033[")));
         assertThat(promptOutput(step, true), containsString("\033["));
+    }
+
+    @Test
+    void interactiveResolversObserveTheAmbientLoggerLevel() {
+        Console console = Console.builder()
+                .input(new StringReader("invalid\nyes\ninvalid\nyes\n"))
+                .recorder(ConsoleRecorder.create())
+                .build();
+        Context first = new Context();
+        Context second = new Context();
+        InteractiveResolver firstResolver = new InteractiveResolver(first, console);
+        InteractiveResolver secondResolver = new InteractiveResolver(second, console);
+        Logger logger = Logger.create(console, Level.DEBUG);
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            Node node = step("step", inputBoolean("choice"));
+            ScriptInvoker.invoke(node, first, firstResolver);
+            assertThat(console.recorder().stdOut(), containsString("invalid is not boolean"));
+            int before = console.recorder().stdOut().length();
+            logger.level(Level.ERROR);
+            ScriptInvoker.invoke(node, second, secondResolver);
+            assertThat(console.recorder().stdOut().substring(before), not(containsString("invalid is not boolean")));
+        }
+    }
+
+    @Test
+    void testStandalonePromptsIgnoreAmbientConsole() throws IOException {
+        Console ambient = Console.builder()
+                .input(new StringReader("ambient\n"))
+                .ansi(true)
+                .recorder(ConsoleRecorder.create())
+                .build();
+        try (Console.Binding ignored = Console.bind(ambient)) {
+            Context context = prompt(step("step", inputText("first"), inputText("second")), "café 東京\nnaïve 🌍\n");
+            assertThat(context.scope().get("first").value().getString(), is("café 東京"));
+            assertThat(context.scope().get("second").value().getString(), is("naïve 🌍"));
+            assertThat(ambient.in().readLine(), is("ambient"));
+            assertThat(ambient.recorder().stdOut(), is(""));
+            assertThat(ambient.recorder().stdErr(), is(""));
+        }
     }
 
     @Test
@@ -567,7 +607,8 @@ class InputResolverTest {
         context.externalDefaults(Map.of("text-input3", "value2"));
 
         List<Node> steps = new ArrayList<>();
-        ScriptInvoker.invoke(step, context, new InteractiveResolver(context, new ByteArrayInputStream(new byte[0])) {
+        Console console = Console.builder().input(new StringReader("")).build();
+        ScriptInvoker.invoke(step, context, new InteractiveResolver(context, console) {
             @Override
             protected void onVisitStep(Node step) {
                 steps.add(step);
@@ -625,15 +666,21 @@ class InputResolverTest {
     }
 
     static Context prompt(Node node, String userInput, Context context) {
-        byte[] bytes = userInput != null ? userInput.getBytes() : new byte[0];
-        ScriptInvoker.invoke(node, context, new InteractiveResolver(context, new ByteArrayInputStream(bytes)));
+        Console console = Console.builder()
+                .input(new StringReader(userInput == null ? "" : userInput))
+                .build();
+        ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
         return context;
     }
 
     private static String promptOutput(Node node, boolean ansi) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        PrintStream stream = new PrintStream(output, false, UTF_8);
-        Console console = Console.builder().input(new BufferedReader(new StringReader(System.lineSeparator()))).output(stream).error(stream).ansi(ansi).build();
+        Console console = Console.builder()
+                .input(new StringReader(System.lineSeparator()))
+                .output(output)
+                .error(output)
+                .ansi(ansi)
+                .build();
         Context context = new Context();
         ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
         return output.toString(UTF_8);

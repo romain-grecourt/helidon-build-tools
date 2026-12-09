@@ -51,6 +51,8 @@ import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
 import io.helidon.build.common.BitSets;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Maps;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.archetype.engine.v2.Nodes.optionIndex;
 import static java.util.Objects.requireNonNull;
@@ -612,7 +614,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
                         available.add(join.table.id);
                     }
 
-                    compiler.logger().debug("Progress: %d/%d - %s - filtered: %d, merged: %d",
+                    Logger.global().debug("Progress: %d/%d - %s - filtered: %d, merged: %d",
                             i + 1,
                             tables.size(),
                             join.table,
@@ -654,8 +656,15 @@ public final class Variations extends AbstractSet<Variations.Entry> {
                 // normalize variations
                 // perform an execution and use the context values
                 long normalizeStartTime = System.currentTimeMillis();
+                Console console = Console.global().detach();
+                Logger logger = Logger.current();
                 Collection<Entry> normalized = merged.parallelStream()
-                        .map(this::normalize)
+                        .map(row -> {
+                            try (Console.Binding channels = Console.bind(console);
+                                 Logger.Binding logging = Logger.bind(logger)) {
+                                return normalize(row);
+                            }
+                        })
                         .filter(Objects::nonNull)
                         .collect(new NormalizedCollector());
                 logDuration(normalizeStartTime, "Normalized " + merged.size() + " variations");
@@ -707,7 +716,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
             }
             for (Expression exclude : filters) {
                 if (eval(node, exclude, variation)) {
-                    compiler.logger().debug("Excluding variation, rule: %s, entries: %s", exclude.literal(), variation);
+                    Logger.global().debug("Excluding variation, rule: %s, entries: %s", exclude.literal(), variation);
                     return false;
                 }
             }
@@ -820,7 +829,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
                 return values;
             } catch (InvocationException ex) {
                 if (!(ex.getCause() instanceof InvalidInputException)) {
-                    compiler.logger().debug("Execution error: %s, inputs: %s",
+                    Logger.global().debug("Execution error: %s, inputs: %s",
                             ex.getCause().getMessage(),
                             variation);
                 }
@@ -1063,7 +1072,7 @@ public final class Variations extends AbstractSet<Variations.Entry> {
         void logDuration(long startTime, String msg) {
             long endTime = System.currentTimeMillis();
             Duration duration = Duration.ofMillis(endTime - startTime);
-            compiler.logger().debug("%s in %d.%ds", msg, duration.toSeconds(), duration.toMillisPart());
+            Logger.global().debug("%s in %d.%ds", msg, duration.toSeconds(), duration.toMillisPart());
         }
     }
 

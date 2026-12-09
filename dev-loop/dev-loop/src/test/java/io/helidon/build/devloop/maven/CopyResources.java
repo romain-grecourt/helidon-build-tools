@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,11 +17,11 @@
 package io.helidon.build.devloop.maven;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.devloop.BuildComponent;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildStep;
@@ -36,8 +36,8 @@ public class CopyResources implements BuildStep {
 
     @Override
     public void incrementalBuild(BuildRoot.Changes changes,
-                                 PrintStream stdOut,
-                                 PrintStream stdErr) throws Exception {
+                                 ConsoleOutput stdOut,
+                                 ConsoleOutput stdErr) throws Exception {
         if (!changes.isEmpty()) {
             final BuildRoot sources = changes.root();
             if (sources.buildType().directoryType() == DirectoryType.Resources) {
@@ -70,13 +70,13 @@ public class CopyResources implements BuildStep {
         }
     }
 
-    private void copy(Path srcFile, Path outFile, PrintStream stdOut) throws IOException {
+    private void copy(Path srcFile, Path outFile, ConsoleOutput stdOut) throws IOException {
         stdOut.println("Copying resource " + srcFile);
         stdOut.flush();
         Files.copy(srcFile, outFile, REPLACE_EXISTING);
     }
 
-    private void remove(Path outFile, PrintStream stdOut) throws IOException {
+    private void remove(Path outFile, ConsoleOutput stdOut) throws IOException {
         if (Files.exists(outFile)) {
             stdOut.println("Removing resource " + outFile);
             stdOut.flush();

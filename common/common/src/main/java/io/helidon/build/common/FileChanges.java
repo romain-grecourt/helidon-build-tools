@@ -69,32 +69,12 @@ public abstract class FileChanges {
                                                   Predicate<Path> dirFilter,
                                                   Predicate<Path> fileFilter,
                                                   DetectionType type) {
-        return changedSince(directory, baseTime, dirFilter, fileFilter, type, LOGGER);
-    }
-
-    /**
-     * Checks whether any matching file in the given directory has a modified time more recent than the given time.
-     *
-     * @param directory  The directory.
-     * @param baseTime   The time to check against. If {@code null}, uses {@code FileUtils.fromMillis(0)}.
-     * @param dirFilter  A filter for directories to visit.
-     * @param fileFilter A filter for which files to check.
-     * @param type       The type.
-     * @param logger     scoped logger
-     * @return The time, if changed.
-     */
-    public static Optional<FileTime> changedSince(Path directory,
-                                                  FileTime baseTime,
-                                                  Predicate<Path> dirFilter,
-                                                  Predicate<Path> fileFilter,
-                                                  DetectionType type,
-                                                  Logger logger) {
 
         final FileTime base = baseTime == null ? FileTime.fromMillis(0) : baseTime;
         final AtomicReference<FileTime> checkTime = new AtomicReference<>(base);
         final AtomicReference<FileTime> changeTime = new AtomicReference<>();
         final boolean checkAllFiles = type == DetectionType.LATEST;
-        logger.debug("Checking if project has files newer than last check time %s", checkTime.get());
+        LOGGER.debug("Checking if project has files newer than last check time %s", checkTime.get());
         try {
             Files.walkFileTree(directory, new FileVisitor<>() {
                 @Override
@@ -107,7 +87,7 @@ public abstract class FileChanges {
                     if (fileFilter.test(file)) {
                         final FileTime fileTime = lastModifiedTime(file);
                         if (fileTime.compareTo(checkTime.get()) > 0) {
-                            logger.debug("%s @ %s is newer than last check time %s", file, fileTime, checkTime.get());
+                            LOGGER.debug("%s @ %s is newer than last check time %s", file, fileTime, checkTime.get());
                             changeTime.set(fileTime);
                             if (checkAllFiles) {
                                 checkTime.set(fileTime);
@@ -134,7 +114,7 @@ public abstract class FileChanges {
             return Optional.ofNullable(changeTime.get());
 
         } catch (Exception e) {
-            logger.warn(e.getMessage());
+            LOGGER.warn(e.getMessage());
         }
 
         return Optional.of(FileTime.fromMillis(System.currentTimeMillis())); // Force it if we get here

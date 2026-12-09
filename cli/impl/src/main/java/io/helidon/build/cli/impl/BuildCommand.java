@@ -65,7 +65,7 @@ public final class BuildCommand extends BaseCommand {
 
     @Override
     protected void assertPreconditions() {
-        requireMinimumMavenVersion(logger());
+        requireMinimumMavenVersion();
         requireValidMavenProjectConfig(commonOptions);
     }
 

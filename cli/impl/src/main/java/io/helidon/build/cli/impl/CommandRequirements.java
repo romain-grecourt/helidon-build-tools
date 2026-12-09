@@ -22,7 +22,6 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.common.RequirementFailure;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.ansi.RichText;
-import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
 import io.helidon.build.common.maven.MavenModel;
 import io.helidon.build.common.maven.MavenModel.Parent;
@@ -83,8 +82,8 @@ public class CommandRequirements {
      *
      * @throws RequirementFailure If the installed version does not meet the requirement.
      */
-    static void requireMinimumMavenVersion(Logger log) {
-        MavenCommand.requireMavenVersion(MINIMUM_REQUIRED_MAVEN_VERSION, log);
+    static void requireMinimumMavenVersion() {
+        MavenCommand.requireMavenVersion(MINIMUM_REQUIRED_MAVEN_VERSION);
     }
 
     /**

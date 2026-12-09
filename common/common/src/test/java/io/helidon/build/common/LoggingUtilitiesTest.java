@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.Logger.Recorder;
@@ -51,9 +52,15 @@ class LoggingUtilitiesTest {
     void testStaticDiagnosticsUseAmbientConsole() throws Exception {
         Files.createFile(directory.resolve("logging-test-command"));
         Files.createFile(directory.resolve("logging-test-command.exe"));
-        Console console = Console.builder().input(InputStream.nullInputStream()).output(PrintStreams.DEVNULL)
-                .error(PrintStreams.DEVNULL).ansi(false).level(Level.DEBUG).build().recording();
-        try (Console.Binding ignored = Console.bind(console)) {
+        Console console = Console.builder()
+                .input(InputStream.nullInputStream())
+                .output(PrintStreams.DEVNULL)
+                .error(PrintStreams.DEVNULL)
+                .ansi(false)
+                .recorder(ConsoleRecorder.create())
+                .build();
+        try (Console.Binding ignored = Console.bind(console);
+             Logger.Binding logging = Logger.bind(Logger.create(console, Level.DEBUG))) {
             assertTrue(PathFinder.find("logging-test-command", List.of(directory)).isPresent());
             assertTrue(PathFinder.find("logging-test-command", List.of(Optional.of(directory)), List.of()).isPresent());
             Properties properties = new Properties();
@@ -69,14 +76,21 @@ class LoggingUtilitiesTest {
 
     @Test
     void testProcessMonitorUsesConsoleForDiagnostics() throws Exception {
-        Console console = Console.builder().input(InputStream.nullInputStream()).output(PrintStreams.DEVNULL)
-                .error(PrintStreams.DEVNULL).ansi(false).level(Level.DEBUG).build().recording();
-        ProcessMonitor.builder()
+        Console console = Console.builder()
+                .input(InputStream.nullInputStream())
+                .output(PrintStreams.DEVNULL)
+                .error(PrintStreams.DEVNULL)
+                .ansi(false)
+                .recorder(ConsoleRecorder.create())
+                .build();
+        try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.DEBUG))) {
+            ProcessMonitor.builder()
                 .processBuilder(new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-version"))
                 .console(console)
                 .build()
                 .execute(30, TimeUnit.SECONDS);
+        }
         assertTrue(console.recorder().output().contains("Executing command: "));
         assertTrue(console.recorder().output().contains("Process ID: "));
     }
@@ -85,10 +99,10 @@ class LoggingUtilitiesTest {
     void testBuiltInRetriesUseScopedLoggerForProgressAndVerbosity() throws Exception {
         Logger scoped = Logger.create().level(Level.ERROR);
         AtomicInteger attempts = new AtomicInteger();
-        try (Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
+        try (Logger.Binding logging = Logger.bind(scoped);
+             Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
             try (InputStream input = NetworkConnection.builder()
                     .url(new URL("http://localhost/scoped-test"))
-                    .logger(scoped)
                     .connector((url, connectTimeout, readTimeout) -> {
                         if (attempts.incrementAndGet() == 1) {
                             throw new SocketException("retry");
@@ -106,7 +120,6 @@ class LoggingUtilitiesTest {
             attempts.set(0);
             try (InputStream ignored = NetworkConnection.builder()
                     .url("http://localhost/scoped-test")
-                    .logger(scoped)
                     .connector((url, connectTimeout, readTimeout) -> {
                         if (attempts.incrementAndGet() == 1) {
                             throw new SocketException("retry");
@@ -127,7 +140,6 @@ class LoggingUtilitiesTest {
         AtomicInteger connections = new AtomicInteger();
         try (InputStream input = NetworkConnection.builder()
                 .url("http://localhost/custom-test")
-                .logger(Logger.create().level(Level.ERROR))
                 .maxRetries(3)
                 .connector((url, connectTimeout, readTimeout) -> {
                     assertEquals(500, connectTimeout);

@@ -41,7 +41,7 @@ import io.helidon.build.common.logging.Logger;
  * Utility class for git commands.
  */
 public final class GitCommands {
-    private static final Logger GLOBAL_LOGGER = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     private static final Pattern DATE_PATTERN = Pattern.compile("(\\d\\d\\d\\d)-\\d\\d-\\d\\d");
 
     private GitCommands() {
@@ -54,17 +54,6 @@ public final class GitCommands {
      * @return root of the repository
      */
     static Path repositoryRoot(Path checkPath) {
-        return repositoryRoot(checkPath, GLOBAL_LOGGER);
-    }
-
-    /**
-     * Get the root of the git repository.
-     *
-     * @param checkPath path within a repository
-     * @param logger scoped logger
-     * @return root of the repository
-     */
-    static Path repositoryRoot(Path checkPath, Logger logger) {
         // git rev-parse --show-toplevel
         // /a/b/c/repo-root
         Path path = Paths.get(singleLine(checkPath,
@@ -81,29 +70,16 @@ public final class GitCommands {
 
     /**
      * Get all files in a directory tracked by the repository.
-     * This may return files that were locally deleted.
-     *
-     * @param root      root of the repository
-     * @param checkPath path to check (within the repository)
-     * @return list of files tracked within the checkPath
-     */
-    static Set<FileRequest> gitTracked(Path root, Path checkPath) {
-        return gitTracked(root, checkPath, GLOBAL_LOGGER);
-    }
-
-    /**
-     * Get all files in a directory tracked by the repository.
      *
      * @param root root of the repository
      * @param checkPath path to check
-     * @param logger scoped logger
      * @return list of files tracked within the checkPath
      */
-    static Set<FileRequest> gitTracked(Path root, Path checkPath, Logger logger) {
+    static Set<FileRequest> gitTracked(Path root, Path checkPath) {
 
         Process process = startProcess(root, "log", "--pretty=%cd", "--date=short", "--name-status", "--reverse");
 
-        Map<String, Integer> fileToYear = gitLog(root, process.getInputStream(), logger);
+        Map<String, Integer> fileToYear = gitLog(root, process.getInputStream());
 
         waitFor(process, String.valueOf(List.of()));
 
@@ -119,34 +95,18 @@ public final class GitCommands {
     }
 
     /**
-     * Files locally modified.
-     * Ignores deleted files - the user of these methods must consider files that no longer exist to be locally deleted.
-     *
-     * @param root        the root directory
-     * @param checkPath   directory of interest
-     * @param currentYear current year
-     * @param renamed     a list to which this method adds the original paths of files that were renamed
-     * @return set of files in the directory of interest that were locally modified
-     */
-    static Set<FileRequest> locallyModified(Path root, Path checkPath, String currentYear, List<Path> renamed) {
-        return locallyModified(root, checkPath, currentYear, renamed, GLOBAL_LOGGER);
-    }
-
-    /**
      * Find locally modified files.
      *
      * @param root repository root
      * @param checkPath path to check
      * @param currentYear current year
      * @param renamed renamed paths
-     * @param logger scoped logger
      * @return modified files
      */
     static Set<FileRequest> locallyModified(Path root,
                                             Path checkPath,
                                             String currentYear,
-                                            List<Path> renamed,
-                                            Logger logger) {
+                                            List<Path> renamed) {
 
         Set<String> changedFiles = multiLine(root,
                                              "get locally modified files",
@@ -349,18 +309,6 @@ public final class GitCommands {
      * @return file name with year
      */
     static Map<String, Integer> gitLog(Path root, InputStream inputStream) {
-        return gitLog(root, inputStream, GLOBAL_LOGGER);
-    }
-
-    /**
-     * Return all files read from inputStream.
-     *
-     * @param root root path
-     * @param inputStream git log process input
-     * @param logger scoped logger
-     * @return file name with year
-     */
-    static Map<String, Integer> gitLog(Path root, InputStream inputStream, Logger logger) {
         Map<String, Integer> fileToYear = new HashMap<>();
         int lastYear = -1;
 
@@ -393,7 +341,7 @@ public final class GitCommands {
                         copy(fileToYear, relativePath, lastYear);
                         break;
                     case UNKNOWN:
-                        logger.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
+                        LOGGER.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
                         break;
                     case CHANGED:
                     case UNMERGED:

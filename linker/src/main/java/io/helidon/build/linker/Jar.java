@@ -66,7 +66,7 @@ import static java.util.Objects.requireNonNull;
  */
 public final class Jar implements ResourceContainer {
 
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
 
     private static final Set<PosixFilePermission> POSIX_PERMS = Set.of(
             PosixFilePermission.OWNER_READ,
@@ -84,12 +84,10 @@ public final class Jar implements ResourceContainer {
     private final boolean isSigned;
     private final ModuleDescriptor moduleDescriptor;
     private final Set<String> resources;
-    private final Logger log;
 
-    private Jar(Path path, Version version, Logger log) {
+    private Jar(Path path, Version version) {
         this.path = requireFile(requireNonNull(path)); // Absolute and normalized
         this.version = requireNonNull(version);
-        this.log = requireNonNull(log, "log is null");
         this.isJavaModule = fileName(path).endsWith(".jmod");
 
         Set<String> resources = new HashSet<>();
@@ -196,31 +194,7 @@ public final class Jar implements ResourceContainer {
      * @throws IllegalArgumentException if the path is not treatable as a jar.
      */
     public static Jar open(Path jarPath) {
-        return open(jarPath, CURRENT_JDK.version(), GLOBAL_LOG);
-    }
-
-    /**
-     * Returns the given jar path as a {@link Jar} using the supplied log.
-     *
-     * @param jarPath jar path
-     * @param log scoped diagnostic log
-     * @return jar
-     */
-    public static Jar open(Path jarPath, Logger log) {
-        return open(jarPath, CURRENT_JDK.version(), log);
-    }
-
-    /**
-     * Returns the given jar path as a {@link Jar}.
-     *
-     * @param jarPath The jar path.
-     * @param version The Java version used to find versioned entries if this is
-     *                a {@link #isMultiRelease() multi-release JAR}.
-     * @return The {@link Jar}.
-     * @throws IllegalArgumentException if the path is not treatable as a jar.
-     */
-    public static Jar open(Path jarPath, Version version) {
-        return open(jarPath, version, GLOBAL_LOG);
+        return open(jarPath, CURRENT_JDK.version());
     }
 
     /**
@@ -228,14 +202,13 @@ public final class Jar implements ResourceContainer {
      *
      * @param jarPath jar path
      * @param version Java version for multi-release entries
-     * @param log scoped diagnostic log
      * @return jar
      */
-    public static Jar open(Path jarPath, Version version, Logger log) {
+    public static Jar open(Path jarPath, Version version) {
         if (!isJar(jarPath)) {
             throw new IllegalArgumentException("Not a jar: " + jarPath);
         }
-        return new Jar(jarPath, version, log);
+        return new Jar(jarPath, version);
     }
 
     /**
@@ -344,10 +317,10 @@ public final class Jar implements ResourceContainer {
                 index = loadIndex();
                 if (index == null) {
                     if (isSigned) {
-                        log.warn("  Cannot add Jandex index to signed jar %s", this);
+                        LOGGER.warn("  Cannot add Jandex index to signed jar %s", this);
                     } else {
                         indexer = new Indexer();
-                        log.info("  Creating missing index for CDI beans archive %s", this);
+                        LOGGER.info("  Creating missing index for CDI beans archive %s", this);
                     }
                 }
             }
@@ -366,7 +339,7 @@ public final class Jar implements ResourceContainer {
                                 try {
                                     indexer.index(jar.getInputStream(entry));
                                 } catch (IOException e) {
-                                    log.warn("  Could not index class %s in %s: %s", entryName, this, e.getMessage());
+                                    LOGGER.warn("  Could not index class %s in %s: %s", entryName, this, e.getMessage());
                                 }
                             }
                             if (isClassFile && stripDebug && !isSigned) {
@@ -413,7 +386,7 @@ public final class Jar implements ResourceContainer {
                 // chmod 644
                 Files.setPosixFilePermissions(targetFile, POSIX_PERMS);
             } catch (IOException e) {
-                log.warn("Unable to set %s read-only: %s", e.getMessage());
+                LOGGER.warn("Unable to set %s read-only: %s", e.getMessage());
             }
         }
         return targetFile;
@@ -444,17 +417,17 @@ public final class Jar implements ResourceContainer {
     private byte[] loadIndex() {
         JarEntry entry = jar.getJarEntry("META-INF/jandex.idx");
         if (entry != null) {
-            log.info("  Checking index in CDI beans archive %s", this);
+            LOGGER.info("  Checking index in CDI beans archive %s", this);
             try (InputStream in = jar.getInputStream(entry)) {
                 byte[] bytes = in.readAllBytes();
                 new IndexReader(new ByteArrayInputStream(bytes)).read();
                 return bytes;
             } catch (IllegalArgumentException e) {
-                log.warn("  Jandex index in %s is not valid, will re-create: %s", path, e.getMessage());
+                LOGGER.warn("  Jandex index in %s is not valid, will re-create: %s", path, e.getMessage());
             } catch (UnsupportedVersion e) {
-                log.warn("  Jandex index in %s is an unsupported version, will re-create: %s", path, e.getMessage());
+                LOGGER.warn("  Jandex index in %s is an unsupported version, will re-create: %s", path, e.getMessage());
             } catch (IOException e) {
-                log.warn("  Jandex index in %s cannot be read, will re-create: %s", path, e.getMessage());
+                LOGGER.warn("  Jandex index in %s cannot be read, will re-create: %s", path, e.getMessage());
             }
         }
         return null;

@@ -15,94 +15,157 @@
  */
 package io.helidon.build.common.logging;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Guards the intentionally narrow production {@link Logger#global()} boundary.
- */
 class LoggerGlobalUsageTest {
-
-    private static final Set<String> ALLOWED_SOURCES = Set.of(
-            "archetype/engine-v2/src/main/java/io/helidon/build/archetype/engine/v2/ScriptCompiler.java",
-            "cli/impl/src/main/java/io/helidon/build/cli/impl/CommonOptions.java",
-            "cli/impl/src/main/java/io/helidon/build/cli/impl/Metadata.java",
-            "cli/impl/src/main/java/io/helidon/build/cli/impl/Plugins.java",
-            "common/common/src/main/java/io/helidon/build/common/FileChanges.java",
-            "common/common/src/main/java/io/helidon/build/common/FileUtils.java",
-            "common/common/src/main/java/io/helidon/build/common/NetworkConnection.java",
-            "common/common/src/main/java/io/helidon/build/common/PathFinder.java",
-            "common/common/src/main/java/io/helidon/build/common/Proxies.java",
-            "common/maven/src/main/java/io/helidon/build/common/maven/MavenCommand.java",
-            "dev-loop/dev-loop/src/main/java/io/helidon/build/devloop/Project.java",
-            "dev-loop/dev-loop/src/main/java/io/helidon/build/devloop/maven/MavenProjectSupplier.java",
-            "ide-support/lsp/lsp-server/src/main/java/io/helidon/lsp/server/util/LanguageClientLogUtil.java",
-            "linker/src/main/java/io/helidon/build/linker/Jar.java",
-            "linker/src/main/java/io/helidon/build/linker/JavaDependencies.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/FileFinder.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/GitCommands.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/GitIgnore.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/copyright/Copyright.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/copyright/Validator.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/"
-                    + "inclusivenaming/InclusiveNamingRule.java",
-            "maven-plugins/enforcer-maven-plugin/src/main/java/io/helidon/build/maven/enforcer/typo/TyposRule.java",
-            "maven-plugins/sitegen-maven-plugin/src/main/java/io/helidon/build/maven/sitegen/Site.java",
-            "maven-plugins/sitegen-maven-plugin/src/main/java/io/helidon/build/maven/sitegen/SiteServer.java");
+    private static final Logger LOGGER = Logger.global();
 
     @Test
-    void testGlobalLoggerSourceAllowlist() throws IOException {
-        Path root = repositoryRoot();
-        Set<String> actual;
-        try (Stream<Path> files = Files.walk(root)) {
-            actual = files.filter(Files::isRegularFile)
-                    .filter(LoggerGlobalUsageTest::isProductionJavaSource)
-                    .filter(LoggerGlobalUsageTest::usesGlobalLogger)
-                    .map(root::relativize)
-                    .map(LoggerGlobalUsageTest::portablePath)
-                    .collect(Collectors.toSet());
-        }
-        assertThat(actual, is(ALLOWED_SOURCES));
-    }
-
-    private static Path repositoryRoot() {
-        Path candidate = Path.of("").toAbsolutePath().normalize();
-        while (candidate != null) {
-            if (Files.isRegularFile(candidate.resolve("pom.xml"))
-                    && Files.isDirectory(candidate.resolve("common/common"))) {
-                return candidate;
-            }
-            candidate = candidate.getParent();
-        }
-        throw new IllegalStateException("Unable to locate repository root");
-    }
-
-    private static boolean isProductionJavaSource(Path path) {
-        String value = portablePath(path);
-        return value.endsWith(".java")
-                && value.contains("/src/main/java/")
-                && !value.contains("/target/");
-    }
-
-    private static boolean usesGlobalLogger(Path path) {
+    void consoleBindingsSelectDefaultDestinationsWithoutChangingTheSharedLevel() {
+        Level saved = LOGGER.level();
+        Console first = console(false);
+        Console second = console(true);
         try {
-            return Files.readString(path).contains("Logger.global()");
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
+            LOGGER.level(Level.DEBUG);
+            try (Console.Binding outer = Console.bind(first)) {
+                LOGGER.debug("first");
+                try (Console.Binding inner = Console.bind(second)) {
+                    assertSame(LOGGER, Logger.global());
+                    assertEquals(Level.DEBUG, LOGGER.level());
+                    LOGGER.info("$(red second)");
+                }
+                LOGGER.warn("restored");
+            }
+            assertEquals("first" + System.lineSeparator(), first.recorder().stdOut());
+            assertEquals("WARNING: restored" + System.lineSeparator(), first.recorder().stdErr());
+            assertEquals("\033[31msecond\033[m" + System.lineSeparator(), second.recorder().stdOut());
+        } finally {
+            LOGGER.level(saved);
         }
     }
 
-    private static String portablePath(Path path) {
-        return path.toString().replace(path.getFileSystem().getSeparator(), "/");
+    @Test
+    void loggerAndCombinedBindingsRetainBackendRoutingFormattingAndThreshold() {
+        Console backend = console(false);
+        Console channels = console(true);
+        Logger logger = Logger.create(backend, Level.WARN);
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            LOGGER.info("hidden");
+            LOGGER.warn("$(red logger only)");
+            try (Console.Binding io = Console.bind(channels)) {
+                Console.global().out().renderLine("$(blue channel)");
+                LOGGER.error("$(blue diagnostic)");
+                assertEquals(Level.WARN, LOGGER.level());
+                assertSame(logger, Logger.current());
+            }
+        }
+        assertEquals("WARNING: logger only" + System.lineSeparator()
+                + "ERROR: diagnostic" + System.lineSeparator(), backend.recorder().stdErr());
+        assertEquals("\033[34mchannel\033[m" + System.lineSeparator(), channels.recorder().output());
+    }
+
+    @Test
+    void nestedGlobalBindingResolvesBackendAndFailureRestoresSelection() {
+        Logger original = Logger.current();
+        Logger first = Logger.create(console(false), Level.DEBUG);
+        Logger second = Logger.create(console(false), Level.ERROR);
+        try (Logger.Binding outer = Logger.bind(first)) {
+            assertThrows(IllegalArgumentException.class, () -> {
+                try (Logger.Binding captured = Logger.bind(LOGGER)) {
+                    assertSame(first, Logger.current());
+                    try (Logger.Binding inner = Logger.bind(second)) {
+                        assertSame(second, Logger.current());
+                        assertSame(LOGGER, LOGGER.level(Level.WARN));
+                        assertEquals(Level.WARN, second.level());
+                    }
+                    assertSame(first, Logger.current());
+                    throw new IllegalArgumentException("failure");
+                }
+            });
+            assertSame(first, Logger.current());
+            assertEquals(Level.DEBUG, LOGGER.level());
+        }
+        assertSame(original, Logger.current());
+        assertThrows(NullPointerException.class, () -> Logger.bind(null));
+    }
+
+    @Test
+    void bindingsRequireTheirOwningThreadAndReverseClosureOrder() throws Exception {
+        Logger original = Logger.current();
+        Logger.Binding outer = Logger.bind(Logger.create(console(false), Level.INFO));
+        Logger.Binding inner = Logger.bind(Logger.create(console(false), Level.ERROR));
+        try {
+            assertThrows(IllegalStateException.class, outer::close);
+            CompletableFuture.runAsync(() -> assertThrows(IllegalStateException.class, inner::close))
+                    .get(10, TimeUnit.SECONDS);
+            assertEquals(Level.ERROR, LOGGER.level());
+        } finally {
+            inner.close();
+            outer.close();
+        }
+        assertThrows(IllegalStateException.class, outer::close);
+        assertSame(original, Logger.current());
+    }
+
+    @Test
+    void resolvedDefaultSharesLevelAndUsesTheReceivingThreadsConsole() throws Exception {
+        Logger backend = Logger.current();
+        Level saved = backend.level();
+        Console source = console(false);
+        Console receiving = console(false);
+        try {
+            backend.level(Level.ERROR);
+            try (Console.Binding channels = Console.bind(source)) {
+                CompletableFuture.runAsync(() -> {
+                    Logger previous = Logger.current();
+                    try (Console.Binding io = Console.bind(receiving);
+                         Logger.Binding logging = Logger.bind(backend)) {
+                        LOGGER.level(Level.DEBUG);
+                        LOGGER.debug("worker");
+                    }
+                    assertSame(previous, Logger.current());
+                }).get(10, TimeUnit.SECONDS);
+            }
+            assertEquals(Level.DEBUG, backend.level());
+            assertEquals("", source.recorder().output());
+            assertEquals("worker" + System.lineSeparator(), receiving.recorder().output());
+        } finally {
+            backend.level(saved);
+        }
+    }
+
+    @Test
+    void explicitBackendRequiresAHandoffAndDoesNotLeakIntoTheReceivingThread() throws Exception {
+        Logger backend = Logger.create(console(false), Level.DEBUG);
+        try (Logger.Binding logging = Logger.bind(backend)) {
+            Logger handoff = Logger.current();
+            CompletableFuture.runAsync(() -> {
+                Logger previous = Logger.current();
+                assertNotSame(backend, previous);
+                try (Logger.Binding scope = Logger.bind(handoff)) {
+                    assertSame(backend, Logger.current());
+                    assertTrue(LOGGER.isEnabled(Level.DEBUG));
+                }
+                assertSame(previous, Logger.current());
+            }).get(10, TimeUnit.SECONDS);
+            assertSame(backend, Logger.current());
+        }
+    }
+
+    private static Console console(boolean ansi) {
+        return Console.builder().ansi(ansi).recorder(ConsoleRecorder.create()).build();
     }
 }

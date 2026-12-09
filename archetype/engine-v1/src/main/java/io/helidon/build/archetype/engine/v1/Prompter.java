@@ -23,6 +23,8 @@ import java.util.Objects;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
+import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * Class Prompter.
@@ -30,8 +32,8 @@ import io.helidon.build.common.console.Console;
 public class Prompter {
     private static final Predicate<String> NO_VALIDATION = input -> true;
 
-    private final Console.Output out;
-    private final Console.Input in;
+    private final ConsoleOutput out;
+    private final ConsoleInput in;
 
     /**
      * Create a prompter that reads from stdin.
@@ -63,9 +65,9 @@ public class Prompter {
         while (true) {
             try {
                 if (defaultAnswer == null) {
-                    out.printf("$(bold %s): ", question);
+                    out.render("$(bold %s): ", question);
                 } else {
-                    out.printf("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
+                    out.render("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
                 }
                 out.flush();
                 String response = in.readLine();
@@ -115,9 +117,9 @@ public class Prompter {
      */
     public int prompt(String question, String[] options, int defaultOption) {
         Objects.checkIndex(defaultOption, options.length);
-        out.printf("$(bold %s)%n", question);
+        out.render("$(bold %s)%n", question);
         for (int i = 0; i < options.length; i++) {
-            out.printf("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
+            out.render("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
         }
         String defaultResponse = Integer.toString(defaultOption + 1);
         String response = prompt("Enter selection", defaultResponse, input -> {

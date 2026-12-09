@@ -15,33 +15,36 @@
  */
 package io.helidon.build.common.logging;
 
-import java.io.PrintStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 
-import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.Logger.Writer;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * Default log writer implementation.
  */
-class DefaultWriter implements Logger.Writer {
+final class DefaultWriter implements Writer {
+    private final OutputStream out;
+    private final OutputStream err;
 
-    private final PrintStream out;
-    private final PrintStream err;
-
-    DefaultWriter() {
-        this.out = PrintStreams.STDOUT;
-        this.err = PrintStreams.STDERR;
-    }
-
-    DefaultWriter(PrintStream out, PrintStream err) {
-        this.out = out;
-        this.err = err;
+    DefaultWriter(ConsoleOutput out, ConsoleOutput err) {
+        this.out = out.outputStream();
+        this.err = err.outputStream();
     }
 
     @Override
     public void write(Level level, Throwable thrown, String message) {
-        PrintStream stream = level.ordinal() < Level.WARN.ordinal() ? out : err;
-        stream.print(message + System.lineSeparator());
-        stream.flush();
+        OutputStream stream = level.ordinal() < Level.WARN.ordinal() ? out : err;
+        try {
+            stream.write((message + System.lineSeparator()).getBytes(UTF_8));
+            stream.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

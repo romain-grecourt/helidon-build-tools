@@ -38,7 +38,7 @@ import io.helidon.build.maven.enforcer.RuleFailure;
  * Rule for typos checking.
  */
 public class TyposRule {
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     private static final Set<String> DEFAULT_INCLUDES = Set.of(".java", ".xml", ".adoc",
                                                                ".txt", ".md", ".html",
                                                                ".css", ".properties", ".yaml",
@@ -50,13 +50,11 @@ public class TyposRule {
     private final Set<String> typos;
     private final List<FileMatcher> excludes;
     private final List<FileMatcher> includes;
-    private final Logger log;
 
     private TyposRule(Builder builder) {
         this.typos = builder.typosConfig.typos();
         this.excludes = builder.excludes();
         this.includes = builder.includes();
-        this.log = builder.log;
     }
 
     /**
@@ -88,9 +86,9 @@ public class TyposRule {
                 });
 
         if (failures.size() == 0) {
-            log.info("Typos processed " + count.get() + " files.");
+            LOGGER.info("Typos processed " + count.get() + " files.");
         } else {
-            log.info("Typos processed " + count.get() + " files, found " + failures.size() + " errors");
+            LOGGER.info("Typos processed " + count.get() + " files, found " + failures.size() + " errors");
         }
         return failures;
     }
@@ -148,7 +146,6 @@ public class TyposRule {
      */
     public static class Builder {
         private TypoConfig typosConfig;
-        private Logger log = GLOBAL_LOG;
 
         private Builder() {
         }
@@ -164,18 +161,7 @@ public class TyposRule {
             return this;
         }
 
-        /**
-         * Sets the scoped diagnostic log.
-         *
-         * @param log log
-         * @return updated builder
-         */
-        public Builder logger(Logger log) {
-            this.log = java.util.Objects.requireNonNull(log);
-            return this;
-        }
-
-        /**
+            /**
          * Build a new instance of {@link io.helidon.build.maven.enforcer.typo.TyposRule}.
          *
          * @return new rule

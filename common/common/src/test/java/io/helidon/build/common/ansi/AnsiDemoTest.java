@@ -46,7 +46,12 @@ class AnsiDemoTest {
     private static String output(boolean ansi) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream stream = new PrintStream(bytes, false, UTF_8);
-        Console console = Console.builder().input(new BufferedReader(new StringReader(""))).output(stream).error(stream).ansi(ansi).build();
+        Console console = Console.builder()
+                .input(new BufferedReader(new StringReader("")))
+                .output(stream)
+                .error(stream)
+                .ansi(ansi)
+                .build();
         AnsiDemo.run(console);
         return bytes.toString(UTF_8);
     }

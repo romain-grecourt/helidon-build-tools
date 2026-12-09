@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,7 @@
 
 package io.helidon.build.devloop;
 
-import java.io.PrintStream;
+import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * A project build step.
@@ -36,11 +36,11 @@ public interface BuildStep {
      * Execute the build step for the given changed files only. Any component that does not match this predicate is ignored.
      *
      * @param changes The changes.
-     * @param stdOut A print stream for stdout.
-     * @param stdErr A print stream for stderr.
+     * @param stdOut Console output for stdout.
+     * @param stdErr Console output for stderr.
      * @throws Exception on error.
      */
     void incrementalBuild(BuildRoot.Changes changes,
-                          PrintStream stdOut,
-                          PrintStream stdErr) throws Exception;
+                          ConsoleOutput stdOut,
+                          ConsoleOutput stdErr) throws Exception;
 }

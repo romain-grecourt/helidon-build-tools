@@ -39,20 +39,18 @@ import static io.helidon.build.maven.enforcer.GitIgnore.create;
  * Configuration of discovery of files to check.
  */
 public class FileFinder {
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     private static final DateTimeFormatter YEAR_FORMATTER = DateTimeFormatter.ofPattern("yyyy");
 
     private final String currentYear = YEAR_FORMATTER.format(ZonedDateTime.now());
     private final Path repositoryRoot;
     private final boolean useGit;
     private final boolean honorGitIgnore;
-    private final Logger log;
 
     private FileFinder(Builder builder) {
         useGit = builder.useGit;
         honorGitIgnore = builder.honorGitIgnore;
         repositoryRoot = builder.repositoryRoot;
-        log = builder.log;
     }
 
     /**
@@ -72,11 +70,11 @@ public class FileFinder {
      */
     public FoundFiles findFiles(Path basePath) {
         // find repository root if not configured
-        Path gitRepoDir = (repositoryRoot == null ? GitCommands.repositoryRoot(basePath, log) : repositoryRoot);
+        Path gitRepoDir = (repositoryRoot == null ? GitCommands.repositoryRoot(basePath) : repositoryRoot);
 
         List<FileMatcher> excludes = new ArrayList<>();
         if (honorGitIgnore) {
-            excludes.add(create(gitRepoDir, log));
+            excludes.add(create(gitRepoDir));
         }
 
         Set<FileRequest> foundFiles;
@@ -87,9 +85,9 @@ public class FileFinder {
         List<Path> renamed = new ArrayList<>();
 
         if (useGit) {
-            locallyModified = GitCommands.locallyModified(gitRepoDir, basePath, currentYear, renamed, log);
+            locallyModified = GitCommands.locallyModified(gitRepoDir, basePath, currentYear, renamed);
             foundFiles = new HashSet<>(locallyModified);
-            foundFiles.addAll(GitCommands.gitTracked(gitRepoDir, basePath, log));
+            foundFiles.addAll(GitCommands.gitTracked(gitRepoDir, basePath));
         } else {
             foundFiles = findAllFiles(gitRepoDir, basePath);
             locallyModified = foundFiles;
@@ -157,24 +155,24 @@ public class FileFinder {
 
         // file may have been deleted from GIT (or locally)
         if (!Files.exists(file.path())) {
-            log.debug("File " + file.relativePath() + " does not exist, ignoring.");
+            LOGGER.debug("File " + file.relativePath() + " does not exist, ignoring.");
             return false;
         }
 
         for (FileMatcher exclude : excludes) {
             if (exclude.matches(file)) {
-                log.debug("Excluding " + file.relativePath());
+                LOGGER.debug("Excluding " + file.relativePath());
                 return false;
             }
         }
 
         if (renamedPaths.contains(file.path())) {
-            log.debug("File " + file.relativePath() + " has been renamed, ignoring.");
+            LOGGER.debug("File " + file.relativePath() + " has been renamed, ignoring.");
             return false;
         }
 
         if (Files.isSymbolicLink(file.path())) {
-            log.debug("File " + file.relativePath() + " is a symbolic link, ignoring.");
+            LOGGER.debug("File " + file.relativePath() + " is a symbolic link, ignoring.");
             return false;
         }
 
@@ -188,7 +186,6 @@ public class FileFinder {
         private Path repositoryRoot;
         private boolean useGit = true;
         private boolean honorGitIgnore = true;
-        private Logger log = GLOBAL_LOG;
 
         private Builder() {
         }
@@ -224,18 +221,7 @@ public class FileFinder {
             return this;
         }
 
-        /**
-         * Sets the scoped diagnostic log.
-         *
-         * @param log log
-         * @return updated builder
-         */
-        public Builder logger(Logger log) {
-            this.log = java.util.Objects.requireNonNull(log);
-            return this;
-        }
-
-        /**
+            /**
          * Returns a {@code FileConfig} built from the parameters previously set.
          *
          * @return a {@code FileConfig} built with parameters of this {@code FileConfig.Builder}

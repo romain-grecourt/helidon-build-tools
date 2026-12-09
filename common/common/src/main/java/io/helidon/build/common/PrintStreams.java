@@ -22,9 +22,8 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.util.Locale;
-import java.util.function.BiConsumer;
+import java.util.Objects;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -57,27 +56,39 @@ public final class PrintStreams {
     public static final PrintStream DEVNULL = new PrintStream(OutputStream.nullOutputStream());
 
     /**
+     * Adapt an owned producer to a UTF-8 print stream for an external API.
+     * Closing finalizes the print encoder and closes the supplied producer. I/O failures are propagated as
+     * {@link UncheckedIOException}, with producer cleanup attempted even when writing or flushing fails.
+     *
+     * @param producer owned producer
+     * @return print stream, which the caller must close
+     */
+    public static PrintStream unchecked(OutputStream producer) {
+        return new UncheckedPrintStream(OutputStreams.unchecked(producer));
+    }
+
+    /**
      * Create a new delegate print stream with auto-flush.
      *
      * @param delegate print stream
      * @return created print stream
      */
     public static PrintStream autoFlush(PrintStream delegate) {
-        return delegate(delegate, (p, s) -> {
-            p.print(s);
-            p.flush();
-        });
+        return delegate(s -> {
+            delegate.print(s);
+            delegate.flush();
+        }, delegate::flush);
     }
 
     /**
      * Create a new delegate print stream.
      *
-     * @param delegate the delegated print stream
-     * @param function function used to implement {@link PrintStream#print(String)}.
+     * @param print callback used to implement {@link PrintStream#print(String)}
+     * @param flush callback used to implement {@link PrintStream#flush()}
      * @return created print stream
      */
-    public static PrintStream delegate(PrintStream delegate, BiConsumer<PrintStream, String> function) {
-        return new FunctionalDelegatePrintStream(delegate, function);
+    public static PrintStream delegate(Consumer<String> print, Runnable flush) {
+        return new FunctionalPrintStream(print, flush);
     }
 
     /**
@@ -92,17 +103,6 @@ public final class PrintStreams {
     }
 
     /**
-     * Create a new print stream that applies a transformation.
-     *
-     * @param delegate underlying delegate
-     * @param function function used to apply the transformation.
-     * @return created print stream
-     */
-    public static PrintStream apply(PrintStream delegate, Function<String, String> function) {
-        return new TransformedPrintStream(delegate, function);
-    }
-
-    /**
      * Base {@link PrintStream} adapter.
      * It is based on {@link OutputStream#nullOutputStream()} and relies on the following abstract methods:
      * <ul>
@@ -113,12 +113,11 @@ public final class PrintStreams {
     @SuppressWarnings("UnnecessaryCallToStringValueOf")
     public abstract static class PrintStreamAdapter extends PrintStream {
 
-        private final TextOutputStream bytes = new TextOutputStream() {
-            @Override
-            protected void writeText(String text) {
-                PrintStreamAdapter.this.print(text);
-            }
-        };
+        private final OutputStream bytes = OutputStreams.text(this::print, this::flush, () -> { });
+
+        protected PrintStreamAdapter() {
+            super(OutputStream.nullOutputStream());
+        }
 
         @Override
         public void write(int value) {
@@ -142,14 +141,9 @@ public final class PrintStreams {
         public void close() {
             try {
                 bytes.close();
-                flush();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-        }
-
-        protected PrintStreamAdapter() {
-            super(OutputStream.nullOutputStream());
         }
 
         @Override
@@ -293,49 +287,44 @@ public final class PrintStreams {
         }
     }
 
-    private static final class TransformedPrintStream extends PrintStreamAdapter {
+    private static final class FunctionalPrintStream extends PrintStreamAdapter {
 
-        private final PrintStream delegate;
-        private final Function<String, String> function;
+        private final Consumer<String> print;
+        private final Runnable flush;
 
-        TransformedPrintStream(PrintStream delegate, Function<String, String> function) {
-            this.delegate = delegate;
-            this.function = function;
+        FunctionalPrintStream(Consumer<String> print, Runnable flush) {
+            this.print = Objects.requireNonNull(print);
+            this.flush = Objects.requireNonNull(flush);
         }
 
         @Override
         public void print(String s) {
             if (s != null && !s.isEmpty()) {
-                delegate.print(function.apply(s));
+                print.accept(s);
             }
         }
 
         @Override
         public void flush() {
-            delegate.flush();
+            flush.run();
         }
     }
 
-    private static final class FunctionalDelegatePrintStream extends PrintStreamAdapter {
+    private static final class UncheckedPrintStream extends PrintStream {
+        private final OutputStream producer;
 
-        private final PrintStream delegate;
-        private final BiConsumer<PrintStream, String> function;
-
-        FunctionalDelegatePrintStream(PrintStream delegate, BiConsumer<PrintStream, String> function) {
-            this.delegate = delegate;
-            this.function = function;
+        private UncheckedPrintStream(OutputStream producer) {
+            super(producer, false, UTF_8);
+            this.producer = producer;
         }
 
         @Override
-        public void print(String s) {
-            if (s != null && !s.isEmpty()) {
-                function.accept(delegate, s);
+        public void close() {
+            try (OutputStream ignored = producer) {
+                super.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
             }
-        }
-
-        @Override
-        public void flush() {
-            delegate.flush();
         }
     }
 

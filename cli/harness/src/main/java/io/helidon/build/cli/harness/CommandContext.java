@@ -16,6 +16,7 @@
 
 package io.helidon.build.cli.harness;
 
+import java.io.PrintStream;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -107,7 +108,7 @@ public final class CommandContext {
     private final InternalOptions internalOptions;
     private final boolean embedded;
     private Console console;
-    private Logger log;
+    private Logger logger;
     private boolean outputInitialized;
     private Verbosity verbosity;
     private ExitAction exitAction;
@@ -117,7 +118,7 @@ public final class CommandContext {
     @SuppressWarnings("CopyConstructorMissesField")
     CommandContext(CommandContext parent) {
         this(parent.registry, parent.internalOptions, parent.embedded, parent.console);
-        this.log = parent.log;
+        this.logger = parent.logger;
         this.outputInitialized = parent.outputInitialized;
         this.verbosity = parent.verbosity;
     }
@@ -222,7 +223,8 @@ public final class CommandContext {
          */
         @SuppressFBWarnings
         public void runExitAction() {
-            try (Console.Binding ignored = Console.bind(console)) {
+            try (Console.Binding ignored = Console.bind(console);
+                 Logger.Binding logging = Logger.bind(logger)) {
                 switch (exitAction.status) {
                     case FAILURE:
                         if (failure != null) {
@@ -249,10 +251,11 @@ public final class CommandContext {
                     console.err().println();
                 }
                 if (thrown != null && parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO)) {
-                    thrown.printStackTrace(console.err().raw());
-                    console.err().flush();
+                    try (PrintStream error = console.err().printStream()) {
+                        thrown.printStackTrace(error);
+                    }
                 } else {
-                    console.err().println(formatExitMessage(errorMessage, type));
+                    console.err().renderLine(formatExitMessage(errorMessage, type));
                 }
                 if (verbosity != Verbosity.NORMAL) {
                     console.err().println();
@@ -365,10 +368,10 @@ public final class CommandContext {
      * @throws IllegalStateException if command output is not initialized
      */
     public Logger logger() {
-        if (log == null) {
+        if (!outputInitialized) {
             throw new IllegalStateException("log is not initialized");
         }
-        return log;
+        return logger;
     }
 
     void initializeOutput() {
@@ -384,7 +387,7 @@ public final class CommandContext {
         } else {
             verbosity(Verbosity.NORMAL);
         }
-        Console source = console == null ? Console.current() : console;
+        Console source = (console == null ? Console.global() : console).detach();
         boolean ansi = source.ansi();
         String configured = properties.getProperty(Console.ANSI_PROPERTY);
         String legacy = properties.getProperty("jansi.force");
@@ -397,8 +400,11 @@ public final class CommandContext {
         if (verbosity == Verbosity.NORMAL && properties.containsKey(Logger.LEVEL_PROPERTY)) {
             level = Level.valueOf(properties.getProperty(Logger.LEVEL_PROPERTY).toUpperCase(java.util.Locale.ROOT));
         }
-        console = Console.builder(source).ansi(ansi && !richTextDisabled()).level(level).build();
-        log = console.logger();
+        console = Console.builder()
+                .from(source)
+                .ansi(ansi && !richTextDisabled())
+                .build();
+        logger = Logger.create(console, level);
         outputInitialized = true;
     }
 
@@ -556,8 +562,8 @@ public final class CommandContext {
     void verbosity(Verbosity verbosity) {
         this.verbosity = verbosity;
         Level level = logLevel(verbosity);
-        if (log != null) {
-            log.level(level);
+        if (outputInitialized) {
+            logger.level(level);
         }
     }
 

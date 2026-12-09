@@ -49,10 +49,12 @@ public class LogMojo extends AbstractMojo {
 
     @Override
     public void execute() {
-        if (skip) {
-            logger.info("execution skipped");
-        } else {
-            messages.forEach(msg -> logger.info(msg == null ? "" : msg));
-        }
+        try (Logger.Binding logging = Logger.bind(logger)) {
+            if (skip) {
+                Logger.global().info("execution skipped");
+            } else {
+                messages.forEach(msg -> Logger.global().info(msg == null ? "" : msg));
+            }
+            }
     }
 }

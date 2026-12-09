@@ -15,148 +15,212 @@
  */
 package io.helidon.build.common.console;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Locale;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.logging.Logger;
 
-final class GlobalConsole extends ForwardingConsole {
-    private static final AtomicInteger ANSI = new AtomicInteger();
-    private static final Input INPUT = new ConsoleInput(System.in);
-    private static final Console FALLBACK = new DefaultConsole(INPUT,
-            ConsoleOutput.borrowed(PrintStreams.STDOUT), ConsoleOutput.borrowed(PrintStreams.STDERR),
-            new DefaultConsole.Settings(initialLevel()),
-            ConsoleRecorder.NONE) {
-        @Override
-        public boolean ansi() {
-            return ansiEnabled();
-        }
-
-        @Override
-        public Console detach() {
-            return ABSENT;
-        }
-
-        @Override
-        public Console recording() {
-            return DefaultConsole.recording(ABSENT);
-        }
-    };
-    private static final Console ABSENT = new ForwardingConsole() {
-        @Override
-        Console resolve() {
-            return FALLBACK;
-        }
-    };
-    private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(ArrayDeque::new);
+final class GlobalConsole implements Console {
+    private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
+        Deque<Scope> stack = new ArrayDeque<>();
+        stack.push(new Scope(new FallBackConsole()));
+        return stack;
+    });
     static final Console INSTANCE = new GlobalConsole();
+
+    private final ConsoleInput input = new ForwardingInput();
+    private final ConsoleOutput output = new ForwardingOutput(false);
+    private final ConsoleOutput error = new ForwardingOutput(true);
 
     private GlobalConsole() {
     }
 
-    static Logger.Level initialLevel() {
-        String level = System.getProperty(Logger.LEVEL_PROPERTY, "INFO").toUpperCase(Locale.ROOT);
-        return Logger.Level.valueOf(level);
-    }
-
-    static Console effective() {
-        Scope scope = BINDINGS.get().peek();
-        return scope == null ? FALLBACK : scope.console;
-    }
-
-    static Console resolve(Console console) {
-        while (console instanceof ForwardingConsole) {
-            console = ((ForwardingConsole) console).resolve();
+    static Console.Binding bind(Console console) {
+        Objects.requireNonNull(console);
+        if (console == INSTANCE) {
+            console = current();
         }
-        return console;
-    }
-
-    static Console snapshot(Console console) {
-        console = resolve(Objects.requireNonNull(console));
-        if (console instanceof DefaultConsole) {
-            return ((DefaultConsole) console).snapshot();
-        }
-        DefaultConsole.Settings settings = new DefaultConsole.Settings(console.logger());
-        if (console.ansi()) {
-            return new AnsiConsole(console.in(), console.out(), console.err(), settings, console.recorder());
-        }
-        return new PlainTextConsole(console.in(), console.out(), console.err(), settings, console.recorder());
-    }
-
-    static Binding bind(Console console) {
-        Scope scope = new Scope(resolve(Objects.requireNonNull(console)));
+        Scope scope = new Scope(console);
         BINDINGS.get().push(scope);
-        return scope;
+        return scope::close;
     }
 
-    @Override
-    Console resolve() {
-        return effective();
+    static Console current() {
+        return BINDINGS.get().getFirst().console;
     }
 
     @Override
     public Console detach() {
-        Scope scope = BINDINGS.get().peek();
-        return scope == null ? ABSENT : scope.console.detach();
+        return current().detach();
     }
 
-    static boolean ansiEnabled() {
-        int state = ANSI.get();
-        if (state == 0) {
-            boolean resolved = "true".equalsIgnoreCase(System.getProperty("jansi.force"));
-            if (!resolved) {
-                String configured = System.getProperty(Console.ANSI_PROPERTY);
-                resolved = "true".equalsIgnoreCase(configured);
-                if (!resolved) {
-                    if (!"false".equalsIgnoreCase(configured)) {
-                        // ANSI is not explicitly configured
-                        // enable it if the system console is interactive
-                        resolved = System.console() != null;
-                    }
-                }
-            }
-            state = ANSI.compareAndExchange(0, resolved ? 1 : 2);
-        }
-        return state == 1;
+    @Override
+    public ConsoleInput in() {
+        return input;
     }
 
-    static void enable() {
-        ANSI.set(1);
+    @Override
+    public ConsoleOutput out() {
+        return output;
     }
 
-    static void disable() {
-        ANSI.set(2);
+    @Override
+    public ConsoleOutput err() {
+        return error;
     }
 
-    static void resetConfiguration() {
-        ANSI.set(0);
+    @Override
+    public boolean ansi() {
+        return current().ansi();
     }
 
-    private static final class Scope implements Binding {
-        private final Thread thread = Thread.currentThread();
-        private final Console console;
-        private boolean closed;
+    @Override
+    public ConsoleRecorder recorder() {
+        return current().recorder();
+    }
 
-        private Scope(Console console) {
-            this.console = console;
+    private static final class FallBackConsole implements Console {
+        private final ConsoleInput input = ConsoleInput.create(System.in, true);
+        private final ConsoleOutput output = ConsoleOutput.rendering(ConsoleOutput.create(PrintStreams.STDOUT), this::ansi);
+        private final ConsoleOutput error = ConsoleOutput.rendering(ConsoleOutput.create(PrintStreams.STDERR), this::ansi);
+
+        @Override
+        public ConsoleInput in() {
+            return input;
         }
 
         @Override
-        public void close() {
-            if (Thread.currentThread() != thread) {
-                throw new IllegalStateException("Console binding must be closed on its owning thread");
+        public ConsoleOutput out() {
+            return output;
+        }
+
+        @Override
+        public ConsoleOutput err() {
+            return error;
+        }
+
+        @Override
+        public boolean ansi() {
+            return AnsiState.enabled();
+        }
+
+        @Override
+        public Console detach() {
+            return Console.builder()
+                    .input(input)
+                    .output(output)
+                    .error(error)
+                    .ansi(ansi())
+                    .build();
+        }
+    }
+
+    private static final class ForwardingInput extends ConsoleInput {
+        ConsoleInput delegate() {
+            return current().in();
+        }
+
+        @Override
+        ConsoleInput unwrap() {
+            return delegate().unwrap();
+        }
+
+        @Override
+        public int read() throws IOException {
+            return delegate().read();
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) throws IOException {
+            return delegate().read(bytes, offset, length);
+        }
+
+        @Override
+        public String readLine() throws IOException {
+            return delegate().readLine();
+        }
+
+        @Override
+        public InputStream stream() {
+            return delegate().stream();
+        }
+
+        @Override
+        public boolean inheritable() {
+            return delegate().inheritable();
+        }
+
+        @Override
+        public boolean exhausted() {
+            return delegate().exhausted();
+        }
+    }
+
+    private static final class ForwardingOutput extends ConsoleOutput {
+        private final boolean error;
+
+        ForwardingOutput(boolean error) {
+            this.error = error;
+        }
+
+        @Override
+        ConsoleOutput unwrap() {
+            return delegate().unwrap();
+        }
+
+        @Override
+        public boolean ansi() {
+            return delegate().ansi();
+        }
+
+        @Override
+        public void print(String text) {
+            delegate().print(text);
+        }
+
+        @Override
+        public void render(String text) {
+            delegate().render(text);
+        }
+
+        @Override
+        public void renderLine(String text) {
+            delegate().renderLine(text);
+        }
+
+        @Override
+        public void flush() {
+            delegate().flush();
+        }
+
+        ConsoleOutput delegate() {
+            Console selected = current();
+            return error ? selected.err() : selected.out();
+        }
+    }
+
+    private static final class Scope {
+        private final Console console;
+        private boolean closed;
+
+        Scope(Console console) {
+            this.console = console;
+        }
+
+        void close() {
+            if (closed) {
+                throw new IllegalStateException("Already closed");
             }
             Deque<Scope> stack = BINDINGS.get();
-            if (closed || stack.peek() != this) {
-                throw new IllegalStateException("Console bindings must be closed once in reverse order");
+            if (stack.getFirst() != this) {
+                throw new IllegalStateException("Scope mismatch");
             }
-            stack.pop();
+            stack.removeFirst();
             closed = true;
-            if (stack.isEmpty()) {
+            if (stack.size() == 1) {
                 BINDINGS.remove();
             }
         }

@@ -15,7 +15,7 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,9 +31,10 @@ import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.GlobalOptions;
 import io.helidon.build.cli.harness.OutputHelper;
 import io.helidon.build.common.ConfigProperties;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.Time;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.HELIDON_VERSION;
@@ -47,8 +48,8 @@ import static io.helidon.build.cli.common.ProjectConfig.PROJECT_VERSION;
 import static io.helidon.build.cli.impl.Metadata.HELIDON_3;
 import static io.helidon.build.cli.impl.UserConfig.DEFAULT_PROJECT_NAME_KEY;
 import static io.helidon.build.cli.impl.VersionCommand.addProjectProperty;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
 import static io.helidon.build.common.Strings.padding;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * The {@code info} command.
@@ -177,11 +178,16 @@ public final class InfoCommand extends BaseCommand {
         append(builder, "Project Config", projectProps, maxWidth);
         append(builder, "General", buildProps, maxWidth);
 
+        ByteArrayOutputStream stdOut = new ByteArrayOutputStream();
         try {
-            PrintStream stdOut = PrintStreams.delegate(DEVNULL, (p, s) -> builder.append(s.replace(EOL_MARKER, EOL)));
-            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, stdOut);
+            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, Console.builder()
+                    .from(context.console())
+                    .output(stdOut)
+                    .build().out());
         } catch (Plugins.PluginFailed e) {
-            context.logger().error(e, "Unable to get system info");
+            Logger.global().error(e, "Unable to get system info");
+        } finally {
+            builder.append(stdOut.toString(UTF_8).replace(EOL_MARKER, EOL));
         }
         append(builder, "Metadata", metaProps, maxWidth);
         append(builder, "System Properties", systemProps, maxWidth);
@@ -190,7 +196,7 @@ public final class InfoCommand extends BaseCommand {
         if (!verbose) {
             appendLine(builder, "%nRun 'helidon info --verbose' for more detail.");
         }
-        context.console().out().print(builder.toString());
+        context.console().out().render(builder.toString());
     }
 
     private List<String> pluginArgs(int maxWidth, boolean plain) {

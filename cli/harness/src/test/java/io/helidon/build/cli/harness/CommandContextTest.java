@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -33,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CommandContextTest {
 
@@ -99,7 +102,9 @@ class CommandContextTest {
         String ansiProperty = System.getProperty(Console.ANSI_PROPERTY);
         String forceProperty = System.getProperty("jansi.force");
         String logProperty = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console caller = Console.builder(console(true)).level(Level.WARN).build();
+        Console caller = Console.builder()
+                .from(console(true))
+                .build();
         String[][] cases = {
                 {"-Dlog.level=ERROR", "-Dio.helidon.build.ansi=false"},
                 {"--debug", "-Dlog.level=ERROR"},
@@ -120,9 +125,7 @@ class CommandContextTest {
             new CommandRunner(new CommandContext(registry, null, true, caller), args).initProxy().execute();
             assertEquals(levels[i], executed.get().logger().level());
             assertEquals(modes[i], executed.get().console().ansi());
-            assertSame(executed.get().console().logger(), executed.get().logger());
-            assertEquals(Level.WARN, caller.logger().level());
-            assertEquals(true, caller.ansi());
+            assertTrue(caller.ansi());
             assertEquals(ansiProperty, System.getProperty(Console.ANSI_PROPERTY));
             assertEquals(forceProperty, System.getProperty("jansi.force"));
             assertEquals(logProperty, System.getProperty(Logger.LEVEL_PROPERTY));
@@ -131,8 +134,14 @@ class CommandContextTest {
 
     @Test
     void testAmbientUtilitiesUseInvocationConsoleAndRestoreOuterBindingAfterFailure() {
-        Console supplied = console(false).recording();
-        Console outer = console(true).recording();
+        Console supplied = Console.builder()
+                .from(console(false))
+                .recorder(ConsoleRecorder.create())
+                .build();
+        Console outer = Console.builder()
+                .from(console(true))
+                .recorder(ConsoleRecorder.create())
+                .build();
         TestRegistry registry = new TestRegistry();
         registry.register(new CallbackCommand("failure", context -> {
             assertEquals(context.logger().level(), Logger.global().level());
@@ -143,7 +152,7 @@ class CommandContextTest {
             CommandContext.ExitAction result = new CommandRunner(new CommandContext(registry, null, true, supplied),
                     new String[]{"failure"}).execute();
             org.junit.jupiter.api.Assertions.assertThrows(Error.class, result::runExitAction);
-            assertEquals(true, Console.global().ansi());
+            assertTrue(Console.global().ansi());
             assertSame(outer.recorder(), Console.global().recorder());
         }
         assertEquals("ambient output" + System.lineSeparator(), supplied.recorder().stdOut());
@@ -151,8 +160,34 @@ class CommandContextTest {
         assertEquals("", outer.recorder().output());
     }
 
+    @Test
+    void loggerRequiresOutputInitializationAndFollowsSharedLevelChanges() {
+        Console supplied = console(false);
+        CommandContext uninitialized = new CommandContext(new TestRegistry(), null, true, supplied);
+        assertThrows(IllegalStateException.class, uninitialized::logger);
+        assertThrows(IllegalStateException.class, new CommandContext(uninitialized)::logger);
+        TestRegistry registry = new TestRegistry();
+        registry.register(new CallbackCommand("capture", context -> {
+            Console console = context.console();
+            assertSame(context.logger(), Logger.current());
+            Logger.global().level(Level.WARN);
+            assertEquals(Level.WARN, context.logger().level());
+            CommandContext copy = new CommandContext(context);
+            assertSame(console, copy.console());
+            assertSame(context.logger(), copy.logger());
+            copy.verbosity(CommandContext.Verbosity.DEBUG);
+            assertEquals(Level.DEBUG, context.logger().level());
+        }));
+        new CommandRunner(new CommandContext(registry, null, true, supplied), new String[]{"capture"}).execute();
+    }
+
     private static Console console(boolean ansi) {
-        return Console.builder().input(new BufferedReader(new StringReader(""))).output(new PrintStream(new ByteArrayOutputStream(), false, UTF_8)).error(new PrintStream(new ByteArrayOutputStream(), false, UTF_8)).ansi(ansi).build();
+        return Console.builder()
+                .input(new BufferedReader(new StringReader("")))
+                .output(new PrintStream(new ByteArrayOutputStream(), false, UTF_8))
+                .error(new PrintStream(new ByteArrayOutputStream(), false, UTF_8))
+                .ansi(ansi)
+                .build();
     }
 
     private static final class TestRegistry extends CommandRegistry {

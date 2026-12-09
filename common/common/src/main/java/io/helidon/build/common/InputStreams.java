@@ -22,8 +22,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.PrintStream;
-import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -76,21 +74,6 @@ public final class InputStreams {
      */
     public static String toString(ByteArrayOutputStream out) {
         return out.toString(UTF_8);
-    }
-
-    /**
-     * Wraps the given output stream as a {@code PrintStream} that uses UTF8 encoding.
-     *
-     * @param out       The stream to wrap.
-     * @param autoFlush {@code true} If stream should flush on each line.
-     * @return The stream.
-     */
-    public static PrintStream toPrintStream(OutputStream out, boolean autoFlush) {
-        try {
-            return new PrintStream(out, autoFlush, UTF_8.displayName());
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException(e);
-        }
     }
 
     /**

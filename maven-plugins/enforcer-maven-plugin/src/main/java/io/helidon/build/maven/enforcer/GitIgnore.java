@@ -31,16 +31,14 @@ import static io.helidon.build.common.Strings.normalizePath;
  */
 class GitIgnore implements FileMatcher {
 
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
 
     private final List<Pattern> excludes;
     private final List<Pattern> includes;
-    private final Logger log;
 
-    private GitIgnore(Logger log) {
+    private GitIgnore() {
         this.excludes = new LinkedList<>();
         this.includes = new LinkedList<>();
-        this.log = log;
     }
 
     private void include(List<Pattern> pattern) {
@@ -51,18 +49,8 @@ class GitIgnore implements FileMatcher {
         excludes.addAll(pattern);
     }
 
-    /**
-     * Create {@link FileMatcher} from gitignore file.
-     *
-     * @param gitRepoDir directory of gitignore
-     * @return a git file matcher
-     */
     static GitIgnore create(Path gitRepoDir) {
-        return create(gitRepoDir, GLOBAL_LOG);
-    }
-
-    static GitIgnore create(Path gitRepoDir, Logger log) {
-        GitIgnore ignore = new GitIgnore(log);
+        GitIgnore ignore = new GitIgnore();
         Path gitIgnore = gitRepoDir.resolve(".gitignore");
         if (!Files.exists(gitIgnore)) {
             return ignore;
@@ -77,7 +65,7 @@ class GitIgnore implements FileMatcher {
     }
 
     static GitIgnore create(List<String> patterns) {
-        GitIgnore ignore = new GitIgnore(GLOBAL_LOG);
+        GitIgnore ignore = new GitIgnore();
         patterns.forEach(ignore::parsePattern);
         return ignore;
     }
@@ -138,7 +126,7 @@ class GitIgnore implements FileMatcher {
         String path = file.relativePath();
         for (Pattern pattern : includes) {
             if (pattern.matcher(path).matches()) {
-                log.debug("Including " + path);
+                LOGGER.debug("Including " + path);
                 return false;
             }
         }

@@ -39,9 +39,9 @@ import static io.helidon.build.maven.enforcer.copyright.Copyright.logGood;
  * Base class for validators.
  */
 public abstract class ValidatorBase implements Validator {
+    private static final Logger LOGGER = Logger.global();
     private final List<TemplateLine> templateLines;
     private final String currentYear;
-    private final Logger log;
 
     /**
      * Create a new instance.
@@ -53,7 +53,6 @@ public abstract class ValidatorBase implements Validator {
                             List<TemplateLine> templateLines) {
         this.templateLines = templateLines;
         this.currentYear = validatorConfig.currentYear();
-        this.log = validatorConfig.logger();
     }
 
     @Override
@@ -61,18 +60,9 @@ public abstract class ValidatorBase implements Validator {
         return false;
     }
 
-    /**
-     * Get the scoped diagnostic log.
-     *
-     * @return scoped log
-     */
-    protected final Logger logger() {
-        return log;
-    }
-
     @Override
     public void validate(FileRequest file, Path path) {
-        log.verbose("Processing file: " + path);
+        LOGGER.verbose("Processing file: " + path);
 
         List<FileLine> copyrightComment;
 

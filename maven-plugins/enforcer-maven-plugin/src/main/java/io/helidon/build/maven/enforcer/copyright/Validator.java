@@ -18,7 +18,6 @@ package io.helidon.build.maven.enforcer.copyright;
 import java.nio.file.Path;
 import java.util.Set;
 
-import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.FileRequest;
 import io.helidon.build.maven.enforcer.RuleFailureException;
 
@@ -96,23 +95,13 @@ public interface Validator {
         String currentYear();
 
         /**
-         * Scoped diagnostic log.
-         *
-         * @return log
-         */
-        Logger logger();
-
-        /**
-         * Fluent API builder to build {@link Validator.ValidatorConfig}.
+         * Validator configuration builder.
          */
         class Builder {
-            private static final Logger GLOBAL_LOG = Logger.global();
-
             private String yearSeparator = ", ";
             private boolean checkFormatOnly;
             private String defaultLicensor = "Oracle and/or its affiliates";
             private String currentYear;
-            private Logger log = GLOBAL_LOG;
 
             private Builder() {
             }
@@ -170,30 +159,17 @@ public interface Validator {
                 return this;
             }
 
-            /**
-             * Sets the scoped diagnostic log.
-             *
-             * @param log log
-             * @return updated builder
-             */
-            public Builder logger(Logger log) {
-                this.log = java.util.Objects.requireNonNull(log);
-                return this;
-            }
-
-            private static class ValidatorConfigImpl implements ValidatorConfig {
+                    private static class ValidatorConfigImpl implements ValidatorConfig {
                 private final String yearSeparator;
                 private final boolean checkFormatOnly;
                 private final String licensor;
                 private final String currentYear;
-                private final Logger log;
 
                 private ValidatorConfigImpl(Builder builder) {
                     this.yearSeparator = builder.yearSeparator;
                     this.checkFormatOnly = builder.checkFormatOnly;
                     this.licensor = builder.defaultLicensor;
                     this.currentYear = builder.currentYear;
-                    this.log = builder.log;
                 }
 
                 @Override
@@ -216,10 +192,6 @@ public interface Validator {
                     return currentYear;
                 }
 
-                @Override
-                public Logger logger() {
-                    return log;
-                }
             }
         }
     }

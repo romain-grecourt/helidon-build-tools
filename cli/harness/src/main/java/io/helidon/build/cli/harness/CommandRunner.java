@@ -21,6 +21,7 @@ import io.helidon.build.cli.harness.CommandContext.ExitAction;
 import io.helidon.build.cli.harness.CommandParser.CommandParserException;
 import io.helidon.build.common.Proxies;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Command runner.
@@ -53,7 +54,8 @@ public final class CommandRunner {
      */
     public CommandRunner initProxy() {
         initializeOutput();
-        try (Console.Binding ignored = Console.bind(context.console())) {
+        try (Console.Binding ignored = Console.bind(context.console());
+             Logger.Binding logging = Logger.bind(context.logger())) {
             Proxies.setProxyPropertiesFromEnv();
         }
         return this;
@@ -66,7 +68,8 @@ public final class CommandRunner {
      */
     public ExitAction execute() {
         initializeOutput();
-        try (Console.Binding ignored = Console.bind(context.console())) {
+        try (Console.Binding ignored = Console.bind(context.console());
+             Logger.Binding logging = Logger.bind(context.logger())) {
             parser.error().ifPresentOrElse(context::error, this::doExecute);
         }
         return context.exitAction();

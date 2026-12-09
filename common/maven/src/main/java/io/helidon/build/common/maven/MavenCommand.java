@@ -49,7 +49,7 @@ import static java.util.Objects.requireNonNull;
  */
 public class MavenCommand {
 
-    private static final Logger LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
     private static final String EOL = System.lineSeparator();
     private static final String HELIDON_CHILD_PROCESS_PROPERTY = "helidon.child.process";
     private static final String LEGACY_ANSI_FORCE_PROPERTY = "jansi.force";
@@ -200,29 +200,17 @@ public class MavenCommand {
     }
 
     /**
-     * Check that thee installed Maven version is at least the given minimum.
-     *
-     * @param requiredMinimumVersion The required minimum version.
-     * @throws IllegalStateException If the installed version does not meet the requirement.
-     */
-    public static void requireMavenVersion(MavenVersion requiredMinimumVersion) {
-        requireMavenVersion(requiredMinimumVersion, LOG);
-    }
-
-    /**
      * Check that the installed Maven version is at least the given minimum.
      *
      * @param requiredMinimumVersion required minimum version
-     * @param log scoped log
      * @throws IllegalStateException if the installed version does not meet the requirement
      */
-    public static void requireMavenVersion(MavenVersion requiredMinimumVersion, Logger log) {
-        requireNonNull(log, "log is null");
+    public static void requireMavenVersion(MavenVersion requiredMinimumVersion) {
         // This catches if we can find the mvn executable or not. We want to
         // catch this error independently of getting the maven version (since
         // getting the maven version is fragile).
         Path executable = mavenExecutable();
-        log.debug("Found maven executable " + executable);
+        LOGGER.debug("Found maven executable " + executable);
 
         MavenVersion installed;
         try {
@@ -231,7 +219,7 @@ public class MavenCommand {
             // Could not determine the Maven version. The code to do so is fragile and is known
             // not to work in some environments (especially where shims are involved). So
             // don't fail if we can't determine the maven version.
-            log.debug("Could not determine Maven version: " + ex
+            LOGGER.debug("Could not determine Maven version: " + ex
                     + " Assuming version is acceptable.");
             return;
         }
@@ -249,7 +237,7 @@ public class MavenCommand {
     public ProcessMonitor start() throws Exception {
         // Fork process and wait for its completion
         if (name != null) {
-            console.logger().info("$(bold %s)", name);
+            Logger.global().info("$(bold %s)", name);
         }
         return ProcessMonitor.builder()
                              .processBuilder(processBuilder)
@@ -484,7 +472,7 @@ public class MavenCommand {
          */
         public MavenCommand build() {
             boolean ansi = console.ansi();
-            Logger.Level level = console.logger().level();
+            Logger.Level level = Logger.global().level();
             prepare();
 
             // Create the command

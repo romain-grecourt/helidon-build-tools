@@ -50,42 +50,27 @@ public final class Application implements ResourceContainer {
     private static final Path CACHE_PATH   = Paths.get("lib/start.aot");
     private static final Path ARCHIVE_PATH = Paths.get("lib/start.jsa");
 
-
     private final Jar mainJar;
     private final List<Jar> classPath;
     private final List<Jar> allJars;
     private final boolean isMicroprofile;
     private final String version;
     private final Console console;
-    private final Logger log;
-
-    /**
-     * Returns a new instance with the given Java Home and main jar.
-     *
-     * @param mainJar The main jar.
-     * @return The instance.
-     */
-    public static Application create(Path mainJar) {
-        Console console = Console.global();
-        return new Application(mainJar, console, Logger.create(console));
-    }
 
     /**
      * Returns a new instance with captured output configuration.
      *
      * @param mainJar main jar
      * @param console console used for JDK tool output
-     * @param log scoped diagnostic log
      * @return application
      */
-    public static Application create(Path mainJar, Console console, Logger log) {
-        return new Application(mainJar, console, log);
+    public static Application create(Path mainJar, Console console) {
+        return new Application(mainJar, console);
     }
 
-    private Application(Path path, Console console, Logger log) {
+    private Application(Path path, Console console) {
         this.console = requireNonNull(console, "console is null");
-        this.log = requireNonNull(log, "log is null");
-        this.mainJar = Jar.open(path, log);
+        this.mainJar = Jar.open(path);
         this.classPath = classPath(mainJar);
         this.allJars = List.copyOf(concat(mainJar, classPath));
         this.isMicroprofile = isMicroprofile(classPath);
@@ -98,7 +83,7 @@ public final class Application implements ResourceContainer {
      * @return The module names.
      */
     public Set<String> dependencies() {
-        return JavaDependencies.collect(allJars, console.err().raw(), log);
+        return JavaDependencies.collect(allJars, console);
     }
 
     /**
@@ -237,7 +222,7 @@ public final class Application implements ResourceContainer {
             if (Files.isRegularFile(path)) {
                 if (Jar.isJar(path)) {
                     try {
-                        Jar jar = Jar.open(path, mainJar.version(), log);
+                        Jar jar = Jar.open(path, mainJar.version());
                         if (!jar.equals(mainJar) && classPath.add(jar)) {
                             List<Path> entries = jar.classPath();
                             ListIterator<Path> it = entries.listIterator(entries.size());
@@ -246,10 +231,10 @@ public final class Application implements ResourceContainer {
                             }
                         }
                     } catch (Exception e) {
-                        log.warn("Could not open class path jar: " + path);
+                        Logger.global().warn("Could not open class path jar: " + path);
                     }
                 } else {
-                    log.debug("Ignoring class path entry: " + path);
+                    Logger.global().debug("Ignoring class path entry: " + path);
                 }
             } else if (Files.isDirectory(path)) {
                 List<Path> entries = list(path);
@@ -259,9 +244,9 @@ public final class Application implements ResourceContainer {
                 }
             }
         }
-        log.debug("Application classpath:");
+        Logger.global().debug("Application classpath:");
         for (Jar jar : classPath) {
-            log.debug("  %s", jar);
+            Logger.global().debug("  %s", jar);
         }
         return List.copyOf(classPath);
     }

@@ -18,7 +18,7 @@ package io.helidon.build.common.ansi;
 import java.util.List;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.Console.Output;
+import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * ANSI demo.
@@ -62,12 +62,12 @@ public final class AnsiDemo {
         String example = " Example 1234 !@#$% ";
         String rowFormat = "│ %-19s│ %22s │ %22s │ %22s │ %22s │";
 
-        Output out = console.out();
-        out.printf("┌────────────────────┬──────────────────────┬──────────────────────"
-                           + "┬──────────────────────┬──────────────────────┐%n");
-        out.printf("│ %-19s│        Plain         │        Italic        │         Bold         "
+        ConsoleOutput out = console.out();
+        out.renderLine("┌────────────────────┬──────────────────────┬──────────────────────"
+                           + "┬──────────────────────┬──────────────────────┐");
+        out.render("│ %-19s│        Plain         │        Italic        │         Bold         "
                            + "│    Italic & Bold     │%n", header);
-        out.printf("├────────────────────┼──────────────────────┼──────────────────────"
+        out.render("├────────────────────┼──────────────────────┼──────────────────────"
                            + "┼──────────────────────┼──────────────────────┤");
 
         names.forEach(name -> {
@@ -85,11 +85,11 @@ public final class AnsiDemo {
             String boldBright = style(backgroundColorBright, textColorBright, "bold", example);
             String italicBoldBright = style(backgroundColorBright, textColorBright, "ITALIC", example);
 
-            out.printf(rowFormat + "%n", name, pad(plain), pad(italic), pad(bold), pad(italicBold));
-            out.printf(rowFormat + "%n",
+            out.render(rowFormat + "%n", name, pad(plain), pad(italic), pad(bold), pad(italicBold));
+            out.render(rowFormat + "%n",
                        name + "!", pad(plainBright), pad(italicBright), pad(boldBright), pad(italicBoldBright));
         });
-        out.println("└────────────────────┴──────────────────────┴──────────────────────"
+        out.renderLine("└────────────────────┴──────────────────────┴──────────────────────"
                             + "┴──────────────────────┴──────────────────────┘");
     }
 

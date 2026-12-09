@@ -34,6 +34,7 @@ import static java.util.Objects.requireNonNull;
  * A builder for accessing a network stream. Support retries.
  */
 public class NetworkConnection {
+    private static final Logger LOGGER = Logger.global();
 
     /**
      * Connects to a URL.
@@ -97,17 +98,13 @@ public class NetworkConnection {
 
         @Override
         public void execute(int attempt, int maxAttempts) {
-            execute(attempt, maxAttempts, Logger.global());
-        }
-
-        private void execute(int attempt, int maxAttempts, Logger log) {
             try {
                 final long delay = initialDelay + (attempt * increment);
-                if (log.isEnabled(Level.VERBOSE)) {
+                if (LOGGER.isEnabled(Level.VERBOSE)) {
                     final float seconds = delay / 1000F;
-                    log.info("  $(italic retry %d of %d, sleeping for %.1f seconds)", attempt, maxAttempts, seconds);
+                    LOGGER.info("  $(italic retry %d of %d, sleeping for %.1f seconds)", attempt, maxAttempts, seconds);
                 } else {
-                    log.info("  $(italic retry %d of %d)", attempt, maxAttempts);
+                    LOGGER.info("  $(italic retry %d of %d)", attempt, maxAttempts);
                 }
                 Thread.sleep(delay);
             } catch (InterruptedException e) {
@@ -155,7 +152,6 @@ public class NetworkConnection {
         private int readTimeout;
         private Connector connector;
         private RetryDelay delay;
-        private Logger logger;
 
         private Builder() {
             this.maxRetries = DEFAULT_MAXIMUM_RETRIES;
@@ -258,18 +254,7 @@ public class NetworkConnection {
             return this;
         }
 
-        /**
-         * Set the logger for connection diagnostics and built-in retry progress.
-         *
-         * @param logger logger
-         * @return this builder
-         */
-        public Builder logger(Logger logger) {
-            this.logger = requireNonNull(logger);
-            return this;
-        }
-
-        /**
+            /**
          * Open the stream, retrying if needed.
          *
          * @return The stream.
@@ -279,21 +264,16 @@ public class NetworkConnection {
             if (url == null) {
                 throw new IllegalStateException("url is required");
             }
-            Logger log = logger != null ? logger : Logger.global();
-            log.debug("attempting to open %s", url);
+            LOGGER.debug("attempting to open %s", url);
             IOException lastCaught = null;
             for (int attempt = 1; attempt <= maxRetries; attempt++) {
                 try {
                     InputStream result = connector.connect(url, connectTimeout, readTimeout);
-                    log.debug("opened %s", url);
+                    LOGGER.debug("opened %s", url);
                     return result;
                 } catch (UnknownHostException | SocketException | SocketTimeoutException e) {
                     lastCaught = e;
-                    if (delay instanceof LinearRetryDelay) {
-                        ((LinearRetryDelay) delay).execute(attempt, maxRetries, log);
-                    } else {
-                        delay.execute(attempt, maxRetries);
-                    }
+                    delay.execute(attempt, maxRetries);
                 }
             }
             throw requireNonNull(lastCaught);

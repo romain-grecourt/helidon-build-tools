@@ -16,7 +16,6 @@
 package io.helidon.build.common.logging;
 
 import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.List;
@@ -24,6 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.Logger.Recorder;
 
@@ -89,11 +89,34 @@ class LoggerTest {
     }
 
     @Test
+    void testConsoleInitializationLeavesLoggerConfigurationUntouched() throws Exception {
+        String saved = System.getProperty(Logger.LEVEL_PROPERTY);
+        URL location = Logger.class.getProtectionDomain().getCodeSource().getLocation();
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{location}, ClassLoader.getPlatformClassLoader())) {
+            System.setProperty(Logger.LEVEL_PROPERTY, "verbose");
+            Class<?> consoleType = loader.loadClass(Console.class.getName());
+            Object console = consoleType.getMethod("global").invoke(null);
+            Class<?> loggerType = loader.loadClass(Logger.class.getName());
+            Object logger = loggerType.getMethod("global").invoke(null);
+            System.setProperty(Logger.LEVEL_PROPERTY, "debug");
+            assertEquals("DEBUG", loggerType.getMethod("level").invoke(logger).toString());
+            System.setProperty(Logger.LEVEL_PROPERTY, "error");
+            assertEquals("DEBUG", loggerType.getMethod("level").invoke(logger).toString());
+        } finally {
+            if (saved == null) {
+                System.clearProperty(Logger.LEVEL_PROPERTY);
+            } else {
+                System.setProperty(Logger.LEVEL_PROPERTY, saved);
+            }
+        }
+    }
+
+    @Test
     void testNullMessagesArgumentsAndThrowableHandling() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Logger logger = new DefaultLogger(PlainFormatter.get(), new DefaultWriter(
-                new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8)), Level.DEBUG);
+        Console console = Console.builder().output(out).error(err).build();
+        Logger logger = Logger.create(console.out(), console.err(), Level.DEBUG);
         Object[] arguments = {null};
         logger.info(null, arguments);
         assertEquals(null, arguments[0]);
@@ -107,6 +130,21 @@ class LoggerTest {
         assertEquals("<null>" + eol + "<null>" + eol + "no arguments" + eol + eol, out.toString(UTF_8));
         assertEquals("WARNING: warn" + eol + "ERROR: error" + eol, err.toString(UTF_8));
         assertThrows(NullPointerException.class, () -> logger.log(null, "invalid"));
+    }
+
+    @Test
+    void outputFactoryUsesEachChannelsAnsiMode() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Console ansi = Console.builder().output(out).ansi(true).build();
+        Console plain = Console.builder().error(err).build();
+        Logger logger = Logger.create(ansi.out(), plain.err(), Level.INFO);
+
+        logger.info("$(blue info)");
+        logger.warn("$(blue warn)");
+
+        assertEquals("\033[34minfo\033[m" + System.lineSeparator(), out.toString(UTF_8));
+        assertEquals("WARNING: warn" + System.lineSeparator(), err.toString(UTF_8));
     }
 
     @Test
@@ -163,10 +201,12 @@ class LoggerTest {
     private static void assertInitialLevel(String expected) throws Exception {
         URL location = Logger.class.getProtectionDomain().getCodeSource().getLocation();
         try (URLClassLoader loader = new URLClassLoader(new URL[]{location}, ClassLoader.getPlatformClassLoader())) {
+            Class<?> consoleType = loader.loadClass(Console.class.getName());
+            Object console = consoleType.getMethod("global").invoke(null);
             Class<?> type = loader.loadClass(Logger.class.getName());
             Object logger = type.getMethod("global").invoke(null);
             assertEquals(expected, type.getMethod("level").invoke(logger).toString());
-            System.setProperty(Logger.LEVEL_PROPERTY, "debug");
+            System.setProperty(Logger.LEVEL_PROPERTY, "error");
             assertEquals(expected, type.getMethod("level").invoke(logger).toString());
         }
     }

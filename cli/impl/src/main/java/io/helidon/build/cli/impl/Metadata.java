@@ -15,7 +15,6 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -37,6 +36,7 @@ import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.Time;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenVersion;
@@ -55,7 +55,7 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
  */
 public class Metadata {
 
-    private static final Logger GLOBAL_LOG = Logger.global();
+    private static final Logger LOGGER = Logger.global();
 
     /**
      * The default url.
@@ -100,8 +100,7 @@ public class Metadata {
     private final Path versionsFile;
     private final long updateFrequencyMillis;
     private final boolean debugPlugin;
-    private final PrintStream pluginStdOut;
-    private final Logger log;
+    private final ConsoleOutput pluginStdOut;
     private final Map<Path, Long> lastChecked;
     private final AtomicReference<Throwable> archetypesDataFailure;
     private final AtomicReference<ArchetypesData> archetypesData;
@@ -113,7 +112,6 @@ public class Metadata {
         updateFrequencyMillis = builder.updateFrequencyUnits.toMillis(builder.updateFrequency);
         debugPlugin = builder.debugPlugin;
         pluginStdOut = builder.pluginStdOut;
-        log = builder.log;
         lastChecked = new HashMap<>();
         archetypesDataFailure = new AtomicReference<>();
         archetypesData = new AtomicReference<>();
@@ -451,7 +449,7 @@ public class Metadata {
     private void update(MavenVersion helidonVersion, Path checkFile, boolean quiet) throws UpdateFailed {
         if (isStale(checkFile, System.currentTimeMillis())) {
             if (helidonVersion == null) {
-                log.info("Looking up default Helidon version");
+                LOGGER.info("Looking up default Helidon version");
 
                 // update versions.xml
                 execPlugin(updateArgs(null, quiet), UPDATE_VERSIONS_PLUGIN);
@@ -462,7 +460,7 @@ public class Metadata {
                 // fetch cli-data
                 execPlugin(updateArgs(helidonVersion.toString(), quiet), UPDATE_VERSION_PLUGIN);
             } else {
-                log.info("Updating metadata for Helidon version %s", helidonVersion);
+                LOGGER.info("Updating metadata for Helidon version %s", helidonVersion);
 
                 // fetch cli-data
                 execPlugin(updateArgs(helidonVersion.toString(), quiet), UPDATE_VERSION_PLUGIN);
@@ -484,27 +482,27 @@ public class Metadata {
             lastChecked.put(file, currentTimeMillis);
             if (Files.exists(file)) {
                 if (updateFrequencyMillis < 0) {
-                    log.debug("stale check is false (disabled) for %s", file);
+                    LOGGER.debug("stale check is false (disabled) for %s", file);
                     return false;
                 } else if (updateFrequencyMillis > 0) {
                     long lastModifiedMillis = lastModifiedTime(file).to(MILLISECONDS);
                     long elapsedMillis = currentTimeMillis - lastModifiedMillis;
                     long remainingMillis = updateFrequencyMillis - elapsedMillis;
                     boolean stale = remainingMillis <= 0;
-                    if (log.isEnabled(Level.DEBUG)) {
+                    if (LOGGER.isEnabled(Level.DEBUG)) {
                         String lastModifiedTime = Time.toDateTime(lastModifiedMillis);
                         String currentTime = Time.currentDateTime();
                         Duration elapsed = Duration.ofMillis(elapsedMillis);
                         String elapsedDays = elapsed.toDaysPart() == 1 ? "day" : "days";
                         if (stale) {
-                            log.debug("stale check is true for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d)",
+                            LOGGER.debug("stale check is true for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d)",
                                       file, lastModifiedTime, currentTime,
                                       elapsed.toDaysPart(), elapsedDays, elapsed.toHoursPart(), elapsed.toMinutesPart(),
                                       elapsed.toSecondsPart());
                         } else {
                             Duration remain = Duration.ofMillis(remainingMillis);
                             String remainDays = remain.toDaysPart() == 1 ? "day" : "days";
-                            log.debug("stale check is false for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d, "
+                            LOGGER.debug("stale check is false for %s (last: %s, now: %s, elapsed: %d %s %02d:%02d:%02d, "
                                       + "remain: %d %s %02d:%02d:%02d)",
                                       file, lastModifiedTime, currentTime,
                                       elapsed.toDaysPart(), elapsedDays, elapsed.toHoursPart(), elapsed.toMinutesPart(),
@@ -515,15 +513,15 @@ public class Metadata {
                     }
                     return stale;
                 } else {
-                    log.debug("stale check forced (zero delay) for %s", file);
+                    LOGGER.debug("stale check forced (zero delay) for %s", file);
                     return true;
                 }
             } else {
-                log.debug("stale check forced (not found) for %s", file);
+                LOGGER.debug("stale check forced (not found) for %s", file);
                 return true;
             }
         } else {
-            log.debug("stale check is false (retry) for %s", file);
+            LOGGER.debug("stale check is false (retry) for %s", file);
             return false;
         }
     }
@@ -546,18 +544,23 @@ public class Metadata {
     }
 
     private void execPlugin(List<String> args, String pluginName) throws UpdateFailed {
-        PrintStream stdOut = pluginStdOut;
+        ConsoleOutput stdOut = pluginStdOut;
         if (debugPlugin) {
             args.add("--debug");
             if (stdOut == null) {
-                stdOut = Console.global().out().raw();
+                stdOut = Console.global().out();
             }
         } else if (stdOut == null) {
-            stdOut = DEVNULL;
+            stdOut = Console.builder()
+                    .output(DEVNULL)
+                    .build().out();
         }
         try {
             Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS,
-                    Console.builder().output(stdOut).level(log.level()).build());
+                    Console.builder()
+                            .from(Console.global())
+                            .output(stdOut)
+                            .build());
         } catch (Plugins.PluginFailed e) {
             throw new UpdateFailed(e);
         }
@@ -569,7 +572,7 @@ public class Metadata {
 
         String latest = properties.property(LATEST_CLI_PLUGIN_VERSION_PROPERTY);
         if (latest == null) {
-            log.debug("Helidon version %s does not contain %s, using current CLI version %s", helidonVersion,
+            LOGGER.debug("Helidon version %s does not contain %s, using current CLI version %s", helidonVersion,
                     LATEST_CLI_PLUGIN_VERSION_PROPERTY, thisCliVersion);
             return thisCliVersion;
         } else {
@@ -629,9 +632,8 @@ public class Metadata {
         private String url = DEFAULT_URL;
         private long updateFrequency = DEFAULT_UPDATE_FREQUENCY;
         private boolean debugPlugin;
-        private PrintStream pluginStdOut;
+        private ConsoleOutput pluginStdOut;
         private TimeUnit updateFrequencyUnits = DEFAULT_UPDATE_FREQUENCY_UNITS;
-        private Logger log = GLOBAL_LOG;
 
         /**
          * Create a new builder.
@@ -695,28 +697,17 @@ public class Metadata {
         }
 
         /**
-         * Sets the print stream to consume the output from the plugin.
+         * Set the destination for plugin output.
          *
-         * @param pluginStdOut print stream
+         * @param pluginStdOut plugin output
          * @return this builder
          */
-        public Builder pluginStdOut(PrintStream pluginStdOut) {
+        public Builder pluginStdOut(ConsoleOutput pluginStdOut) {
             this.pluginStdOut = pluginStdOut;
             return this;
         }
 
-        /**
-         * Sets the diagnostic logger.
-         *
-         * @param log diagnostic log
-         * @return this builder
-         */
-        public Builder logger(Logger log) {
-            this.log = requireNonNull(log, "log is null");
-            return this;
-        }
-
-        /**
+            /**
          * Builder the metadata instance.
          *
          * @return Metadata

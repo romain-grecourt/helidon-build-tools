@@ -26,14 +26,22 @@ import io.helidon.build.common.logging.Logger;
 final class PlexusLogger extends BaseLogger {
 
     private final org.codehaus.plexus.logging.Logger logger;
+    private final Formatter formatter;
+    private final Writer writer;
 
     /**
      * Create a new instance.
+     *
      * @param logger logger
      */
     PlexusLogger(org.codehaus.plexus.logging.Logger logger) {
-        super(Formatter.current(), new WriterImpl(logger));
+        this(logger, Formatter.current(), new WriterImpl(logger));
+    }
+
+    private PlexusLogger(org.codehaus.plexus.logging.Logger logger, Formatter formatter, Writer writer) {
         this.logger = Objects.requireNonNull(logger, "logger is null");
+        this.formatter = formatter;
+        this.writer = writer;
     }
 
     @Override
@@ -62,6 +70,16 @@ final class PlexusLogger extends BaseLogger {
                 throw new IllegalArgumentException("Unsupported level: " + level);
         }
         return this;
+    }
+
+    @Override
+    public String format(Level level, Throwable thrown, String message, Object... args) {
+        return formatter.format(level, thrown, message, args);
+    }
+
+    @Override
+    public void write(Level level, Throwable thrown, String message) {
+        writer.write(level, thrown, message);
     }
 
     private static Level level(org.codehaus.plexus.logging.Logger logger) {

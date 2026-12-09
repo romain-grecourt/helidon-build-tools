@@ -23,6 +23,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildLoop;
@@ -49,7 +50,6 @@ public class DevLoop {
     private final BuildExecutor buildExecutor;
     private final ProjectSupplier projectSupplier;
     private final boolean initialClean;
-    private final Logger log;
 
     /**
      * Create a dev loop.
@@ -91,17 +91,41 @@ public class DevLoop {
                    List<String> appArgs,
                    DevLoopBuildConfig config,
                    Console console) {
+        this(rootDir, projectSupplier, initialClean, terminalMode, appJvmArgs, appArgs, config, console, false);
+    }
+
+    /**
+     * Create a dev loop with optional inheritance of enclosing Maven logging destinations.
+     *
+     * @param rootDir project root
+     * @param projectSupplier project supplier
+     * @param initialClean initial clean flag
+     * @param terminalMode whether to use terminal output
+     * @param appJvmArgs application JVM arguments
+     * @param appArgs application arguments
+     * @param config build configuration
+     * @param console console used for application output and diagnostics
+     * @param inheritMavenLogging whether embedded builds retain native Maven logging destinations
+     */
+    public DevLoop(Path rootDir,
+                   ProjectSupplier projectSupplier,
+                   boolean initialClean,
+                   boolean terminalMode,
+                   List<String> appJvmArgs,
+                   List<String> appArgs,
+                   DevLoopBuildConfig config,
+                   Console console,
+                   boolean inheritMavenLogging) {
         this.terminalMode = terminalMode;
         requireNonNull(console, "console is null");
         this.console = console;
-        this.log = console.logger();
         DevLoopMonitor monitor = new DevLoopMonitor(terminalMode,
                                                     projectSupplier.buildFileName(),
                                                     appJvmArgs,
                                                     appArgs,
                                                     config,
                                                     console);
-        this.buildExecutor = new EmbeddedMavenExecutor(rootDir, monitor);
+        this.buildExecutor = new EmbeddedMavenExecutor(rootDir, monitor, inheritMavenLogging);
         this.initialClean = initialClean;
         this.projectSupplier = projectSupplier;
     }
@@ -133,7 +157,6 @@ public class DevLoop {
         private final AtomicInteger remainingIncrementalBuildFailures;
         private final AtomicInteger remainingApplicationFailures;
         private final Console console;
-        private final Logger log;
 
         private DevLoopMonitor(boolean terminalMode,
                                String buildFileName,
@@ -149,24 +172,23 @@ public class DevLoop {
             this.remainingIncrementalBuildFailures = new AtomicInteger(config.incrementalBuild().maxBuildFailures());
             this.remainingApplicationFailures = new AtomicInteger(config.maxApplicationFailures());
             this.console = console;
-            this.log = console.logger();
+            }
+
+        @Override
+        public ConsoleOutput stdOut() {
+            return console.out();
         }
 
         @Override
-        public java.io.PrintStream stdOut() {
-            return console.out().raw();
-        }
-
-        @Override
-        public java.io.PrintStream stdErr() {
-            return console.err().raw();
+        public ConsoleOutput stdErr() {
+            return console.err();
         }
 
         private void header() {
             if (terminalMode) {
-                log.info("$(bold helidon dev)");
+                Logger.global().info("$(bold helidon dev)");
             } else {
-                log.info();
+                Logger.global().info();
             }
         }
 
@@ -181,9 +203,9 @@ public class DevLoop {
 
         private void log(String message, Object... args) {
             if (terminalMode) {
-                log.info(LOG_PREFIX + message, args);
+                Logger.global().info(LOG_PREFIX + message, args);
             } else {
-                log.info(message, args);
+                Logger.global().info(message, args);
             }
         }
 
@@ -245,7 +267,7 @@ public class DevLoop {
         }
 
         private void stop(String controlMessage) {
-            log.info();
+            Logger.global().info();
             log("$(RED %s)", controlMessage);
             ensureStop();
         }
@@ -295,7 +317,7 @@ public class DevLoop {
 
         @Override
         public void onLoopFail(int cycleNumber, Throwable error) {
-            log.info();
+            Logger.global().info();
             log("$(RED loop failed) %s", error.getMessage());
         }
 
@@ -325,10 +347,10 @@ public class DevLoop {
 
     private void run(BuildLoop loop, int maxWaitSeconds) throws InterruptedException, TimeoutException {
         if (terminalMode) {
-            log.info("loop started");
+            Logger.global().info("loop started");
         }
         loop.start();
-        log.debug("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
+        Logger.global().debug("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
         if (!loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS)) {
             loop.stop(0L);
             throw new TimeoutException("While waiting for loop completion");

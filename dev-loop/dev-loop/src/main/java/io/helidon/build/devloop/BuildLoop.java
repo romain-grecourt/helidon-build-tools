@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildMonitor.NextAction;
 
 import static io.helidon.build.devloop.BuildType.Complete;
@@ -106,13 +107,21 @@ public class BuildLoop {
             running.set(new CountDownLatch(1));
             stopped.set(new CountDownLatch(1));
             Console detached = console.detach();
+            Logger logger = Logger.current();
             task.set(LOOP_EXECUTOR.submit(() -> {
-                try (Console.Binding ignored = Console.bind(detached)) {
+                try (Console.Binding ignored = Console.bind(detached);
+                     Logger.Binding logging = Logger.bind(logger)) {
                     try {
                         loop();
                     } catch (Throwable ignore) {
                     } finally {
-                        stopped();
+                        try {
+                            buildExecutor.close();
+                        } catch (Throwable error) {
+                            monitor.onLoopFail(cycleNumber.get(), error);
+                        } finally {
+                            stopped();
+                        }
                     }
                 }
             }));
@@ -251,7 +260,6 @@ public class BuildLoop {
             }
             cycleEnded();
         }
-        stopped();
     }
 
     private void started() {
@@ -403,6 +411,7 @@ public class BuildLoop {
 
         /**
          * Sets the build executor.
+         * The loop closes it before notifying the monitor that the loop has stopped, including after a failure.
          *
          * @param buildExecutor The executor.
          * @return The builder, for chaining.

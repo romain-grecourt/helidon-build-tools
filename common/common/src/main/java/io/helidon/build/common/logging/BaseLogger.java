@@ -20,21 +20,7 @@ import java.util.Objects;
 /**
  * Base logger implementation.
  */
-public abstract class BaseLogger implements Logger {
-
-    private final Formatter formatter;
-    private final Writer handler;
-
-    /**
-     * Create a new instance.
-     *
-     * @param formatter formatter
-     * @param writer    writer
-     */
-    protected BaseLogger(Formatter formatter, Writer writer) {
-        this.formatter = Objects.requireNonNull(formatter, "formatter is null");
-        this.handler = Objects.requireNonNull(writer, "writer is null");
-    }
+public abstract class BaseLogger implements Logger, Logger.Formatter, Logger.Writer {
 
     @Override
     public void log(Level level, Throwable thrown, String message, Object... args) {
@@ -48,17 +34,16 @@ public abstract class BaseLogger implements Logger {
                 }
             }
         }
-
         Level recorderLevel = LoggerSupport.recordLevel();
         boolean record = recorderLevel != null && level.ordinal() >= recorderLevel.ordinal();
         boolean write = level.ordinal() >= level().ordinal();
         if (record || write) {
-            String entry = formatter.format(level, thrown, String.format(message, args == null ? new Object[0] : args));
+            String entry = format(level, thrown, String.format(message, args == null ? new Object[0] : args));
             if (record) {
                 LoggerSupport.record(level, entry);
             }
             if (write) {
-                handler.write(level, thrown, entry);
+                write(level, thrown, entry);
             }
         }
     }
