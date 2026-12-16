@@ -17,6 +17,8 @@ package io.helidon.build.common.console;
 
 import java.io.PrintStream;
 
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.ansi.RichText;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -109,11 +111,11 @@ class GlobalConsoleTest {
     }
 
     @Test
-    void testDetachmentCapturesTheFirstConfiguredModeAndSurvivesReconfiguration() {
+    void testScopedCopiesCaptureTheConfiguredModeAndSurviveReconfiguration() {
         configure("true", null);
-        Console enabled = Console.global().detach();
+        Console enabled = Console.builder().from(Console.global()).build();
         configure("false", null);
-        Console disabled = Console.global().detach();
+        Console disabled = Console.builder().from(Console.global()).build();
         configure("true", null);
         assertThat(Console.global().detach().render("$(red fresh)"), is("\033[31mfresh\033[m"));
         assertThat(enabled.render("$(red captured)"), is("\033[31mcaptured\033[m"));
@@ -121,12 +123,12 @@ class GlobalConsoleTest {
     }
 
     @Test
-    void testFallbackChannelsAndLoggerStayLiveWhileDetachedSettingsAreFixed() {
+    void testProcessChannelsAndLoggerStayLiveWhileScopedSettingsAreFixed() {
         Console fallback = GlobalConsole.current();
         try {
             AnsiState.enable();
-            Console detached = Console.global().detach();
-            Logger logger = Logger.create();
+            Console detached = Console.builder().from(Console.global()).build();
+            Logger logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.global().level(), AnsiState.enabled());
             assertThat(fallback.out().renderText("$(red live)"), is("\033[31mlive\033[m"));
             assertThat(fallback.err().renderText("$(red live)"), is("\033[31mlive\033[m"));
             AnsiState.disable();
@@ -135,7 +137,7 @@ class GlobalConsoleTest {
             assertThat(detached.out().renderText("$(red fixed)"), is("\033[31mfixed\033[m"));
             assertThat(detached.err().renderText("$(red fixed)"), is("\033[31mfixed\033[m"));
             try (Logger.Recorder recorder = Logger.recorder(Level.INFO).start()) {
-                Logger.create(fallback, Level.INFO).info("$(red live)");
+                Logger.global().info("$(red live)");
                 logger.info("$(red fixed)");
                 assertThat(recorder.output(), is("live" + System.lineSeparator()
                         + "\033[31mfixed\033[m" + System.lineSeparator()));

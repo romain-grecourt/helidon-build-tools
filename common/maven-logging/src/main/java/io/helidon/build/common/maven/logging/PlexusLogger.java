@@ -17,6 +17,7 @@ package io.helidon.build.common.maven.logging;
 
 import java.util.Objects;
 
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.BaseLogger;
 import io.helidon.build.common.logging.Logger;
 
@@ -35,7 +36,7 @@ final class PlexusLogger extends BaseLogger {
      * @param logger logger
      */
     PlexusLogger(org.codehaus.plexus.logging.Logger logger) {
-        this(logger, Formatter.current(), new WriterImpl(logger));
+        this(logger, Formatter.of(Console.global().ansi()), new WriterImpl(logger));
     }
 
     private PlexusLogger(org.codehaus.plexus.logging.Logger logger, Formatter formatter, Writer writer) {

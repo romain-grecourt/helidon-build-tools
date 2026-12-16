@@ -15,17 +15,14 @@
  */
 package io.helidon.build.common;
 
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
 
 /**
  * Standalone resource diagnostic; run with the common main and test classes on the classpath.
@@ -65,49 +62,14 @@ public final class ProcessMonitorDiagnostic {
                 .build();
         Path file = Files.createTempFile("process-monitor-input", ".txt");
         try {
-            workload("native", nativeInput, child("quiet"));
+            workload("native", nativeInput, child("quiet").redirectInput(ProcessBuilder.Redirect.INHERIT));
             workload("file", nativeInput, child("quiet").redirectInput(file.toFile()));
-            ConsoleInput empty;
-            try {
-                empty = (ConsoleInput) ConsoleInput.class.getMethod("empty").invoke(null);
-            } catch (NoSuchMethodException e) {
-                empty = Console.builder()
-                        .from(nativeInput)
-                        .input(InputStream.nullInputStream())
-                        .build().in();
-            }
-            workload("empty", Console.builder()
-                    .from(nativeInput)
-                    .input(empty)
-                    .build(), child("quiet"));
-            CountDownLatch release = new CountDownLatch(1);
-            Console coordinated = Console.builder()
-                    .from(nativeInput)
-                    .input(new InputStream() {
-                        @Override
-                        public int read() {
-                            try {
-                                release.await();
-                                return -1;
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                                return -1;
-                            }
-                        }
-                    })
-                    .build();
-            try {
-                workload("coordinated", coordinated, child("quiet"));
-            } finally {
-                release.countDown();
-            }
+            workload("empty", nativeInput, child("quiet"));
             List<Long> latency = new ArrayList<>();
             Console timed = Console.builder()
                     .from(nativeInput)
-                    .output(nativeInput.out().lines(line -> {
-                        latency.add(System.currentTimeMillis() - Long.parseLong(line));
-                        return true;
-                    }, line -> line))
+                    .output(OutputStreams.lines((line, terminator) ->
+                            latency.add(System.currentTimeMillis() - Long.parseLong(line))))
                     .build();
             List<ProcessMonitor> quiet = new ArrayList<>();
             for (int i = 0; i < 3; i++) {

@@ -23,8 +23,6 @@ import java.util.Objects;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * Class Prompter.
@@ -32,8 +30,7 @@ import io.helidon.build.common.console.ConsoleOutput;
 public class Prompter {
     private static final Predicate<String> NO_VALIDATION = input -> true;
 
-    private final ConsoleOutput out;
-    private final ConsoleInput in;
+    private final Console console;
 
     /**
      * Create a prompter that reads from stdin.
@@ -48,9 +45,7 @@ public class Prompter {
      * @param console console used for input and output
      */
     public Prompter(Console console) {
-        Objects.requireNonNull(console, "console is null");
-        this.out = console.out();
-        this.in = console.in();
+        this.console = Objects.requireNonNull(console, "console is null");
     }
 
     /**
@@ -65,12 +60,12 @@ public class Prompter {
         while (true) {
             try {
                 if (defaultAnswer == null) {
-                    out.render("$(bold %s): ", question);
+                    console.out().render("$(bold %s): ", question);
                 } else {
-                    out.render("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
+                    console.out().render("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
                 }
-                out.flush();
-                String response = in.readLine();
+                console.out().flush();
+                String response = console.in().readLine();
                 if (response == null || response.trim().isEmpty()) {
                     if (defaultAnswer != null) {
                         return defaultAnswer;
@@ -117,9 +112,9 @@ public class Prompter {
      */
     public int prompt(String question, String[] options, int defaultOption) {
         Objects.checkIndex(defaultOption, options.length);
-        out.render("$(bold %s)%n", question);
+        console.out().render("$(bold %s)%n", question);
         for (int i = 0; i < options.length; i++) {
-            out.render("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
+            console.out().render("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
         }
         String defaultResponse = Integer.toString(defaultOption + 1);
         String response = prompt("Enter selection", defaultResponse, input -> {

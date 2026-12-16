@@ -20,7 +20,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
+import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -45,7 +49,7 @@ class ConsoleBindingsTest {
         Console global = Console.global();
         for (int iteration = 0; iteration < 3; iteration++) {
             Console system = GlobalConsole.current();
-            assertNotSame(system, system.detach());
+            assertSame(system, system.detach());
             AnsiState.enable();
             try (Console.Binding outer = Console.bind(global)) {
                 assertSame(system, GlobalConsole.current());
@@ -60,21 +64,21 @@ class ConsoleBindingsTest {
                 assertTrue(global.ansi());
             }
             Console restored = GlobalConsole.current();
-            assertNotSame(restored, restored.detach());
-            assertNotSame(system, restored);
-            assertNotSame(system.in(), restored.in());
+            assertSame(restored, restored.detach());
+            assertSame(system, restored);
+            assertSame(system.in(), restored.in());
             AnsiState.disable();
             assertFalse(global.ansi());
         }
     }
 
     @Test
-    void threadBackendsHaveSeparateSystemInput() throws Exception {
+    void threadsShareProcessInput() throws Exception {
         Console system = GlobalConsole.current();
         Console other = CompletableFuture.supplyAsync(GlobalConsole::current).get();
-        assertNotSame(other, other.detach());
-        assertNotSame(system, other);
-        assertNotSame(system.in(), other.in());
+        assertSame(other, other.detach());
+        assertSame(system, other);
+        assertSame(system.in(), other.in());
     }
 
     @Test
@@ -99,7 +103,7 @@ class ConsoleBindingsTest {
         }
         assertEquals("first restored", first.recorder().output());
         assertEquals("second", second.recorder().output());
-        assertNotSame(GlobalConsole.current(), Console.global().detach());
+        assertSame(GlobalConsole.current(), Console.global().detach());
     }
 
     @Test
@@ -113,7 +117,9 @@ class ConsoleBindingsTest {
                     .build();
         }
         try (Console.Binding ignored = Console.bind(recording);
-             Logger.Binding logging = Logger.bind(Logger.create(recording, Level.ERROR))) {
+             Logger.Binding logging = Logger.bind(
+                     Logger.create(recording.out().printStream(), recording.err().printStream(),
+                                   Level.ERROR, recording.ansi()))) {
             AnsiState.disable();
             assertTrue(Console.global().ansi());
             assertSame(recording, Console.global().detach());
@@ -130,7 +136,7 @@ class ConsoleBindingsTest {
         Console first = console(false);
         Console custom = new CustomConsole(Console.builder()
                 .from(first)
-                .output(first.out().lines(line -> true, line -> "[" + line + "]"))
+                .output(lineOutput(first.out(), line -> true, line -> "[" + line + "]"))
                 .build());
         Console recording;
         try (Console.Binding ignored = Console.bind(custom)) {
@@ -143,14 +149,14 @@ class ConsoleBindingsTest {
         try (Console.Binding ignored = Console.bind(console(true))) {
             recording.out().println("ial");
         }
-        assertEquals("[partial]" + System.lineSeparator(), recording.recorder().output());
+        assertEquals("partial" + System.lineSeparator(), recording.recorder().output());
     }
 
     @Test
     void builderRecordingCapturesCustomChannelsInputAndAnsi() throws Exception {
         Console first = Console.builder()
                 .from(console(true))
-                .input(new ByteArrayInputStream("first\n".getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream("first\n".getBytes(UTF_8))))
                 .recorder(ConsoleRecorder.create())
                 .build();
         Console second = Console.builder()
@@ -223,11 +229,11 @@ class ConsoleBindingsTest {
         Console secondDestination = console(false);
         Console first = new EqualConsole(Console.builder()
                 .from(firstDestination)
-                .output(firstDestination.out().lines(line -> true, line -> "[" + line + "]"))
+                .output(lineOutput(firstDestination.out(), line -> true, line -> "[" + line + "]"))
                 .build());
         Console second = new EqualConsole(Console.builder()
                 .from(secondDestination)
-                .output(secondDestination.out().lines(line -> true, line -> "<" + line + ">"))
+                .output(lineOutput(secondDestination.out(), line -> true, line -> "<" + line + ">"))
                 .build());
         assertEquals(first, second);
         assertNotSame(first, second);
@@ -249,51 +255,52 @@ class ConsoleBindingsTest {
             secondSnapshot.out().println("second");
         }
         firstSnapshot.out().println("ial");
-        assertEquals("<second>" + System.lineSeparator() + "[partial]" + System.lineSeparator(), recorder.output());
+        assertEquals("partsecond" + System.lineSeparator() + "ial" + System.lineSeparator(), recorder.output());
     }
 
     @Test
-    void cachedChannelsFollowNestedBindingsWhileOwnedStreamsRetainTheirSelection() throws Exception {
+    void cachedChannelsAndBorrowedStreamsKeepTheirSelection() throws Exception {
         Console first = Console.builder()
                 .from(console(false))
-                .input(new ByteArrayInputStream("ab".getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream("ab".getBytes(UTF_8))))
                 .recorder(ConsoleRecorder.create())
                 .build();
         Console second = Console.builder()
                 .from(console(true))
-                .input(new ByteArrayInputStream("cd".getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream("cd".getBytes(UTF_8))))
                 .recorder(ConsoleRecorder.create())
                 .build();
         Console global = Console.global();
-        ConsoleInput input = global.in();
-        ConsoleOutput output = global.out();
-        ConsoleOutput error = global.err();
+        ConsoleInput input = first.in();
+        ConsoleOutput output = first.out();
+        ConsoleOutput error = first.err();
         Logger logger = Logger.global();
         try (Console.Binding outer = Console.bind(first);
-             Logger.Binding logging = Logger.bind(Logger.create(first, Level.INFO));
+             Logger.Binding logging = Logger.bind(
+                     Logger.create(first.out().printStream(), first.err().printStream(), Level.INFO, first.ansi()));
              InputStream consumer = input.stream();
              OutputStream producer = output.outputStream();
              OutputStream errorProducer = error.outputStream()) {
             assertEquals('a', consumer.read());
             output.print("first");
             try (Console.Binding inner = Console.bind(second);
-                 Logger.Binding nested = Logger.bind(Logger.create(second, Level.INFO))) {
-                assertSame(input, global.in());
-                assertSame(output, global.out());
-                assertSame(error, global.err());
-                assertEquals('c', input.read());
+                 Logger.Binding nested = Logger.bind(
+                         Logger.create(second.out().printStream(), second.err().printStream(), Level.INFO, second.ansi()))) {
+                assertSame(second.in(), global.in());
+                assertSame(second.out(), global.out());
+                assertSame(second.err(), global.err());
+                assertEquals('c', global.in().read());
                 assertEquals('b', consumer.read());
                 producer.write(" captured".getBytes(UTF_8));
                 errorProducer.write("captured error".getBytes(UTF_8));
-                output.render("$(red second)");
-                error.print("second error");
+                global.out().render("$(red second)");
+                global.err().print("second error");
                 logger.level(Level.WARN);
                 logger.info("hidden");
                 logger.warn("warning");
             }
             assertEquals(Level.INFO, logger.level());
             assertEquals(-1, consumer.read());
-            assertTrue(input.exhausted());
             output.print(" restored");
             logger.info("log");
         }
@@ -305,7 +312,7 @@ class ConsoleBindingsTest {
 
     private static Console console(boolean ansi) {
         return Console.builder()
-                .input(InputStream.nullInputStream())
+                .input(ConsoleInput.empty())
                 .output(new ByteArrayOutputStream())
                 .error(OutputStream.nullOutputStream())
                 .ansi(ansi)
@@ -359,5 +366,10 @@ class ConsoleBindingsTest {
         public ConsoleRecorder recorder() {
             return console.recorder();
         }
+    }
+
+    private static ConsoleOutput lineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
+        return ConsoleOutput.rendering(ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform)),
+                source::ansi);
     }
 }

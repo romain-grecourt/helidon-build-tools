@@ -32,7 +32,9 @@ import io.helidon.build.common.NetworkConnection;
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Proxies;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenCommand;
@@ -68,14 +70,15 @@ class MavenInvocation extends ProcessInvocation {
         Recorder recorder = new Recorder();
         Path distDir = downloadMaven(mavenVersion);
         Path logFile = unique(logDir != null ? logDir : cwd, "maven", ".log");
-        try (Logger.Binding logging = Logger.bind(Logger.create().level(Level.INFO))) {
+        try (Logger.Binding logging = Logger.bind(
+                Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, AnsiState.enabled()))) {
             PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
             MavenCommand cmd = MavenCommand.builder()
                     .executable(mavenBin(distDir.resolve("bin")))
                     .directory(cwd)
                     .console(Console.builder()
                             .from(Console.global())
-                            .input(java.io.InputStream.nullInputStream())
+                            .input(ConsoleInput.empty())
                             .output(PrintStreams.accept(printStream, recorder::record))
                             .error(PrintStreams.accept(printStream, recorder::record))
                             .build())

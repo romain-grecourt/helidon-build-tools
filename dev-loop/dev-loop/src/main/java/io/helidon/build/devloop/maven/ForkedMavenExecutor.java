@@ -36,8 +36,7 @@ public class ForkedMavenExecutor extends BuildExecutor {
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor. All output is written to {@link BuildMonitor#stdOut()} and
-     * {@link BuildMonitor#stdErr()}.
+     * @param monitor The build monitor, which provides the output console.
      * @param maxBuildWaitSeconds The maximum number of seconds to wait for a build to complete.
      */
     public ForkedMavenExecutor(Path projectDir, BuildMonitor monitor, int maxBuildWaitSeconds) {
@@ -65,13 +64,15 @@ public class ForkedMavenExecutor extends BuildExecutor {
 
     @Override
     public void execute(String... args) throws Exception {
+        Console output = monitor().console();
         MavenCommand.builder()
+                    .inheritInput()
                     .directory(projectDirectory())
                     .arguments(Arrays.asList(args))
                     .console(Console.builder()
                             .from(console)
-                            .output(monitor().stdOut())
-                            .error(monitor().stdErr())
+                            .output(output.out())
+                            .error(output.err())
                             .build())
                     .maxWaitSeconds(maxBuildWaitSeconds)
                     .build()

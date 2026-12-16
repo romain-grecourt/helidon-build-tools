@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
+import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.Logger.Recorder;
@@ -40,8 +42,8 @@ class LoggerTest {
 
     @Test
     void testMutableLevelsAreIndependent() {
-        Logger first = Logger.create().level(Level.WARN);
-        Logger second = Logger.create().level(Level.DEBUG);
+        Logger first = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.WARN, AnsiState.enabled());
+        Logger second = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.DEBUG, AnsiState.enabled());
         assertSame(first, first.level(Level.INFO));
         assertEquals(Level.INFO, first.level());
         assertEquals(Level.DEBUG, second.level());
@@ -58,7 +60,7 @@ class LoggerTest {
         Level saved = global.level();
         try {
             global.level(Level.ERROR);
-            Logger scoped = Logger.create();
+            Logger scoped = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.global().level(), AnsiState.enabled());
             global.level(Level.DEBUG);
             assertSame(global, Logger.global());
             assertTrue(global.isEnabled(Level.DEBUG));
@@ -116,7 +118,8 @@ class LoggerTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Console console = Console.builder().output(out).error(err).build();
-        Logger logger = Logger.create(console.out(), console.err(), Level.DEBUG);
+        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(),
+                Level.DEBUG, console.out().ansi());
         Object[] arguments = {null};
         logger.info(null, arguments);
         assertEquals(null, arguments[0]);
@@ -133,24 +136,24 @@ class LoggerTest {
     }
 
     @Test
-    void outputFactoryUsesEachChannelsAnsiMode() {
+    void outputFactoryUsesTheExplicitAnsiModeForBothStreams() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Console ansi = Console.builder().output(out).ansi(true).build();
         Console plain = Console.builder().error(err).build();
-        Logger logger = Logger.create(ansi.out(), plain.err(), Level.INFO);
+        Logger logger = Logger.create(ansi.out().printStream(), plain.err().printStream(), Level.INFO, ansi.out().ansi());
 
         logger.info("$(blue info)");
         logger.warn("$(blue warn)");
 
         assertEquals("\033[34minfo\033[m" + System.lineSeparator(), out.toString(UTF_8));
-        assertEquals("WARNING: warn" + System.lineSeparator(), err.toString(UTF_8));
+        assertEquals("\033[1;33mwarning: \033[m\033[34mwarn\033[m" + System.lineSeparator(), err.toString(UTF_8));
     }
 
     @Test
     void testNestedRecordersCaptureOnlyInnermostAcrossLoggers() {
-        Logger first = Logger.create().level(Level.ERROR);
-        Logger second = Logger.create().level(Level.ERROR);
+        Logger first = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
+        Logger second = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
         Recorder outer = Logger.recorder(Level.DEBUG);
         first.info("inactive");
         assertTrue(outer.entries().isEmpty());
@@ -174,7 +177,7 @@ class LoggerTest {
 
     @Test
     void testRecordersAreThreadLocalAndReadsDrain() throws Exception {
-        Logger logger = Logger.create().level(Level.ERROR);
+        Logger logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
         AtomicReference<List<String>> otherThread = new AtomicReference<>();
         try (Recorder recorder = Logger.recorder(Level.INFO).start()) {
             Thread thread = new Thread(() -> {

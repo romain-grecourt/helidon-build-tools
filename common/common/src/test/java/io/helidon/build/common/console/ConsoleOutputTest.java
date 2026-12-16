@@ -17,18 +17,19 @@ package io.helidon.build.common.console;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Modifier;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
-import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 
@@ -36,118 +37,50 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleOutputTest {
     @Test
-    void restoringEarlierRecordersThroughRenderingAndFiltersRetainsEveryLayerOnce() {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        ConsoleRecorder first = ConsoleRecorder.create();
-        ConsoleRecorder second = ConsoleRecorder.create();
-        ConsoleRecorder third = ConsoleRecorder.create();
-        AtomicInteger innerTransforms = new AtomicInteger();
-        AtomicInteger outerTransforms = new AtomicInteger();
-        Console base = Console.builder().output(out).error(err).ansi(true).recorder(first).build();
-        Console inner = Console.builder()
-                .from(base)
-                .output(base.out().lines(line -> true, line -> {
-                    innerTransforms.incrementAndGet();
-                    return "[" + line + "]";
-                }))
-                .error(base.err().lines(line -> true, line -> "{" + line + "}"))
-                .recorder(second)
-                .build();
-        Console outer = Console.builder()
-                .from(inner)
-                .output(inner.out().lines(line -> !line.equals("drop"), line -> {
-                    outerTransforms.incrementAndGet();
-                    return "<" + line + ">";
-                }))
-                .error(inner.err().lines(line -> !line.equals("drop"), line -> "(" + line + ")"))
-                .recorder(third)
-                .build();
-        StringBuilder combined = new StringBuilder();
-        StringBuilder expectedOut = new StringBuilder();
-        StringBuilder expectedErr = new StringBuilder();
-        int index = 0;
-        for (ConsoleRecorder recorder : new ConsoleRecorder[]{first, second, third}) {
-            Console restored = Console.builder().from(outer).recorder(recorder).build().detach();
-            restored.out().renderLine("$(red out%d) 100%%", index);
-            restored.out().println("drop");
-            restored.err().renderLine("$(blue err%d)", index);
-            restored.err().println("drop");
-            String output = "[<\033[31mout" + index + "\033[m 100%>]" + System.lineSeparator();
-            String error = "{(\033[34merr" + index + "\033[m)}" + System.lineSeparator();
-            expectedOut.append(output);
-            expectedErr.append(error);
-            combined.append(output).append(error);
-            index++;
-        }
-        assertEquals(3, innerTransforms.get());
-        assertEquals(3, outerTransforms.get());
-        assertEquals(expectedOut.toString(), out.toString(UTF_8));
-        assertEquals(expectedErr.toString(), err.toString(UTF_8));
-        for (ConsoleRecorder recorder : new ConsoleRecorder[]{first, second, third}) {
-            assertEquals(expectedOut.toString(), recorder.stdOut());
-            assertEquals(expectedErr.toString(), recorder.stdErr());
-            assertEquals(combined.toString(), recorder.output());
-        }
-    }
-
-    @Test
-    void recordedAndFilteredViewsRetainTheSourceRenderingPolicy() {
+    void publicFactoryRendersPlainAndAConsoleCanDecorateItWithAnsi() {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        ConsoleRecorder recorder = ConsoleRecorder.create();
-        ConsoleOutput literal = ConsoleOutput.create(bytes).lines(line -> true, line -> "[" + line + "]");
-        recorder.attach(literal, false).renderLine("$(red literal) 100% %s");
-        Console rendered = Console.builder().output(bytes).ansi(true).build();
-        ConsoleOutput rich = rendered.out().lines(line -> true, line -> "<" + line + ">");
-        recorder.attach(rich, true).renderLine("$(blue rich) 100% %s");
-        String output = "[$(red literal) 100% %s]" + System.lineSeparator();
-        String error = "<\033[34mrich\033[m 100% %s>" + System.lineSeparator();
-        assertEquals(output + error, bytes.toString(UTF_8));
-        assertEquals(output, recorder.stdOut());
-        assertEquals(error, recorder.stdErr());
-        assertEquals(output + error, recorder.output());
+        ConsoleOutput output = ConsoleOutput.create(bytes);
+        output.renderLine("$(red plain) 100% %s");
+        Console console = Console.builder().output(output).ansi(true).recorder(ConsoleRecorder.create()).build();
+        console.out().renderLine("$(blue rich) 100% %s");
+        console.out().print("$(blue literal)");
+        String plain = "plain 100% %s" + System.lineSeparator();
+        String rich = "\033[34mrich\033[m 100% %s" + System.lineSeparator() + "$(blue literal)";
+        assertEquals(plain + rich, bytes.toString(UTF_8));
+        assertEquals(rich, console.recorder().stdOut());
+        assertFalse(output.ansi());
+        assertTrue(console.out().ansi());
     }
 
     @Test
-    void nestedBindingsKeepLiveChannelsSeparateFromCapturedViews() throws Exception {
-        Console first = Console.builder().input(new StringReader("first\n"))
+    void nestedBindingsKeepTheChannelsSelectedByEachAccessor() throws Exception {
+        Console first = Console.builder().input(ConsoleInput.create(InputStreams.utf8(new StringReader("first\n"))))
                 .recorder(ConsoleRecorder.create()).build();
-        Console second = Console.builder().input(new StringReader("second\n"))
+        Console second = Console.builder().input(ConsoleInput.create(InputStreams.utf8(new StringReader("second\n"))))
                 .recorder(ConsoleRecorder.create()).build();
-        ConsoleInput input = Console.global().in();
-        ConsoleOutput output = Console.global().out();
-        ConsoleOutput error = Console.global().err();
-        try (Console.Binding ignored = Console.bind(first)) {
-            Console.Builder builder = Console.builder().input(input).output(output).error(error);
-            ConsoleOutput filtered = output.lines(line -> true, line -> "[" + line + "]");
-            Console detached;
-            try (Console.Binding nested = Console.bind(second)) {
-                assertEquals("second", input.readLine());
-                output.print("live");
-                error.print("live error");
-                Console captured = builder.build();
-                assertEquals("first", captured.in().readLine());
-                captured.out().print("captured");
-                captured.err().print("captured error");
-                filtered.println("line");
-                detached = Console.global().detach();
+        try (Console.Binding outer = Console.bind(first)) {
+            ConsoleInput input = Console.global().in();
+            ConsoleOutput output = Console.global().out();
+            ConsoleOutput error = Console.global().err();
+            try (Console.Binding inner = Console.bind(second)) {
+                assertEquals("first", input.readLine());
+                output.print("first output");
+                error.print("first error");
+                assertEquals("second", Console.global().in().readLine());
+                Console.global().out().print("second output");
+                Console.global().err().print("second error");
             }
-            output.print("outer");
-            error.print("outer error");
-            detached.out().print(" detached");
-            detached.err().print(" detached error");
         }
-        assertEquals("captured[line]" + System.lineSeparator() + "outer", first.recorder().stdOut());
-        assertEquals("captured errorouter error", first.recorder().stdErr());
-        assertEquals("live detached", second.recorder().stdOut());
-        assertEquals("live error detached error", second.recorder().stdErr());
+        assertEquals("first output", first.recorder().stdOut());
+        assertEquals("first error", first.recorder().stdErr());
+        assertEquals("second output", second.recorder().stdOut());
+        assertEquals("second error", second.recorder().stdErr());
     }
 
     @Test
@@ -159,7 +92,7 @@ class ConsoleOutputTest {
             try (Console.Binding ignored = Console.bind(first)) {
                 ConsoleOutput output = streamAdapter(Console.global().out());
                 source = Console.builder()
-                        .output(filter ? output.lines(line -> true, line -> "[" + line + "]") : output)
+                        .output(filter ? lineOutput(output, line -> true, line -> "[" + line + "]") : output)
                         .build();
             }
             Console recorded;
@@ -169,7 +102,7 @@ class ConsoleOutputTest {
             }
             String expected = (filter ? "[value]" : "value") + System.lineSeparator();
             assertEquals(expected, first.recorder().output());
-            assertEquals(expected, recorded.recorder().output());
+            assertEquals("value" + System.lineSeparator(), recorded.recorder().output());
             assertEquals("", second.recorder().output());
         }
     }
@@ -202,25 +135,16 @@ class ConsoleOutputTest {
     }
 
     @Test
-    void channelsArePublicAbstractClassesWithControlledConstructorsAndFactories() throws Exception {
-        for (Class<?> type : new Class<?>[]{ConsoleInput.class, ConsoleOutput.class, ConsoleRecorder.class}) {
-            assertFalse(type.isInterface());
-            assertNull(type.getEnclosingClass());
-            assertTrue(Modifier.isPublic(type.getModifiers()));
-            assertTrue(Modifier.isAbstract(type.getModifiers()));
-            assertTrue(type.getDeclaredConstructors().length > 0);
-            for (Constructor<?> constructor : type.getDeclaredConstructors()) {
-                int expected = type == ConsoleRecorder.class ? Modifier.PRIVATE : 0;
-                assertEquals(expected, constructor.getModifiers() & (Modifier.PUBLIC | Modifier.PROTECTED | Modifier.PRIVATE));
-            }
-        }
+    void channelFactoriesArePublicAndTheirInstancesAreBorrowedViews() throws Exception {
+        assertEquals(ConsoleInput.class, ConsoleInput.class.getMethod("create", InputStream.class).getReturnType());
         assertEquals(ConsoleInput.class, ConsoleInput.class.getMethod("empty").getReturnType());
-        assertEquals(ConsoleOutput.class, ConsoleOutput.class
-                .getMethod("logging", Logger.class, Logger.Level.class).getReturnType());
+        assertEquals(ConsoleOutput.class, ConsoleOutput.class.getMethod("create", OutputStream.class).getReturnType());
         assertEquals(ConsoleRecorder.class, ConsoleRecorder.class.getMethod("create").getReturnType());
         assertEquals(ConsoleRecorder.class, ConsoleRecorder.class.getMethod("empty").getReturnType());
-        assertFalse(AutoCloseable.class.isAssignableFrom(ConsoleInput.class));
-        assertFalse(AutoCloseable.class.isAssignableFrom(ConsoleOutput.class));
+        for (Class<?> type : new Class<?>[]{ConsoleInput.class, ConsoleOutput.class}) {
+            assertFalse(AutoCloseable.class.isAssignableFrom(type));
+            assertEquals(0, type.getConstructors().length);
+        }
         assertFalse(OutputStream.class.isAssignableFrom(ConsoleOutput.class));
     }
 
@@ -343,20 +267,22 @@ class ConsoleOutputTest {
     @Test
     void loggingProducersConvertDestinationFailuresToCheckedIOException() throws Exception {
         IOException broken = new IOException("logging destination failed");
-        Console destination = Console.builder()
-                .output(new OutputStream() {
-                    @Override
-                    public void write(int value) throws IOException {
-                        throw broken;
-                    }
-                })
-                .ansi(false)
-                .build();
-        ConsoleOutput output = ConsoleOutput.logging(Logger.create(destination, Level.INFO), Logger.Level.INFO);
-        assertSame(broken, assertThrows(UncheckedIOException.class, () -> output.println("ordinary")).getCause());
-        OutputStream producer = output.outputStream();
-        assertSame(broken, assertThrows(IOException.class, () -> producer.write("producer\n".getBytes(UTF_8))));
-        producer.close();
+        Console destination = Console.builder().output(new OutputStream() {
+            @Override
+            public void write(int value) throws IOException {
+                throw broken;
+            }
+        }).build();
+        Logger direct = Logger.create(destination.out().printStream(), destination.err().printStream(), Level.INFO);
+        try (OutputStream adapter = OutputStreams.lines((line, terminator) -> direct.info("%s", line))) {
+            ConsoleOutput output = ConsoleOutput.create(adapter);
+            assertSame(broken, assertThrows(UncheckedIOException.class, () -> output.println("ordinary")).getCause());
+        }
+        Logger borrowed = Logger.create(destination.out().printStream(), destination.err().printStream(), Level.INFO);
+        try (OutputStream adapter = OutputStreams.lines((line, terminator) -> borrowed.info("%s", line));
+             OutputStream producer = ConsoleOutput.create(adapter).outputStream()) {
+            assertSame(broken, assertThrows(IOException.class, () -> producer.write("producer\n".getBytes(UTF_8))));
+        }
     }
 
     @Test
@@ -398,7 +324,7 @@ class ConsoleOutputTest {
                 .build();
         Console console = Console.builder()
                 .from(base)
-                .output(base.out().lines(line -> true, line -> "[" + line + "]"))
+                .output(lineOutput(base.out(), line -> true, line -> "[" + line + "]"))
                 .build();
         byte[] emoji = "🙂".getBytes(UTF_8);
         console.out().print("é");
@@ -421,7 +347,7 @@ class ConsoleOutputTest {
     }
 
     @Test
-    void globalStreamsSelectOnceWhileCachedOutputContinuesForwarding() throws Exception {
+    void globalStreamsAndCachedChannelsKeepTheirSelectedDestinations() throws Exception {
         Console first = Console.builder()
                 .output(new ByteArrayOutputStream())
                 .recorder(ConsoleRecorder.create())
@@ -431,17 +357,19 @@ class ConsoleOutputTest {
                 .recorder(ConsoleRecorder.create())
                 .build();
         Console global = Console.global();
-        ConsoleOutput cached = global.out();
+        ConsoleOutput cached;
         OutputStream producer;
         try (Console.Binding ignored = Console.bind(first)) {
+            cached = global.out();
             producer = cached.outputStream();
             cached.print("first");
         }
         try (Console.Binding ignored = Console.bind(second); OutputStream selected = producer) {
-            cached.print("second");
+            cached.print(" cached");
+            global.out().print("second");
             selected.write(" selected".getBytes(UTF_8));
         }
-        assertEquals("first selected", first.recorder().output());
+        assertEquals("first cached selected", first.recorder().output());
         assertEquals("second", second.recorder().output());
     }
 
@@ -452,7 +380,8 @@ class ConsoleOutputTest {
                 .ansi(false)
                 .recorder(ConsoleRecorder.create())
                 .build();
-        Logger.create(console, Level.INFO).info("$(red %s) 100%%", "%s");
+        Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO, console.ansi())
+                .info("$(red %s) 100%%", "%s");
         assertEquals("%s 100%" + System.lineSeparator(), console.recorder().output());
     }
 
@@ -503,5 +432,10 @@ class ConsoleOutputTest {
 
     private static ConsoleOutput streamAdapter(ConsoleOutput destination) {
         return Console.builder().output(destination.outputStream()).build().out();
+    }
+
+    private static ConsoleOutput lineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
+        return ConsoleOutput.rendering(ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform)),
+                source::ansi);
     }
 }

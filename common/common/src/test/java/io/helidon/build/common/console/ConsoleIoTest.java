@@ -24,10 +24,9 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -35,7 +34,6 @@ import io.helidon.build.common.logging.Logger.Level;
 import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static java.util.stream.Collectors.toList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -46,82 +44,53 @@ class ConsoleIoTest {
     @Test
     void lineAdaptersPreserveUnicodeBlankLinesAndEveryTerminatorAcrossByteBoundaries() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        Console console = Console.builder()
-                .output(bytes)
-                .ansi(false)
-                .build();
-        List<String> lines = new ArrayList<>();
-        ConsoleOutput output = console.out().lines(line -> {
-            lines.add(line);
+        List<String> seen = new ArrayList<>();
+        try (OutputStream stream = OutputStreams.lines(bytes, line -> {
+            seen.add(line);
             return true;
-        }, line -> "[" + line + "]");
-        Console adapted = Console.builder()
-                .from(console)
-                .output(output)
-                .build();
-        try (OutputStream stream = adapted.out().outputStream()) {
+        }, line -> "[" + line + "]")) {
             for (byte value : "é🙂\r\n\n\rX\rY\nlast".getBytes(UTF_8)) {
                 stream.write(value);
                 stream.flush();
             }
             assertEquals("[é🙂]\r\n[]\n[]\r[X]\r[Y]\n", bytes.toString(UTF_8));
         }
-        assertEquals("[é🙂]\r\n[]\n[]\r[X]\r[Y]\n", bytes.toString(UTF_8));
-        adapted.out().println();
-        assertEquals("[é🙂]\r\n[]\n[]\r[X]\r[Y]\n[last]" + System.lineSeparator(), bytes.toString(UTF_8));
-        assertEquals(List.of("é🙂", "", "", "X", "Y", "last"), lines);
+        assertEquals("[é🙂]\r\n[]\n[]\r[X]\r[Y]\n[last]", bytes.toString(UTF_8));
+        assertEquals(List.of("é🙂", "", "", "X", "Y", "last"), seen);
     }
 
     @Test
     void borrowersShareFramingAndNeverCloseBorrowedDestinations() throws Exception {
         TrackingDestination destination = new TrackingDestination();
-        Console console = Console.builder()
-                .output(destination)
-                .ansi(false)
-                .build();
-        ConsoleOutput output = console.out().lines(line -> !line.equals("drop"), line -> "[" + line + "]");
-        Console adapted = Console.builder()
-                .from(console)
-                .output(output)
-                .build();
-        try (OutputStream first = adapted.out().outputStream(); OutputStream second = adapted.out().outputStream()) {
-            first.write("first".getBytes(UTF_8));
-            second.write("second\r".getBytes(UTF_8));
-            second.flush();
-            assertEquals("", destination.toString(UTF_8));
-            first.write("\n".getBytes(UTF_8));
-            second.write("\n".getBytes(UTF_8));
-            first.write("drop\nend".getBytes(UTF_8));
+        try (OutputStream adapter = OutputStreams.lines(destination, line -> !line.equals("drop"), line -> "[" + line + "]")) {
+            ConsoleOutput output = ConsoleOutput.create(adapter);
+            try (OutputStream first = output.outputStream(); OutputStream second = output.outputStream()) {
+                first.write("first".getBytes(UTF_8));
+                second.write("second\r".getBytes(UTF_8));
+                second.flush();
+                assertEquals("", destination.toString(UTF_8));
+                first.write('\n');
+                second.write('\n');
+                first.write("drop\nend".getBytes(UTF_8));
+            }
+            assertEquals("[firstsecond]\r\n[]\n", destination.toString(UTF_8));
         }
-        assertEquals("[firstsecond]\r\n[]\n", destination.toString(UTF_8));
-        adapted.out().println();
-        assertEquals("[firstsecond]\r\n[]\n[end]" + System.lineSeparator(), destination.toString(UTF_8));
+        assertEquals("[firstsecond]\r\n[]\n[end]", destination.toString(UTF_8));
         assertFalse(destination.closed);
-        console.out().flush();
-        console.out().render("still open");
+        ConsoleOutput.create(destination).print("still open");
         assertTrue(destination.toString(UTF_8).endsWith("still open"));
     }
 
     @Test
     void loggerAdapterUsesLiteralContentAndOneLoggerTerminator() throws Exception {
-        Console recorded = Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console console = quiet();
-        ConsoleOutput output = ConsoleOutput.logging(Logger.create(recorded, Level.INFO), Level.INFO);
-        Console adapted = Console.builder()
-                .from(console)
-                .output(output)
-                .build();
-        try (OutputStream stream = adapted.out().outputStream()) {
+        Console recorded = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
+        Logger logger = Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO);
+        try (OutputStream stream = OutputStreams.lines((line, terminator) -> logger.info("%s", line))) {
             stream.write("100% %s é\r".getBytes(UTF_8));
             stream.flush();
             stream.write("\n\nlast".getBytes(UTF_8));
         }
         String eol = System.lineSeparator();
-        assertEquals("100% %s é" + eol + eol, recorded.recorder().output());
-        adapted.out().println();
         assertEquals("100% %s é" + eol + eol + "last" + eol, recorded.recorder().output());
     }
 
@@ -135,8 +104,9 @@ class ConsoleIoTest {
         try (Logger.Recorder logs = Logger.recorder(Level.DEBUG).start()) {
             recorded.out().render("$(red output)");
             recorded.err().print("error");
-            Logger.create(recorded, Level.WARN).info("hidden");
-            Logger.create(recorded, Level.INFO).warn("visible");
+            Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.WARN, recorded.ansi()).info("hidden");
+            Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO, recorded.ansi())
+                    .warn("visible");
             assertEquals(List.of("hidden", "WARNING: visible"), logs.entries());
             assertEquals(List.of(), logs.entries());
         }
@@ -149,43 +119,29 @@ class ConsoleIoTest {
 
     @Test
     void recordingCapturesEmittedTransformedLinesAndOmittedLinesStayAbsent() throws Exception {
-        Console destination = quiet();
-        Console recorded = Console.builder()
-                .from(destination)
-                .output(destination.out().lines(line -> !line.equals("drop"), line -> "[" + line + "]"))
-                .recorder(ConsoleRecorder.create())
-                .build();
-        try (OutputStream producer = recorded.out().outputStream()) {
-            producer.write("keep\r\ndrop\nlast".getBytes(UTF_8));
+        Console recorded = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
+        try (OutputStream filtered = OutputStreams.lines(recorded.out().outputStream(),
+                                                         line -> !line.equals("drop"), line -> "[" + line + "]")) {
+            try (OutputStream producer = ConsoleOutput.create(filtered).outputStream()) {
+                producer.write("keep\r\ndrop\nlast".getBytes(UTF_8));
+            }
+            assertEquals("[keep]\r\n", recorded.recorder().stdOut());
         }
-        assertEquals("[keep]\r\n", recorded.recorder().stdOut());
-        recorded.out().println();
-        assertEquals("[keep]\r\n[last]" + System.lineSeparator(), recorded.recorder().stdOut());
+        assertEquals("[keep]\r\n[last]", recorded.recorder().stdOut());
     }
 
     @Test
     void derivedRecordingCoversReplacementDestinationsWithoutDuplicatingExistingTees() throws Exception {
-        Console recorded = Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+        Console recorded = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
         ByteArrayOutputStream replacement = new ByteArrayOutputStream();
-        Console derived = Console.builder()
-                .from(recorded)
-                .output(replacement)
-                .build();
+        Console derived = Console.builder().from(recorded).output(replacement).build();
         assertSame(recorded.recorder(), derived.recorder());
-        Logger.create(derived, Level.INFO).info("replaced");
-        Console transformed = Console.builder()
-                .from(recorded)
-                .error(recorded.err().lines(line -> true, line -> "[" + line + "]"))
-                .build();
-        try (OutputStream session = transformed.err().outputStream()) {
-            session.write("error".getBytes(UTF_8));
+        derived.out().println("replaced");
+        try (OutputStream filter = OutputStreams.lines(recorded.err().outputStream(), line -> true, line -> "[" + line + "]")) {
+            Console transformed = Console.builder().from(recorded).recorder(ConsoleRecorder.empty()).error(filter).build();
+            transformed.err().println("error");
         }
         assertEquals("replaced" + System.lineSeparator(), replacement.toString(UTF_8));
-        assertEquals("replaced" + System.lineSeparator(), recorded.recorder().output());
-        transformed.err().println();
         assertEquals("replaced" + System.lineSeparator() + "[error]" + System.lineSeparator(), recorded.recorder().output());
     }
 
@@ -231,9 +187,9 @@ class ConsoleIoTest {
     }
 
     @Test
-    void directReadsAndReadLineShareBufferedInputIncludingCrLfAndUtf8() throws Exception {
+    void directReadsAndReadLineShareInputIncludingCrLfAndUtf8() throws Exception {
         Console console = Console.builder()
-                .input(new ByteArrayInputStream("first\r\né🙂\nlast".getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream("first\r\né🙂\nlast".getBytes(UTF_8))))
                 .build();
         assertEquals("first", console.in().readLine());
         assertEquals("é🙂", console.in().readLine());
@@ -244,14 +200,14 @@ class ConsoleIoTest {
     }
 
     @Test
-    void directBulkReadsUsePendingBytesAndReleaseOwnershipWithoutClosingSource() throws Exception {
+    void directBulkReadsContinueFromTheSourceWithoutClosingIt() throws Exception {
         ConsoleInput input = Console.builder()
-                .input(new ByteArrayInputStream("line\r\né🙂tail".getBytes(UTF_8)) {
+                .input(ConsoleInput.create(new ByteArrayInputStream("line\r\né🙂tail".getBytes(UTF_8)) {
                     @Override
                     public void close() {
                         throw new AssertionError("borrowed input closed");
                     }
-                })
+                }))
                 .build().in();
         assertEquals("line", input.readLine());
         byte[] bytes = new byte[16];
@@ -266,251 +222,33 @@ class ConsoleIoTest {
     }
 
     @Test
-    void cachedGlobalInputFollowsBindingsAndOwnedConsumersCaptureTheirSource() throws Exception {
-        Console first = Console.builder()
-                .input(new ByteArrayInputStream("ab".getBytes(UTF_8)))
-                .build();
-        Console second = Console.builder()
-                .input(new ByteArrayInputStream("xy".getBytes(UTF_8)))
-                .build();
-        ConsoleInput cached = Console.global().in();
-        InputStream selected;
-        try (Console.Binding ignored = Console.bind(first)) {
-            selected = cached.stream();
-        }
-        try (Console.Binding ignored = Console.bind(second); InputStream consumer = selected) {
-            assertEquals('x', cached.read());
-            assertEquals('a', consumer.read());
-        }
-        assertEquals('b', first.in().read());
-        assertEquals('y', second.in().read());
-    }
-
-    @Test
-    void inputCapabilitiesFollowBindingsDetachmentAndPriorConsumption() throws Exception {
-        ConsoleInput input = ConsoleInput.create(new ByteArrayInputStream("line\r\npending".getBytes(UTF_8)), true);
-        Console source = Console.builder()
-                .input(input)
-                .build();
-        ConsoleInput forwarding = Console.global().in();
-        Console detached;
-        try (Console.Binding ignored = Console.bind(source)) {
-            assertTrue(forwarding.inheritable());
-            assertFalse(forwarding.exhausted());
-            detached = Console.global().detach();
-        }
-        Console empty = Console.builder()
-                .input(ConsoleInput.empty())
-                .build();
-        try (Console.Binding ignored = Console.bind(empty)) {
-            assertFalse(forwarding.inheritable());
-            assertTrue(forwarding.exhausted());
-            assertTrue(detached.in().inheritable());
-            assertFalse(detached.in().exhausted());
-        }
-        assertEquals("line", source.in().readLine());
-        assertFalse(detached.in().inheritable());
-        assertFalse(detached.in().exhausted());
-        assertEquals("pending", detached.in().readLine());
-        assertFalse(source.in().inheritable());
-        assertTrue(source.in().exhausted());
-        try (Console.Binding ignored = Console.bind(source)) {
-            assertFalse(forwarding.inheritable());
-            assertTrue(forwarding.exhausted());
-        }
-    }
-
-    @Test
-    void acquiringAnyConsumerPermanentlyDisablesInheritanceWithoutReading() throws Exception {
-        ConsoleInput input = ConsoleInput.create(new InputStream() {
-            @Override
-            public int read() {
-                throw new AssertionError("consumer acquisition must not read input");
+    void selectedInputAndItsBorrowedStreamRetainTheirSourceAcrossBindings() throws Exception {
+        Console first = Console.builder().input(ConsoleInput.create(new ByteArrayInputStream("ab".getBytes(UTF_8)))).build();
+        Console second = Console.builder().input(ConsoleInput.create(new ByteArrayInputStream("xy".getBytes(UTF_8)))).build();
+        try (Console.Binding outer = Console.bind(first)) {
+            ConsoleInput cached = Console.global().in();
+            try (Console.Binding inner = Console.bind(second); InputStream stream = cached.stream()) {
+                assertSame(second.in(), Console.global().in());
+                assertEquals('x', Console.global().in().read());
+                assertEquals('a', stream.read());
             }
-        }, true);
-        assertTrue(input.inheritable());
-        assertFalse(input.exhausted());
-        try (InputStream consumer = input.stream(); InputStream queued = input.stream()) {
-            assertFalse(input.inheritable());
-            assertFalse(input.exhausted());
+            assertEquals('b', cached.read());
+            assertEquals('y', second.in().read());
         }
-        assertFalse(input.inheritable());
-        assertFalse(input.exhausted());
-        Console explicit = Console.builder()
-                .input(System.in)
-                .build();
-        assertFalse(explicit.in().inheritable());
-        assertFalse(explicit.in().exhausted());
     }
 
     @Test
-    void emptyInputRemainsExhaustedAfterConsumerAcquisitionAndReads() throws Exception {
-        List<Thread> helpers = Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().equals("console-input")).collect(toList());
+    void emptyInputCanBeSharedAndEachBorrowCanBeClosed() throws Exception {
         ConsoleInput empty = ConsoleInput.empty();
-        assertFalse(empty.inheritable());
-        assertTrue(empty.exhausted());
-        try (InputStream consumer = empty.stream()) {
-            assertTrue(empty.exhausted());
-            assertEquals(-1, consumer.read());
-            assertTrue(empty.exhausted());
+        assertSame(empty, ConsoleInput.empty());
+        InputStream first = empty.stream();
+        try (InputStream second = empty.stream()) {
+            first.close();
+            assertThrows(IOException.class, first::read);
+            assertEquals(-1, second.read());
         }
-        assertFalse(empty.inheritable());
-        assertTrue(empty.exhausted());
         assertEquals(-1, empty.read());
         assertEquals(null, empty.readLine());
-        assertTrue(empty.exhausted());
-        assertTrue(helpers.containsAll(Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().equals("console-input")).collect(toList())));
-    }
-
-    @Test
-    void capabilityQueriesDoNotReadOrStartHelpersAndRequireObservedEof() throws Exception {
-        AtomicInteger reads = new AtomicInteger();
-        ConsoleInput input = Console.builder()
-                .input(new ByteArrayInputStream(new byte[]{42, 43}) {
-                    @Override
-                    public synchronized int read(byte[] bytes, int offset, int length) {
-                        reads.incrementAndGet();
-                        return super.read(bytes, offset, length);
-                    }
-                })
-                .build().in();
-        List<Thread> helpers = Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().equals("console-input")).collect(toList());
-        for (int i = 0; i < 100; i++) {
-            assertFalse(input.inheritable());
-            assertFalse(input.exhausted());
-        }
-        assertEquals(0, reads.get());
-        assertTrue(helpers.containsAll(Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().equals("console-input")).collect(toList())));
-        assertEquals(42, input.read());
-        assertFalse(input.exhausted());
-        assertEquals(43, input.read());
-        assertEquals(1, reads.get());
-        assertFalse(input.exhausted());
-        assertEquals(1, reads.get());
-        assertEquals(-1, input.read());
-        assertEquals(2, reads.get());
-        assertTrue(input.exhausted());
-    }
-
-    @Test
-    void unknownEofAndInputFailuresDoNotCountAsExhaustion() {
-        for (boolean unchecked : new boolean[]{false, true}) {
-            ConsoleInput input = Console.builder()
-                    .input(new InputStream() {
-                        @Override
-                        public int read() throws IOException {
-                            if (unchecked) {
-                                throw new IllegalStateException("failed input");
-                            }
-                            throw new IOException("failed input");
-                        }
-                    })
-                    .build().in();
-            assertFalse(input.exhausted());
-            assertThrows(IOException.class, input::read);
-            assertFalse(input.exhausted());
-            assertFalse(input.inheritable());
-            assertThrows(IOException.class, input::read);
-            assertFalse(input.exhausted());
-        }
-    }
-
-    @Test
-    void inputHasExclusiveConsumersBoundedReadAheadAndRetainsPendingBytes() throws Exception {
-        AtomicInteger read = new AtomicInteger();
-        InputStream source = new ByteArrayInputStream(new byte[32_768]) {
-            @Override
-            public synchronized int read(byte[] bytes, int offset, int length) {
-                int count = super.read(bytes, offset, length);
-                read.addAndGet(Math.max(0, count));
-                return count;
-            }
-
-            @Override
-            public void close() {
-                throw new AssertionError("borrowed input closed");
-            }
-        };
-        Console console = Console.builder()
-                .input(source)
-                .build();
-        InputStream session = console.in().stream();
-        InputStream second = console.in().stream();
-        CompletableFuture<Integer> queued = CompletableFuture.supplyAsync(() -> {
-            try {
-                return second.read();
-            } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-        });
-        assertThrows(java.util.concurrent.TimeoutException.class, () -> queued.get(20, TimeUnit.MILLISECONDS));
-        assertEquals(0, session.read());
-        assertTrue(read.get() <= 8192);
-        int consumed = read.get();
-        session.close();
-        assertEquals(0, queued.get(5, TimeUnit.SECONDS));
-        second.close();
-        assertEquals(0, console.in().read());
-        assertEquals(consumed, read.get());
-    }
-
-    @Test
-    void queuedConsumerStartsDemandAfterAnUnusedOwnerReleasesInput() throws Exception {
-        Console console = Console.builder()
-                .input(new ByteArrayInputStream(new byte[]{42}))
-                .build();
-        InputStream first = console.in().stream();
-        InputStream second = console.in().stream();
-        CompletableFuture<Integer> read = CompletableFuture.supplyAsync(() -> {
-            try {
-                return second.read();
-            } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-        });
-        assertThrows(java.util.concurrent.TimeoutException.class, () -> read.get(20, TimeUnit.MILLISECONDS));
-        first.close();
-        assertEquals(42, read.get(5, TimeUnit.SECONDS));
-        second.close();
-    }
-
-    @Test
-    void releasingBlockedConsumerLeavesLateInputForNextConsumer() throws Exception {
-        CountDownLatch entered = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Console console = Console.builder()
-                .input(new InputStream() {
-                    @Override
-                    public int read() throws IOException {
-                        entered.countDown();
-                        try {
-                            if (!release.await(5, TimeUnit.SECONDS)) {
-                                throw new IOException("test timed out");
-                            }
-                        } catch (InterruptedException e) {
-                            throw new IOException(e);
-                        }
-                        return 42;
-                    }
-
-                    @Override
-                    public int read(byte[] bytes, int offset, int length) throws IOException {
-                        bytes[offset] = (byte) read();
-                        return 1;
-                    }
-                })
-                .build();
-        InputStream first = console.in().stream();
-        CompletableFuture<Void> waiting = CompletableFuture.runAsync(() -> assertThrows(IOException.class, first::read));
-        assertTrue(entered.await(5, TimeUnit.SECONDS));
-        first.close();
-        waiting.get(5, TimeUnit.SECONDS);
-        release.countDown();
-        assertEquals(42, console.in().read());
     }
 
     @Test
@@ -534,7 +272,7 @@ class ConsoleIoTest {
 
     private static Console quiet() {
         return Console.builder()
-                .input(InputStream.nullInputStream())
+                .input(ConsoleInput.empty())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
                 .ansi(false)

@@ -15,14 +15,13 @@
  */
 package io.helidon.build.cli.harness;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.io.StringReader;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -183,7 +182,7 @@ class CommandContextTest {
 
     private static Console console(boolean ansi) {
         return Console.builder()
-                .input(new BufferedReader(new StringReader("")))
+                .input(ConsoleInput.empty())
                 .output(new PrintStream(new ByteArrayOutputStream(), false, UTF_8))
                 .error(new PrintStream(new ByteArrayOutputStream(), false, UTF_8))
                 .ansi(ansi)

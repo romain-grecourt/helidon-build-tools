@@ -15,12 +15,11 @@
  */
 package io.helidon.build.common.ansi;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.io.StringReader;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 
 import org.junit.jupiter.api.Test;
 
@@ -47,7 +46,7 @@ class AnsiDemoTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream stream = new PrintStream(bytes, false, UTF_8);
         Console console = Console.builder()
-                .input(new BufferedReader(new StringReader("")))
+                .input(ConsoleInput.empty())
                 .output(stream)
                 .error(stream)
                 .ansi(ansi)

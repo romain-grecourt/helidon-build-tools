@@ -18,6 +18,7 @@ package io.helidon.build.common.logging;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger.Level;
@@ -40,9 +41,13 @@ class LoggerGlobalUsageTest {
         Console second = console(true);
         try {
             LOGGER.level(Level.DEBUG);
-            try (Console.Binding outer = Console.bind(first)) {
+            try (Console.Binding outer = Console.bind(first);
+                 Logger.Binding firstLog = Logger.bind(Logger.create(first.out().printStream(), first.err().printStream(),
+                                                                    Level.DEBUG, first.ansi()))) {
                 LOGGER.debug("first");
-                try (Console.Binding inner = Console.bind(second)) {
+                try (Console.Binding inner = Console.bind(second);
+                     Logger.Binding secondLog = Logger.bind(Logger.create(second.out().printStream(), second.err().printStream(),
+                                                                          Level.DEBUG, second.ansi()))) {
                     assertSame(LOGGER, Logger.global());
                     assertEquals(Level.DEBUG, LOGGER.level());
                     LOGGER.info("$(red second)");
@@ -61,7 +66,7 @@ class LoggerGlobalUsageTest {
     void loggerAndCombinedBindingsRetainBackendRoutingFormattingAndThreshold() {
         Console backend = console(false);
         Console channels = console(true);
-        Logger logger = Logger.create(backend, Level.WARN);
+        Logger logger = Logger.create(backend.out().printStream(), backend.err().printStream(), Level.WARN, backend.ansi());
         try (Logger.Binding logging = Logger.bind(logger)) {
             LOGGER.info("hidden");
             LOGGER.warn("$(red logger only)");
@@ -80,8 +85,8 @@ class LoggerGlobalUsageTest {
     @Test
     void nestedGlobalBindingResolvesBackendAndFailureRestoresSelection() {
         Logger original = Logger.current();
-        Logger first = Logger.create(console(false), Level.DEBUG);
-        Logger second = Logger.create(console(false), Level.ERROR);
+        Logger first = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG);
+        Logger second = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.ERROR);
         try (Logger.Binding outer = Logger.bind(first)) {
             assertThrows(IllegalArgumentException.class, () -> {
                 try (Logger.Binding captured = Logger.bind(LOGGER)) {
@@ -105,8 +110,8 @@ class LoggerGlobalUsageTest {
     @Test
     void bindingsRequireTheirOwningThreadAndReverseClosureOrder() throws Exception {
         Logger original = Logger.current();
-        Logger.Binding outer = Logger.bind(Logger.create(console(false), Level.INFO));
-        Logger.Binding inner = Logger.bind(Logger.create(console(false), Level.ERROR));
+        Logger.Binding outer = Logger.bind(Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.INFO));
+        Logger.Binding inner = Logger.bind(Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.ERROR));
         try {
             assertThrows(IllegalStateException.class, outer::close);
             CompletableFuture.runAsync(() -> assertThrows(IllegalStateException.class, inner::close))
@@ -121,7 +126,7 @@ class LoggerGlobalUsageTest {
     }
 
     @Test
-    void resolvedDefaultSharesLevelAndUsesTheReceivingThreadsConsole() throws Exception {
+    void resolvedDefaultSharesLevelButRemainsIndependentOfConsoleBindings() throws Exception {
         Logger backend = Logger.current();
         Level saved = backend.level();
         Console source = console(false);
@@ -141,7 +146,7 @@ class LoggerGlobalUsageTest {
             }
             assertEquals(Level.DEBUG, backend.level());
             assertEquals("", source.recorder().output());
-            assertEquals("worker" + System.lineSeparator(), receiving.recorder().output());
+            assertEquals("", receiving.recorder().output());
         } finally {
             backend.level(saved);
         }
@@ -149,7 +154,7 @@ class LoggerGlobalUsageTest {
 
     @Test
     void explicitBackendRequiresAHandoffAndDoesNotLeakIntoTheReceivingThread() throws Exception {
-        Logger backend = Logger.create(console(false), Level.DEBUG);
+        Logger backend = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG);
         try (Logger.Binding logging = Logger.bind(backend)) {
             Logger handoff = Logger.current();
             CompletableFuture.runAsync(() -> {

@@ -15,25 +15,23 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 
 import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.AnsiState;
 
 final class GlobalConsole implements Console {
+    private static final FallbackConsole PROCESS = new FallbackConsole();
     private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
         Deque<Scope> stack = new ArrayDeque<>();
-        stack.push(new Scope(new FallBackConsole()));
+        stack.push(new Scope(PROCESS));
         return stack;
     });
     static final Console INSTANCE = new GlobalConsole();
-
-    private final ConsoleInput input = new ForwardingInput();
-    private final ConsoleOutput output = new ForwardingOutput(false);
-    private final ConsoleOutput error = new ForwardingOutput(true);
 
     private GlobalConsole() {
     }
@@ -59,17 +57,17 @@ final class GlobalConsole implements Console {
 
     @Override
     public ConsoleInput in() {
-        return input;
+        return current().in();
     }
 
     @Override
     public ConsoleOutput out() {
-        return output;
+        return current().out();
     }
 
     @Override
     public ConsoleOutput err() {
-        return error;
+        return current().err();
     }
 
     @Override
@@ -82,8 +80,8 @@ final class GlobalConsole implements Console {
         return current().recorder();
     }
 
-    private static final class FallBackConsole implements Console {
-        private final ConsoleInput input = ConsoleInput.create(System.in, true);
+    private static final class FallbackConsole implements Console {
+        private final ConsoleInput input = ConsoleInput.create(new FileInputStream(FileDescriptor.in));
         private final ConsoleOutput output = ConsoleOutput.rendering(ConsoleOutput.create(PrintStreams.STDOUT), this::ansi);
         private final ConsoleOutput error = ConsoleOutput.rendering(ConsoleOutput.create(PrintStreams.STDERR), this::ansi);
 
@@ -105,100 +103,6 @@ final class GlobalConsole implements Console {
         @Override
         public boolean ansi() {
             return AnsiState.enabled();
-        }
-
-        @Override
-        public Console detach() {
-            return Console.builder()
-                    .input(input)
-                    .output(output)
-                    .error(error)
-                    .ansi(ansi())
-                    .build();
-        }
-    }
-
-    private static final class ForwardingInput extends ConsoleInput {
-        ConsoleInput delegate() {
-            return current().in();
-        }
-
-        @Override
-        ConsoleInput unwrap() {
-            return delegate().unwrap();
-        }
-
-        @Override
-        public int read() throws IOException {
-            return delegate().read();
-        }
-
-        @Override
-        public int read(byte[] bytes, int offset, int length) throws IOException {
-            return delegate().read(bytes, offset, length);
-        }
-
-        @Override
-        public String readLine() throws IOException {
-            return delegate().readLine();
-        }
-
-        @Override
-        public InputStream stream() {
-            return delegate().stream();
-        }
-
-        @Override
-        public boolean inheritable() {
-            return delegate().inheritable();
-        }
-
-        @Override
-        public boolean exhausted() {
-            return delegate().exhausted();
-        }
-    }
-
-    private static final class ForwardingOutput extends ConsoleOutput {
-        private final boolean error;
-
-        ForwardingOutput(boolean error) {
-            this.error = error;
-        }
-
-        @Override
-        ConsoleOutput unwrap() {
-            return delegate().unwrap();
-        }
-
-        @Override
-        public boolean ansi() {
-            return delegate().ansi();
-        }
-
-        @Override
-        public void print(String text) {
-            delegate().print(text);
-        }
-
-        @Override
-        public void render(String text) {
-            delegate().render(text);
-        }
-
-        @Override
-        public void renderLine(String text) {
-            delegate().renderLine(text);
-        }
-
-        @Override
-        public void flush() {
-            delegate().flush();
-        }
-
-        ConsoleOutput delegate() {
-            Console selected = current();
-            return error ? selected.err() : selected.out();
         }
     }
 

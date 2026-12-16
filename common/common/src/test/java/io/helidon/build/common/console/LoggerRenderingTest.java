@@ -16,6 +16,7 @@
 package io.helidon.build.common.console;
 
 import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 

@@ -15,6 +15,7 @@
  */
 package io.helidon.build.cli.impl;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
@@ -30,6 +31,7 @@ import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
@@ -54,6 +56,7 @@ class ProcessInvocation {
 
     protected Path cwd;
     protected Path stdIn;
+    private Path pathPrefix;
     protected List<String> args = List.of();
 
     ProcessInvocation args(String... args) {
@@ -71,6 +74,11 @@ class ProcessInvocation {
         return this;
     }
 
+    ProcessInvocation pathPrefix(Path pathPrefix) {
+        this.pathPrefix = pathPrefix;
+        return this;
+    }
+
     Monitor start() {
         List<String> cmd = new ArrayList<>();
         cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-jar", CLI_JAR.get()));
@@ -80,6 +88,9 @@ class ProcessInvocation {
         Path logFile = unique(cwd, "cli", ".log");
         try {
             ProcessBuilder builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+            if (pathPrefix != null) {
+                builder.environment().compute("PATH", (key, value) -> pathPrefix + File.pathSeparator + value);
+            }
             if (stdIn != null) {
                 builder.redirectInput(stdIn.toFile());
             }
@@ -94,7 +105,8 @@ class ProcessInvocation {
                             .build())
                     .build();
             LOGGER.debug("Executing: " + String.join(" ", cmd));
-            try (Logger.Binding logging = Logger.bind(Logger.create().level(Logger.Level.INFO))) {
+            try (Logger.Binding logging = Logger.bind(
+                    Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.Level.INFO, AnsiState.enabled()))) {
                 return new Monitor(processMonitor.start(), recorder, cwd);
             }
         } catch (IOException ex) {
@@ -145,6 +157,10 @@ class ProcessInvocation {
         @SuppressWarnings("unused")
         String output() {
             return AnsiEscapes.strip(recorder.sb.toString());
+        }
+
+        String rawOutput() {
+            return recorder.sb.toString();
         }
 
         Path cwd() {

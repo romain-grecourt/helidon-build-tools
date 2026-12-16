@@ -20,45 +20,22 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Objects;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
-import java.util.function.Predicate;
 
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.PlainText;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 
 /**
  * Borrowed UTF-8 output with literal printing and explicit rich-text rendering.
  * Ordinary operations report I/O failures as {@link java.io.UncheckedIOException}.
  * This persistent view is not closeable; borrowed {@link #outputStream()} wrappers share its pending data.
- * Implementations are controlled by this package; use the builder to adapt streams.
  */
-public abstract class ConsoleOutput {
+public class ConsoleOutput {
     private final OutputStream destination;
     private final ConsoleOutput source;
     private final ConsoleRecorder recorder;
-
-    /**
-     * Send delimiter-free literal lines to a logger.
-     *
-     * @param logger logger
-     * @param level  level
-     * @return logging output
-     */
-    public static ConsoleOutput logging(Logger logger, Level level) {
-        Logger destination = Logger.capture(logger);
-        Objects.requireNonNull(level);
-        return create(OutputStreams.lines((line, terminator) -> destination.log(level, "%s", line)));
-    }
-
-    ConsoleOutput() {
-        this(null, null, ConsoleRecorder.empty());
-    }
 
     ConsoleOutput(OutputStream destination, ConsoleOutput source, ConsoleRecorder recorder) {
         this.destination = destination;
@@ -156,7 +133,7 @@ public abstract class ConsoleOutput {
      * @return independently closeable borrowing stream
      */
     public OutputStream outputStream() {
-        return OutputStreams.borrowed(unwrap().destination);
+        return OutputStreams.borrowed(destination);
     }
 
     /**
@@ -190,21 +167,6 @@ public abstract class ConsoleOutput {
         return source != null && source.ansi();
     }
 
-    /**
-     * Adapt complete lines while preserving their original terminators.
-     *
-     * @param filter    delimiter-free line filter
-     * @param transform delimiter-free line transformation
-     * @return adapted output
-     */
-    public ConsoleOutput lines(Predicate<String> filter, Function<String, String> transform) {
-        return lines(this, filter, transform);
-    }
-
-    ConsoleOutput unwrap() {
-        return this;
-    }
-
     final ConsoleOutput source() {
         return source;
     }
@@ -214,39 +176,34 @@ public abstract class ConsoleOutput {
     }
 
     String renderText(String text) {
-        return source == null ? text : source.renderText(text);
+        return source == null ? PlainText.get().render(text) : source.renderText(text);
     }
 
     final ConsoleOutput recording(ConsoleRecorder recorder, boolean error) {
-        ConsoleOutput output = unwrap();
-        for (ConsoleOutput channel = output; channel != null; channel = channel.source()) {
+        for (ConsoleOutput channel = this; channel != null; channel = channel.source()) {
             if (channel.recorder() == recorder) {
-                return output;
+                return this;
             }
         }
-        return output.recorded(recorder, error);
+        return recorded(recorder, error);
     }
 
     ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
         return new RecordedOutput(this, recorder, error);
     }
 
-    static ConsoleOutput create(OutputStream destination) {
-        return new LiteralOutput(destination);
+    /**
+     * Create output that borrows a destination and renders markup as plain text.
+     *
+     * @param destination borrowed destination
+     * @return console output
+     */
+    public static ConsoleOutput create(OutputStream destination) {
+        return new ConsoleOutput(OutputStreams.borrowed(destination), null, ConsoleRecorder.empty());
     }
 
     static ConsoleOutput rendering(ConsoleOutput output, BooleanSupplier ansi) {
-        return new RenderingOutput(output.unwrap(), ansi);
-    }
-
-    static ConsoleOutput lines(ConsoleOutput output, Predicate<String> filter, Function<String, String> transform) {
-        return new LineOutput(output.unwrap(), Objects.requireNonNull(filter), Objects.requireNonNull(transform));
-    }
-
-    private static final class LiteralOutput extends ConsoleOutput {
-        LiteralOutput(OutputStream destination) {
-            super(OutputStreams.borrowed(destination), null, ConsoleRecorder.empty());
-        }
+        return new RenderingOutput(output, ansi);
     }
 
     private static final class RenderingOutput extends ConsoleOutput {
@@ -270,31 +227,6 @@ public abstract class ConsoleOutput {
         @Override
         ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
             return rendering(source().recording(recorder, error), ansi);
-        }
-    }
-
-    private static final class LineOutput extends ConsoleOutput {
-        private final Predicate<String> filter;
-        private final Function<String, String> transform;
-
-        LineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
-            super(stream(source, filter, transform), source, ConsoleRecorder.empty());
-            this.filter = filter;
-            this.transform = transform;
-        }
-
-        @Override
-        ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
-            return lines(source().recording(recorder, error), filter, transform);
-        }
-
-        private static OutputStream stream(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
-            OutputStream stream = source.outputStream();
-            return OutputStreams.lines((line, terminator) -> {
-                if (filter.test(line)) {
-                    stream.write((transform.apply(line) + terminator).getBytes(StandardCharsets.UTF_8));
-                }
-            }, stream::flush, stream::close);
         }
     }
 

@@ -17,6 +17,8 @@ package io.helidon.build.common.maven.logging;
 
 import java.util.List;
 
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -86,7 +88,7 @@ class PlexusLoggerTest {
         assertEquals(org.codehaus.plexus.logging.Logger.LEVEL_DEBUG, nativeLogger.getThreshold());
         org.junit.jupiter.api.Assertions.assertTrue(nativeLogger.isDebugEnabled());
         logger.level(Level.WARN);
-        Logger common = Logger.create().level(Level.ERROR);
+        Logger common = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
         try (Recorder outer = Logger.recorder(Level.DEBUG).start()) {
             logger.debug("maven hidden by native threshold");
             common.info("common hidden");

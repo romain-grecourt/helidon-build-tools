@@ -15,15 +15,14 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.io.StringReader;
 import java.util.List;
 import java.util.stream.Collectors;
 
 import io.helidon.build.cli.harness.CommandRunner;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 
 import org.junit.jupiter.api.Test;
 
@@ -162,7 +161,7 @@ class EmbeddedModeTest {
 
         private TestConsole(boolean ansi) {
             console = Console.builder()
-                    .input(new BufferedReader(new StringReader("")))
+                    .input(ConsoleInput.empty())
                     .output(new PrintStream(stdout, false, UTF_8))
                     .error(new PrintStream(stderr, false, UTF_8))
                     .ansi(ansi)

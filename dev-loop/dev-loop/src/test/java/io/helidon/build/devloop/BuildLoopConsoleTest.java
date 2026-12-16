@@ -15,7 +15,6 @@
  */
 package io.helidon.build.devloop;
 
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -26,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -53,17 +53,17 @@ class BuildLoopConsoleTest {
         BuildMonitor monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
-                Logger.global().info("started");
+                Console.global().out().println("started");
             }
 
             @Override
             public void onLoopFail(int cycle, Throwable error) {
-                Logger.global().info("failed");
+                Console.global().out().println("failed");
             }
 
             @Override
             public void onStopped() {
-                Logger.global().info("stopped");
+                Console.global().out().println("stopped");
             }
         };
         BuildLoop loop = loop(monitor);
@@ -82,7 +82,8 @@ class BuildLoopConsoleTest {
     void explicitLoggerSurvivesWorkerFailureAndStopCallbacks() throws Exception {
         Console channels = Console.builder().recorder(ConsoleRecorder.create()).build();
         Console diagnostics = Console.builder().recorder(ConsoleRecorder.create()).build();
-        Logger backend = Logger.create(diagnostics, Level.DEBUG);
+        Logger backend = Logger.create(diagnostics.out().printStream(), diagnostics.err().printStream(),
+                Level.DEBUG, diagnostics.ansi());
         BuildMonitor monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
@@ -171,7 +172,7 @@ class BuildLoopConsoleTest {
         };
         BuildLoop loop = loop(monitor, () -> {
             closes.incrementAndGet();
-            Logger.global().info("closed");
+            Console.global().out().println("closed");
             throw new IllegalStateException("cleanup failed");
         });
         try (Console.Binding ignored = Console.bind(captured)) {
@@ -230,7 +231,7 @@ class BuildLoopConsoleTest {
 
     private static Console quiet() {
         return Console.builder()
-                .input(InputStream.nullInputStream())
+                .input(ConsoleInput.empty())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
                 .ansi(false)

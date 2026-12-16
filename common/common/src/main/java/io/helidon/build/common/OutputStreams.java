@@ -26,6 +26,8 @@ import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import io.helidon.build.common.Unchecked.CheckedBiConsumer;
 import io.helidon.build.common.Unchecked.CheckedConsumer;
@@ -92,6 +94,26 @@ public final class OutputStreams {
                                      CheckedRunnable<IOException> close) {
         LineWriter writer = new LineWriter(Objects.requireNonNull(writeLine));
         return new TextOutput(writer::write, writer::finish, flush, close);
+    }
+
+    /**
+     * Filter and transform UTF-8 lines before writing them with their original terminators.
+     * Closing finalizes the adapter and flushes the borrowed destination.
+     *
+     * @param destination borrowed destination
+     * @param filter line filter
+     * @param transform line transformation
+     * @return owned line adapter
+     */
+    public static OutputStream lines(OutputStream destination, Predicate<String> filter, Function<String, String> transform) {
+        Objects.requireNonNull(filter);
+        Objects.requireNonNull(transform);
+        OutputStream stream = borrowed(destination);
+        return lines((line, terminator) -> {
+            if (filter.test(line)) {
+                stream.write((transform.apply(line) + terminator).getBytes(StandardCharsets.UTF_8));
+            }
+        }, stream::flush, stream::close);
     }
 
     /**

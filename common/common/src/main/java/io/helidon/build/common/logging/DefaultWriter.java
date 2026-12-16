@@ -17,9 +17,10 @@ package io.helidon.build.common.logging;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
 
-import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.Logger.Writer;
 
@@ -32,9 +33,9 @@ final class DefaultWriter implements Writer {
     private final OutputStream out;
     private final OutputStream err;
 
-    DefaultWriter(ConsoleOutput out, ConsoleOutput err) {
-        this.out = out.outputStream();
-        this.err = err.outputStream();
+    DefaultWriter(PrintStream out, PrintStream err) {
+        this.out = OutputStreams.borrowed(out);
+        this.err = OutputStreams.borrowed(err);
     }
 
     @Override
@@ -42,7 +43,6 @@ final class DefaultWriter implements Writer {
         OutputStream stream = level.ordinal() < Level.WARN.ordinal() ? out : err;
         try {
             stream.write((message + System.lineSeparator()).getBytes(UTF_8));
-            stream.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

@@ -15,10 +15,10 @@
  */
 package io.helidon.build.common.logging;
 
+import java.io.PrintStream;
 import java.util.List;
 
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.ansi.AnsiState;
 
 /**
  * Simple logger.
@@ -50,24 +50,13 @@ public interface Logger {
     }
 
     /**
-     * Get the resolved backend for a thread handoff. The default backend retains its shared
-     * level and follows the receiving thread's console.
+     * Get the resolved backend for a thread handoff. The process backend retains its shared
+     * level and live ANSI policy.
      *
      * @return current backend
      */
     static Logger current() {
         return GlobalLogger.current();
-    }
-
-    /**
-     * Capture a backend for an output adapter. The live default captures fixed destinations
-     * and its initial level to remain independent of later console bindings.
-     *
-     * @param logger source logger
-     * @return captured backend
-     */
-    static Logger capture(Logger logger) {
-        return GlobalLogger.capture(logger);
     }
 
     /**
@@ -79,37 +68,28 @@ public interface Logger {
     }
 
     /**
-     * Create a logger that captures the effective console rendering, channels, and initial level.
-     * The logger has an independent mutable level.
-     *
-     * @return scoped logger
-     */
-    static Logger create() {
-        Console console = Console.global().detach();
-        return create(console, global().level());
-    }
-
-    /**
-     * Create a logger that writes to the console's output channels with an independent level.
-     *
-     * @param console source console
-     * @param level initial level
-     * @return scoped logger
-     */
-    static Logger create(Console console, Level level) {
-        return create(console.out(), console.err(), level);
-    }
-
-    /**
-     * Create a logger with captured output destinations, ANSI modes, and an independent level.
+     * Create a plain-text logger with borrowed destinations and an independent level.
      *
      * @param out standard output
      * @param err standard error
      * @param level initial level
      * @return scoped logger
      */
-    static Logger create(ConsoleOutput out, ConsoleOutput err, Level level) {
-        return new DefaultLogger(out, err, level);
+    static Logger create(PrintStream out, PrintStream err, Level level) {
+        return create(out, err, level, false);
+    }
+
+    /**
+     * Create a logger with borrowed destinations, a fixed rendering mode, and an independent level.
+     *
+     * @param out standard output
+     * @param err standard error
+     * @param level initial level
+     * @param ansi whether to render ANSI styles
+     * @return scoped logger
+     */
+    static Logger create(PrintStream out, PrintStream err, Level level, boolean ansi) {
+        return new DefaultLogger(out, err, level, () -> ansi);
     }
 
     /**
@@ -288,12 +268,12 @@ public interface Logger {
     interface Formatter {
 
         /**
-         * Get an instance that reflects the effective console.
+         * Get an instance that reflects the process ANSI mode.
          *
          * @return RichText
          */
         static Formatter current() {
-            return of(Console.global().ansi());
+            return of(AnsiState.enabled());
         }
 
         /**

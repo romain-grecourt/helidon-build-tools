@@ -17,7 +17,6 @@
 package io.helidon.build.devloop;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * A receiver of build loop messages and events.
@@ -25,21 +24,12 @@ import io.helidon.build.common.console.ConsoleOutput;
 public interface BuildMonitor {
 
     /**
-     * Returns a consumer for messages written to stdout.
+     * Get the console for build output.
      *
-     * @return The consumer.
+     * @return build console
      */
-    default ConsoleOutput stdOut() {
-        return Console.global().out();
-    }
-
-    /**
-     * Returns a consumer for messages written to stderr.
-     *
-     * @return The consumer.
-     */
-    default ConsoleOutput stdErr() {
-        return Console.global().err();
+    default Console console() {
+        return Console.global();
     }
 
     /**

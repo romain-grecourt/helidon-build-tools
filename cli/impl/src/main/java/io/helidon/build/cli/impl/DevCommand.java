@@ -16,6 +16,7 @@
 
 package io.helidon.build.cli.impl;
 
+import java.io.OutputStream;
 import java.util.function.Predicate;
 
 import io.helidon.build.cli.harness.Command;
@@ -28,6 +29,7 @@ import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
@@ -161,12 +163,16 @@ public final class DevCommand extends BaseCommand {
                 ? terminalModeOutput
                 : DevCommand::printAllLines;
 
-        MavenCommand.builder()
+        try (OutputStream output = OutputStreams.lines(stdOut.outputStream(), filter, line -> line);
+             OutputStream error = OutputStreams.lines(console.err().outputStream(), filter, line -> line)) {
+            MavenCommand.builder()
+                    .inheritInput()
                     .beforeShutdown(this::exiting)
                     .console(Console.builder()
                             .from(console)
-                            .output(stdOut.lines(filter, line -> line))
-                            .error(console.err().lines(filter, line -> line))
+                            .recorder(ConsoleRecorder.empty())
+                            .output(output)
+                            .error(error)
                             .build())
                     .addArgument(devGoal)
                     .addArgument("-Ddev.clean=" + clean)
@@ -179,6 +185,7 @@ public final class DevCommand extends BaseCommand {
                     .directory(commonOptions.project())
                     .build()
                     .execute();
+        }
     }
 
     private void exiting() {

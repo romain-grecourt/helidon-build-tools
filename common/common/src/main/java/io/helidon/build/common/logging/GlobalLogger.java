@@ -19,32 +19,32 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.AnsiState;
 
 final class GlobalLogger implements Logger {
-    private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
+        Deque<Scope> stack = new ArrayDeque<>();
+        stack.push(new Scope(ProcessHolder.INSTANCE));
+        return stack;
+    });
     static final Logger INSTANCE = new GlobalLogger();
 
     private GlobalLogger() {
     }
 
     static Logger current() {
-        Scope scope = BINDINGS.get().peekFirst();
-        return scope == null ? DefaultHolder.INSTANCE : scope.logger;
+        return BINDINGS.get().getFirst().logger;
     }
 
     static Binding bind(Logger logger) {
-        Objects.requireNonNull(logger, "logger is null");
-        Scope scope = new Scope(logger == INSTANCE ? current() : logger);
+        Objects.requireNonNull(logger);
+        if (logger == INSTANCE) {
+            logger = current();
+        }
+        Scope scope = new Scope(logger);
         BINDINGS.get().push(scope);
         return scope::close;
-    }
-
-    static Logger capture(Logger logger) {
-        Objects.requireNonNull(logger, "logger is null");
-        Logger selected = logger == INSTANCE ? current() : logger;
-        return selected instanceof LiveLogger ? Logger.create(Console.global(), selected.level()) : selected;
     }
 
     @Override
@@ -68,40 +68,9 @@ final class GlobalLogger implements Logger {
         current().log(level, thrown, message, args);
     }
 
-    private static final class DefaultHolder {
-        private static final Logger INSTANCE = new LiveLogger();
-    }
-
-    private static final class LiveLogger extends BaseLogger {
-        private volatile Level level = Level.initial();
-
-        @Override
-        public Level level() {
-            return level;
-        }
-
-        @Override
-        public Logger level(Level level) {
-            this.level = Objects.requireNonNull(level, "level is null");
-            return this;
-        }
-
-        @Override
-        public String format(Level level, Throwable thrown, String message, Object... args) {
-            return Formatter.of(channel(level).ansi()).format(level, thrown, message, args);
-        }
-
-        @Override
-        public void write(Level level, Throwable thrown, String message) {
-            ConsoleOutput output = channel(level);
-            output.println(message);
-            output.flush();
-        }
-
-        private ConsoleOutput channel(Level level) {
-            Console console = Console.global();
-            return level.ordinal() < Level.WARN.ordinal() ? console.out() : console.err();
-        }
+    private static final class ProcessHolder {
+        private static final Logger INSTANCE = new DefaultLogger(PrintStreams.STDOUT, PrintStreams.STDERR,
+                Level.initial(), AnsiState::enabled);
     }
 
     private static final class Scope {
@@ -122,7 +91,7 @@ final class GlobalLogger implements Logger {
             }
             stack.removeFirst();
             closed = true;
-            if (stack.isEmpty()) {
+            if (stack.size() == 1) {
                 BINDINGS.remove();
             }
         }

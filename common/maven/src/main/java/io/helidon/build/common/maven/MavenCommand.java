@@ -302,6 +302,7 @@ public class MavenCommand {
         private Runnable afterShutdown = () -> {};
         private MavenVersion requiredMinimumVersion;
         private ProcessBuilder processBuilder;
+        private boolean inheritInput;
         private Path executable;
 
         private Builder() {
@@ -411,6 +412,16 @@ public class MavenCommand {
         }
 
         /**
+         * Inherit native stdin so Maven goals can read input.
+         *
+         * @return this builder
+         */
+        public Builder inheritInput() {
+            inheritInput = true;
+            return this;
+        }
+
+        /**
          * Enables attaching a debugger on the given port.
          *
          * @param debugPort The port.
@@ -498,6 +509,9 @@ public class MavenCommand {
             processBuilder = new ProcessBuilder()
                     .directory(directory.toFile())
                     .command(command);
+            if (inheritInput) {
+                processBuilder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            }
 
             // Ensure we use the current Maven version
 

@@ -20,6 +20,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.maven.enforcer.FileFinder;
@@ -63,7 +65,7 @@ public final class Main {
      * @param args options as documented on {@link Main}
      */
     public static void main(String[] args) {
-        Logger log = Logger.create();
+        Logger log = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.initial(), AnsiState.enabled());
         FileFinder.Builder filesBuilder = FileFinder.builder();
         Copyright.Builder copyrightBuilder = Copyright.builder();
         boolean verbose = false;

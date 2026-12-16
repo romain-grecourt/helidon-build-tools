@@ -29,7 +29,6 @@ import io.helidon.build.cli.impl.InitOptions.BuildSystem;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.RequirementFailure;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.common.maven.VersionRange;
 
@@ -69,7 +68,6 @@ public final class InitCommand extends BaseCommand {
     @Override
     protected void invoke(CommandContext context) throws Exception {
         Console console = context.console();
-        ConsoleOutput out = console.out();
         Prompter prompter = new Prompter(console);
 
         // Make sure we have a valid Helidon version
@@ -81,7 +79,7 @@ public final class InitCommand extends BaseCommand {
                 helidonVersion = resolveHelidonVersion(helidonVersionPropValue);
             } else if (batch) {
                 helidonVersion = archetypesData.defaultVersion().toString();
-                out.renderLine("Using Helidon version " + helidonVersion);
+                console.out().renderLine("Using Helidon version " + helidonVersion);
             } else {
                 helidonVersion = promptHelidonVersion(archetypesData, true, prompter);
             }
@@ -91,15 +89,15 @@ public final class InitCommand extends BaseCommand {
             initOptions.helidonVersion(helidonVersion);
         }
 
-        out.render("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
-        out.flush();
+        console.out().render("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
+        console.out().flush();
 
         ArchetypeInvoker archetypeInvoker = ArchetypeInvoker
                 .builder()
                 .metadata(metadata())
                 .initOptions(initOptions)
                 .userConfig(config)
-                .onResolved(out::println)
+                .onResolved(console.out()::println)
                 .initProperties(context.properties())
                 .prompter(prompter)
                 .console(console)
@@ -108,11 +106,11 @@ public final class InitCommand extends BaseCommand {
 
         Path projectDir = archetypeInvoker.invoke();
 
-        out.render("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
-        out.flush();
+        console.out().render("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
+        console.out().flush();
 
         if (!batch) {
-            out.println();
+            console.out().println();
             boolean startDev = prompter.promptYesNo("Start development loop?", false);
             if (startDev) {
                 CommonOptions commonOptions = new CommonOptions(projectDir, this.commonOptions);

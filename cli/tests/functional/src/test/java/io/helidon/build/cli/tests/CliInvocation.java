@@ -25,6 +25,7 @@ import java.util.List;
 
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
@@ -63,21 +64,21 @@ final class CliInvocation extends ProcessInvocation {
         Path logFile = unique(logDir != null ? logDir : cwd, "cli", ".log");
         try {
             PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
+            ProcessBuilder builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+            if (inputFile != null) {
+                builder.redirectInput(inputFile.toFile());
+            }
             ProcessMonitor processMonitor = ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder()
-                            .command(cmd)
-                            .directory(cwd.toFile()))
+                    .processBuilder(builder)
                     .console(Console.builder()
-                            .input(new java.io.ByteArrayInputStream(inputFile == null
-                                    ? new byte[0]
-                                    : Files.readAllBytes(inputFile)))
                             .output(PrintStreams.accept(printStream, recorder::record))
                             .error(PrintStreams.accept(printStream, recorder::record))
                             .recorder(ConsoleRecorder.create())
                             .build())
                     .build();
             Logger.global().debug("Executing: " + String.join(" ", cmd));
-            try (Logger.Binding logging = Logger.bind(Logger.create().level(Logger.Level.INFO))) {
+            try (Logger.Binding logging = Logger.bind(
+                    Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.Level.INFO, AnsiState.enabled()))) {
                 return new Monitor(processMonitor.start(), recorder, cwd);
             }
         } catch (IOException ex) {

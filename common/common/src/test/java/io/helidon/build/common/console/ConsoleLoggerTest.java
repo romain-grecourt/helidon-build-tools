@@ -17,6 +17,7 @@ package io.helidon.build.common.console;
 
 import java.io.OutputStream;
 
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -24,7 +25,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ConsoleLoggerTest {
@@ -32,11 +32,11 @@ class ConsoleLoggerTest {
     void factoriesCaptureOutputsAnsiAndInitialLevelWithIndependentThresholds() {
         Console first = console(true);
         Console second = console(false);
-        Logger backend = Logger.create(second, Level.VERBOSE);
+        Logger backend = Logger.create(second.out().printStream(), second.err().printStream(), Level.VERBOSE, second.ansi());
         Logger captured;
         try (Console.Binding io = Console.bind(first);
              Logger.Binding logging = Logger.bind(backend)) {
-            captured = Logger.create();
+            captured = Logger.create(first.out().printStream(), first.err().printStream(), Logger.global().level(), first.ansi());
         }
         backend.level(Level.ERROR);
         try (Console.Binding io = Console.bind(second)) {
@@ -45,7 +45,7 @@ class ConsoleLoggerTest {
         }
         assertEquals("\033[31mfixed\033[m" + System.lineSeparator(), first.recorder().output());
         assertEquals("", second.recorder().output());
-        Logger independent = Logger.create(first.out(), first.err(), Level.INFO);
+        Logger independent = Logger.create(first.out().printStream(), first.err().printStream(), Level.INFO, first.out().ansi());
         captured.level(Level.DEBUG);
         assertNotSame(captured, independent);
         assertEquals(Level.INFO, independent.level());
@@ -53,42 +53,34 @@ class ConsoleLoggerTest {
     }
 
     @Test
-    void adapterCapturesTheExplicitBackendAndKeepsItsMutableThreshold() throws Exception {
+    void adapterKeepsTheExplicitBackendAndItsMutableThreshold() throws Exception {
         Console first = console(false);
         Console second = console(true);
-        Logger backend = Logger.create(first, Level.WARN);
-        ConsoleOutput adapter;
-        try (Logger.Binding logging = Logger.bind(backend)) {
-            adapter = ConsoleOutput.logging(Logger.global(), Level.INFO);
-            assertSame(backend, Logger.capture(Logger.global()));
-        }
+        Logger backend = Logger.create(first.out().printStream(), first.err().printStream(), Level.WARN);
         try (Console.Binding io = Console.bind(second);
-             Logger.Binding logging = Logger.bind(Logger.create(second, Level.DEBUG));
-             OutputStream producer = adapter.outputStream()) {
-            adapter.println("hidden");
+             Logger.Binding logging = Logger.bind(
+                     Logger.create(second.out().printStream(), second.err().printStream(), Level.DEBUG));
+             OutputStream adapter = OutputStreams.lines((line, terminator) -> backend.info("%s", line))) {
+            ConsoleOutput output = ConsoleOutput.create(adapter);
+            output.println("hidden");
             backend.level(Level.INFO);
-            producer.write("$(blue literal) 100%\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            output.println("$(blue literal) 100%");
         }
         assertEquals("literal 100%" + System.lineSeparator(), first.recorder().output());
         assertEquals("", second.recorder().output());
     }
 
     @Test
-    void defaultAdapterCapturesFixedOutputsAndLevelBeforeConsoleRebinding() {
-        Console first = console(false);
+    void processLoggerDoesNotWriteIntoAConsoleBoundToItsLineAdapter() throws Exception {
         Level saved = Logger.global().level();
-        ConsoleOutput adapter;
-        try {
+        try (OutputStream adapter = OutputStreams.lines((line, terminator) -> Logger.global().info("%s", line));
+             Logger.Recorder lines = Logger.recorder(Level.INFO).start()) {
             Logger.global().level(Level.INFO);
-            try (Console.Binding io = Console.bind(first)) {
-                adapter = ConsoleOutput.logging(Logger.global(), Level.INFO);
-            }
-            Logger.global().level(Level.ERROR);
-            Console adapted = Console.builder().output(adapter).error(adapter).build();
-            try (Console.Binding io = Console.bind(adapted)) {
+            Console console = Console.builder().output(adapter).build();
+            try (Console.Binding io = Console.bind(console)) {
                 Console.global().out().println("no cycle");
             }
-            assertEquals("no cycle" + System.lineSeparator(), first.recorder().output());
+            assertEquals("no cycle" + System.lineSeparator(), lines.output());
         } finally {
             Logger.global().level(saved);
         }
@@ -97,7 +89,7 @@ class ConsoleLoggerTest {
     @Test
     void loggerRecorderAndConsoleRecorderCaptureTheirOwnTrafficExactlyOnce() {
         Console console = console(false);
-        Logger backend = Logger.create(console, Level.WARN);
+        Logger backend = Logger.create(console.out().printStream(), console.err().printStream(), Level.WARN, console.ansi());
         try (Console.Binding io = Console.bind(console);
              Logger.Binding logging = Logger.bind(backend);
              Logger.Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
@@ -106,7 +98,8 @@ class ConsoleLoggerTest {
             Logger.global().warn("visible");
             assertEquals("hidden" + System.lineSeparator() + "WARNING: visible" + System.lineSeparator(), recorder.output());
         }
-        assertEquals("channel" + System.lineSeparator() + "WARNING: visible" + System.lineSeparator(), console.recorder().output());
+        assertEquals("channel" + System.lineSeparator() + "WARNING: visible" + System.lineSeparator(),
+                console.recorder().output());
     }
 
     private static Console console(boolean ansi) {

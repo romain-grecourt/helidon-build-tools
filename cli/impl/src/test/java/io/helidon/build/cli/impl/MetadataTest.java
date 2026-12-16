@@ -31,6 +31,7 @@ import io.helidon.build.cli.impl.TestMetadata.TestVersion;
 import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -727,7 +728,7 @@ class MetadataTest {
         TestContext(TestVersion version) {
             THREAD_LOCAL.get().push(Config.userConfig());
             recorder = Logger.recorder(Level.DEBUG);
-            log = Logger.create().level(Level.DEBUG);
+            log = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.DEBUG, AnsiState.enabled());
             userConfig = UserConfig.create(ensureDirectory(unique(CWD, "config")));
             server = new MetadataServer(version, false);
             Config.setUserHome(userConfig.homeDir());

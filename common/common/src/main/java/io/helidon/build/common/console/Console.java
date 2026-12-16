@@ -15,22 +15,21 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.Reader;
 
 import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.ansi.PlainText;
 
 /**
- * Coordinated input, output, and rendering for one execution context.
+ * Input, output, and rendering for one execution context.
  */
 public interface Console {
 
     /**
      * System property configuring process ANSI output.
      */
-    String ANSI_PROPERTY = "io.helidon.build.ansi";
+    String ANSI_PROPERTY = AnsiState.PROPERTY;
 
     /**
      * Get the stable, dynamically forwarding process console.
@@ -62,7 +61,7 @@ public interface Console {
     }
 
     /**
-     * Get coordinated input.
+     * Get the selected input channel.
      *
      * @return input
      */
@@ -90,10 +89,8 @@ public interface Console {
     boolean ansi();
 
     /**
-     * Get a console for use independently of later bindings or rendering configuration changes.
-     * Fixed consoles return themselves. Dynamic implementations must override this method to
-     * capture their selection and settings. The process fallback captures ANSI mode while sharing
-     * input and output destinations.
+     * Resolve the console for use independently of later bindings.
+     * The process console retains its live ANSI policy.
      *
      * @return detached console
      */
@@ -155,23 +152,7 @@ public interface Console {
         Builder from(Console source);
 
         /**
-         * Set borrowed input.
-         *
-         * @param value input stream
-         * @return this builder
-         */
-        Builder input(InputStream value);
-
-        /**
-         * Set borrowed character input, encoded as UTF-8 for raw consumers.
-         *
-         * @param value reader
-         * @return this builder
-         */
-        Builder input(Reader value);
-
-        /**
-         * Share coordinated input.
+         * Set console input.
          *
          * @param value input
          * @return this builder

@@ -15,6 +15,7 @@
  */
 package io.helidon.build.common;
 
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,9 +50,7 @@ public final class ProcessMonitor {
     private Console console;
     private Logger logger;
     private volatile Process process;
-    private volatile IOException inputFailure;
-    private volatile boolean inputReleased;
-    private volatile InputStream input;
+    private Closeable outputResource;
     private Pipe output;
     private Pipe error;
     private boolean exited;
@@ -62,6 +61,7 @@ public final class ProcessMonitor {
         console = builder.console;
         beforeShutdown = builder.beforeShutdown;
         afterShutdown = builder.afterShutdown;
+        outputResource = builder.outputResource;
     }
 
     /**
@@ -101,24 +101,23 @@ public final class ProcessMonitor {
         if (process != null) {
             throw new IllegalStateException("already started");
         }
-        console = console.detach();
-        logger = Logger.current();
+        try {
+            console = console.detach();
+            logger = Logger.current();
+        } catch (RuntimeException e) {
+            closeOutputResource(e);
+            throw e;
+        }
         try (Console.Binding ignored = Console.bind(console);
              Logger.Binding logging = Logger.bind(logger)) {
-            if (description != null) {
-                console.out().renderLine(description);
-            }
-            Logger.global().debug("Executing command: %s", String.join(" ", builder.command()));
             try {
+                if (description != null) {
+                    console.out().renderLine(description);
+                }
+                Logger.global().debug("Executing command: %s", String.join(" ", builder.command()));
                 if (builder.redirectInput() == ProcessBuilder.Redirect.PIPE) {
-                    if (console.in().inheritable()) {
-                        builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
-                    } else if (console.in().exhausted()) {
-                        File nullDevice = new File(File.separatorChar == '\\' ? "NUL" : "/dev/null");
-                        builder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
-                    } else {
-                        input = console.in().stream();
-                    }
+                    File nullDevice = new File(File.separatorChar == '\\' ? "NUL" : "/dev/null");
+                    builder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
                 }
                 builder.redirectOutput(ProcessBuilder.Redirect.PIPE);
                 builder.redirectError(ProcessBuilder.Redirect.PIPE);
@@ -126,68 +125,34 @@ public final class ProcessMonitor {
                 output = new Pipe(process.getInputStream(), console.out().outputStream(), stopping);
                 error = new Pipe(process.getErrorStream(), console.err().outputStream(), stopping);
                 Logger.global().debug("Process ID: %d", process.pid());
-                if (input != null) {
-                    Thread forwarding = new Thread(this::forwardInput, "process-input-" + process.pid());
-                    forwarding.setDaemon(true);
-                    forwarding.start();
-                }
                 MonitorThread.INSTANCE.register(this);
             } catch (IOException | RuntimeException e) {
-                releaseInput();
                 if (process != null) {
                     process.toHandle().destroyForcibly();
                 }
                 Pipe.abort(output, e);
                 Pipe.abort(error, e);
+                closeOutputResource(e);
                 throw e;
             }
             return this;
         }
     }
 
-    private void forwardInput() {
-        try (Console.Binding ignored = Console.bind(console);
-             Logger.Binding logging = Logger.bind(logger)) {
-            try (OutputStream destination = process.getOutputStream()) {
-                byte[] bytes = new byte[8192];
-                while (!inputReleased) {
-                    int count;
-                    try {
-                        count = input.read(bytes);
-                    } catch (IOException e) {
-                        if (!inputReleased && process.isAlive()) {
-                            inputFailure = e;
-                            stopping.set(true);
-                            process.toHandle().destroy();
-                        }
-                        break;
-                    }
-                    if (count < 0 || inputReleased) {
-                        break;
-                    }
-                    try {
-                        destination.write(bytes, 0, count);
-                        destination.flush();
-                    } catch (IOException e) {
-                        // the child may stop accepting input before it exits
-                        break;
-                    }
-                }
-            } catch (IOException ignoredFailure) {
-                // child exit may already have closed its stdin pipe
-            } finally {
-                releaseInput();
-            }
+    private void closeOutputResource() throws IOException {
+        Closeable resource = outputResource;
+        outputResource = null;
+        if (resource != null) {
+            resource.close();
         }
     }
 
-    private synchronized void releaseInput() {
-        inputReleased = true;
-        if (input != null) {
-            try {
-                input.close();
-            } catch (IOException e) {
-                inputFailure = e;
+    private void closeOutputResource(Throwable failure) {
+        try {
+            closeOutputResource();
+        } catch (IOException | RuntimeException e) {
+            if (e != failure) {
+                failure.addSuppressed(e);
             }
         }
     }
@@ -234,7 +199,7 @@ public final class ProcessMonitor {
     }
 
     /**
-     * Stop the process and release input without waiting on its borrowed source.
+     * Stop the process and finish draining its output.
      *
      * @return this monitor
      */
@@ -243,7 +208,6 @@ public final class ProcessMonitor {
             throw new IllegalStateException("not started");
         }
         stopping.set(true);
-        releaseInput();
         process.toHandle().destroy();
         try {
             try {
@@ -307,6 +271,7 @@ public final class ProcessMonitor {
         private Console console = Console.global();
         private Runnable beforeShutdown;
         private Runnable afterShutdown;
+        private Closeable outputResource;
 
         private Builder() {
         }
@@ -363,6 +328,17 @@ public final class ProcessMonitor {
          */
         public Builder afterShutdown(Runnable value) {
             afterShutdown = Objects.requireNonNull(value);
+            return this;
+        }
+
+        /**
+         * Close an owned output adapter after the child output is drained, or on launch or I/O failure.
+         *
+         * @param resource owned output adapter
+         * @return this builder
+         */
+        public Builder closeAfterOutput(Closeable resource) {
+            outputResource = Objects.requireNonNull(resource);
             return this;
         }
 
@@ -532,10 +508,6 @@ public final class ProcessMonitor {
                     monitor.output.freeze();
                     monitor.error.freeze();
                     monitor.exited = true;
-                    try (Console.Binding ignored = Console.bind(monitor.console);
-                         Logger.Binding logging = Logger.bind(monitor.logger)) {
-                        monitor.releaseInput();
-                    }
                 }
                 boolean work = monitor.output.tick(monitor.console, monitor.logger);
                 work |= monitor.error.tick(monitor.console, monitor.logger);
@@ -547,9 +519,7 @@ public final class ProcessMonitor {
                         } finally {
                             monitor.error.finish();
                         }
-                        if (monitor.inputFailure != null) {
-                            throw monitor.inputFailure;
-                        }
+                        monitor.closeOutputResource();
                     }
                     remove(monitor);
                     monitor.exitFuture.complete(null);
@@ -559,10 +529,10 @@ public final class ProcessMonitor {
             } catch (Throwable e) {
                 try (Console.Binding ignored = Console.bind(monitor.console);
                      Logger.Binding logging = Logger.bind(monitor.logger)) {
-                    monitor.releaseInput();
                     monitor.process.toHandle().destroyForcibly();
                     Pipe.abort(monitor.output, e);
                     Pipe.abort(monitor.error, e);
+                    monitor.closeOutputResource(e);
                     remove(monitor);
                     monitor.exitFuture.completeExceptionally(e);
                     return true;

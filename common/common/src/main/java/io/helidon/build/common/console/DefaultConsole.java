@@ -15,9 +15,7 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.Reader;
 import java.util.Objects;
 
 final class DefaultConsole implements Console {
@@ -79,29 +77,17 @@ final class DefaultConsole implements Console {
         @Override
         public Builder from(Console source) {
             Console console = Objects.requireNonNull(source).detach();
-            input = console.in().unwrap();
-            output = console.out().unwrap();
-            error = console.err().unwrap();
+            input = console.in();
+            output = console.out();
+            error = console.err();
             ansi(console.ansi());
             recorder = console.recorder();
             return this;
         }
 
         @Override
-        public Builder input(InputStream value) {
-            input = ConsoleInput.create(Objects.requireNonNull(value));
-            return this;
-        }
-
-        @Override
-        public Builder input(Reader value) {
-            input = ConsoleInput.create(new ReaderStream(Objects.requireNonNull(value)));
-            return this;
-        }
-
-        @Override
         public Builder input(ConsoleInput value) {
-            input = Objects.requireNonNull(value).unwrap();
+            input = Objects.requireNonNull(value);
             return this;
         }
 
@@ -113,7 +99,7 @@ final class DefaultConsole implements Console {
 
         @Override
         public Builder output(ConsoleOutput value) {
-            output = Objects.requireNonNull(value).unwrap();
+            output = Objects.requireNonNull(value);
             return this;
         }
 
@@ -125,7 +111,7 @@ final class DefaultConsole implements Console {
 
         @Override
         public Builder error(ConsoleOutput value) {
-            error = Objects.requireNonNull(value).unwrap();
+            error = Objects.requireNonNull(value);
             return this;
         }
 

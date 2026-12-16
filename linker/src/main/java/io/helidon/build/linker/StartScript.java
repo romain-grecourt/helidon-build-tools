@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,6 +37,7 @@ import java.util.stream.IntStream;
 
 import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OSType;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
@@ -132,33 +134,31 @@ public class StartScript {
         Logger.global().debug("Commands: %s", command.toString());
         processBuilder.command(command);
         processBuilder.directory(root.toFile());
-        ProcessMonitor monitor = ProcessMonitor.builder()
-                .processBuilder(processBuilder)
-                .console(Console.builder()
-                        .from(console)
-                        .output(console.out().lines(line -> true, transform))
-                        .error(console.err().lines(line -> true, transform))
-                        .recorder(ConsoleRecorder.create())
-                        .build())
-                .build();
-        try {
-            monitor.execute(maxAppStartSeconds, TimeUnit.SECONDS);
-            checkWindowsExecutionPolicyError(monitor, false);
+        ConsoleRecorder recorder = ConsoleRecorder.create();
+        Console destination = Console.builder().from(console).recorder(recorder).build();
+        try (OutputStream out = OutputStreams.lines(destination.out().outputStream(), line -> true, transform);
+             OutputStream err = OutputStreams.lines(destination.err().outputStream(), line -> true, transform)) {
+            ProcessMonitor.builder()
+                    .processBuilder(processBuilder)
+                    .console(Console.builder().from(destination).recorder(ConsoleRecorder.empty()).output(out).error(err).build())
+                    .build()
+                    .execute(maxAppStartSeconds, TimeUnit.SECONDS);
         } catch (ProcessMonitor.ProcessFailedException e) {
-            checkWindowsExecutionPolicyError(e.monitor(), true);
+            checkWindowsExecutionPolicyError(recorder, true);
             throw new RuntimeException(e);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+        checkWindowsExecutionPolicyError(recorder, false);
     }
 
-    private void checkWindowsExecutionPolicyError(ProcessMonitor monitor, boolean failed) {
+    private void checkWindowsExecutionPolicyError(ConsoleRecorder recorder, boolean failed) {
         if (CURRENT_OS == OSType.Windows) {
 
             // We might have silently failed (but with warnings), and we have to deal with output that
             // is split across lines, so join stderr output
 
-            String stdErr = String.join(" ", monitor.stdErr());
+            String stdErr = String.join(" ", recorder.stdErr());
             if (failed || stdErr.contains("FullyQualifiedErrorId")) {
 
                 // Add help message if this is the execution policy error

@@ -18,6 +18,7 @@ package io.helidon.build.maven.archetype;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
@@ -40,11 +41,11 @@ import io.helidon.build.archetype.engine.v2.ScriptCompiler;
 import io.helidon.build.archetype.engine.v2.Variations;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Maps;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.PathFinder;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.plugin.MavenArtifact;
 import io.helidon.build.maven.archetype.config.Validation;
@@ -535,15 +536,13 @@ public class IntegrationTestMojo extends AbstractMojo {
                             "--url", cliDataDirectory.toURI().toString()),
                     Lists.map(values.entrySet(), e -> "-D" + e));
             Logger.global().info("Executing: %s", String.join(" ", cmd));
-            ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder(cmd))
-                    .console(Console.builder()
-                            .from(console)
-                            .output(ConsoleOutput.logging(logger, Logger.Level.DEBUG))
-                            .error(console.err())
-                            .build())
-                    .build()
-                    .execute(1, TimeUnit.DAYS);
+            try (OutputStream output = OutputStreams.lines((line, terminator) -> logger.debug("%s", line))) {
+                ProcessMonitor.builder()
+                        .processBuilder(new ProcessBuilder(cmd))
+                        .console(Console.builder().from(console).output(output).build())
+                        .build()
+                        .execute(1, TimeUnit.DAYS);
+            }
         } catch (ProcessException | InterruptedException e) {
             throw new RuntimeException(e);
         }

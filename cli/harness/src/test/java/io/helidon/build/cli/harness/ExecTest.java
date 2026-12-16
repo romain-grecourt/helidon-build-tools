@@ -15,16 +15,15 @@
  */
 package io.helidon.build.cli.harness;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.io.StringReader;
 
 import io.helidon.build.cli.harness.CommandContext.ExitStatus;
 import io.helidon.build.cli.harness.CommandModel.KeyValueInfo;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 
 import org.junit.jupiter.api.Test;
 
@@ -95,7 +94,7 @@ class ExecTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Console console = Console.builder()
-                .input(new BufferedReader(new StringReader("")))
+                .input(ConsoleInput.empty())
                 .output(new PrintStream(out, false, UTF_8))
                 .error(new PrintStream(err, false, UTF_8))
                 .ansi(ansi)

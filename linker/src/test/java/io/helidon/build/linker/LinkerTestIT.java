@@ -72,7 +72,8 @@ class LinkerTestIT {
         Console console = Console.builder().recorder(ConsoleRecorder.create()).build();
         Linker linker = Linker.linker(config, console);
         Path jri;
-        try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.INFO))) {
+        try (Logger.Binding logging = Logger.bind(
+                Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO, console.ansi()))) {
             jri = linker.link();
             assertThat(console.recorder().stdOut(), containsString("Creating base image:"));
             assertThat(Logger.global().level(), is(Level.INFO));
@@ -105,7 +106,8 @@ class LinkerTestIT {
         Console caller = Console.builder().recorder(ConsoleRecorder.create()).build();
         Path jri;
         try (Console.Binding ignored = Console.bind(caller);
-             Logger.Binding logging = Logger.bind(Logger.create(caller, Level.ERROR))) {
+             Logger.Binding logging = Logger.bind(
+                     Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR, caller.ansi()))) {
             Linker linker = Linker.linker(config);
             jri = linker.link();
             assertThat(Logger.global().level(), is(Level.ERROR));

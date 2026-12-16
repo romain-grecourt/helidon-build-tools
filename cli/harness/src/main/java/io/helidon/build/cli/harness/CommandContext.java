@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 
 import io.helidon.build.cli.harness.CommandModel.CommandInfo;
 import io.helidon.build.common.Requirements;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.ansi.PlainText;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
@@ -400,11 +401,19 @@ public final class CommandContext {
         if (verbosity == Verbosity.NORMAL && properties.containsKey(Logger.LEVEL_PROPERTY)) {
             level = Level.valueOf(properties.getProperty(Logger.LEVEL_PROPERTY).toUpperCase(java.util.Locale.ROOT));
         }
-        console = Console.builder()
-                .from(source)
-                .ansi(ansi && !richTextDisabled())
-                .build();
-        logger = Logger.create(console, level);
+        ansi = ansi && !richTextDisabled();
+        if (!embedded && console == null) {
+            if (ansi) {
+                AnsiState.enable();
+            } else {
+                AnsiState.disable();
+            }
+            console = Console.global();
+            logger = Logger.global().level(level);
+        } else {
+            console = Console.builder().from(source).ansi(ansi).build();
+            logger = Logger.create(console.out().printStream(), console.err().printStream(), level, ansi);
+        }
         outputInitialized = true;
     }
 

@@ -18,6 +18,7 @@ package io.helidon.build.javadoc;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
@@ -43,12 +44,14 @@ import java.util.stream.Stream;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.OSType;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
 import io.helidon.build.common.RingBuffer;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenModel;
@@ -491,15 +494,15 @@ public class JavadocMojo extends AbstractMojo {
 
             try {
                 RingBuffer<String> lines = new RingBuffer<>(10);
-                ProcessMonitor.builder()
-                        .processBuilder(new ProcessBuilder(cmd))
-                        .console(Console.builder()
-                                .from(console)
-                                .output(console.out().lines(lines::add, line -> line))
-                                .error(console.err().lines(lines::add, line -> line))
-                                .build())
-                        .build()
-                        .execute(1, TimeUnit.DAYS);
+                try (OutputStream out = OutputStreams.lines(console.out().outputStream(), lines::add, line -> line);
+                     OutputStream err = OutputStreams.lines(console.err().outputStream(), lines::add, line -> line)) {
+                    ProcessMonitor.builder()
+                            .processBuilder(new ProcessBuilder(cmd))
+                            .console(Console.builder().from(console)
+                                    .recorder(ConsoleRecorder.empty()).output(out).error(err).build())
+                            .build()
+                            .execute(1, TimeUnit.DAYS);
+                }
                 if (failOnWarnings) {
                     for (String line : lines) {
                         if (line.matches("\\d+ warnings?")) {

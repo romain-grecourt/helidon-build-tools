@@ -32,7 +32,9 @@ import io.helidon.build.archetype.engine.v2.InputResolver.InteractiveResolver;
 import io.helidon.build.archetype.engine.v2.InputResolver.InvalidInputException;
 import io.helidon.build.archetype.engine.v2.Node.Visitor;
 import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
+import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -85,14 +87,14 @@ class InputResolverTest {
     @Test
     void interactiveResolversObserveTheAmbientLoggerLevel() {
         Console console = Console.builder()
-                .input(new StringReader("invalid\nyes\ninvalid\nyes\n"))
+                .input(ConsoleInput.create(InputStreams.utf8(new StringReader("invalid\nyes\ninvalid\nyes\n"))))
                 .recorder(ConsoleRecorder.create())
                 .build();
         Context first = new Context();
         Context second = new Context();
         InteractiveResolver firstResolver = new InteractiveResolver(first, console);
         InteractiveResolver secondResolver = new InteractiveResolver(second, console);
-        Logger logger = Logger.create(console, Level.DEBUG);
+        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG, console.ansi());
         try (Logger.Binding logging = Logger.bind(logger)) {
             Node node = step("step", inputBoolean("choice"));
             ScriptInvoker.invoke(node, first, firstResolver);
@@ -107,7 +109,7 @@ class InputResolverTest {
     @Test
     void testStandalonePromptsIgnoreAmbientConsole() throws IOException {
         Console ambient = Console.builder()
-                .input(new StringReader("ambient\n"))
+                .input(ConsoleInput.create(InputStreams.utf8(new StringReader("ambient\n"))))
                 .ansi(true)
                 .recorder(ConsoleRecorder.create())
                 .build();
@@ -607,7 +609,7 @@ class InputResolverTest {
         context.externalDefaults(Map.of("text-input3", "value2"));
 
         List<Node> steps = new ArrayList<>();
-        Console console = Console.builder().input(new StringReader("")).build();
+        Console console = Console.builder().input(ConsoleInput.empty()).build();
         ScriptInvoker.invoke(step, context, new InteractiveResolver(context, console) {
             @Override
             protected void onVisitStep(Node step) {
@@ -667,7 +669,7 @@ class InputResolverTest {
 
     static Context prompt(Node node, String userInput, Context context) {
         Console console = Console.builder()
-                .input(new StringReader(userInput == null ? "" : userInput))
+                .input(ConsoleInput.create(InputStreams.utf8(new StringReader(userInput == null ? "" : userInput))))
                 .build();
         ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
         return context;
@@ -676,7 +678,7 @@ class InputResolverTest {
     private static String promptOutput(Node node, boolean ansi) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         Console console = Console.builder()
-                .input(new StringReader(System.lineSeparator()))
+                .input(ConsoleInput.create(InputStreams.utf8(new StringReader(System.lineSeparator()))))
                 .output(output)
                 .error(output)
                 .ansi(ansi)

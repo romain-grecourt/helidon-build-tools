@@ -21,6 +21,8 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 
+import io.helidon.build.common.InputStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.Logger.Recorder;
@@ -105,7 +107,8 @@ class ConsoleChannelsTest {
     @Test
     void testScopedLogSnapshotsRendererAndLevel() {
         Fixture fixture = fixture(true, "");
-        Logger log = Logger.create(fixture.console, Level.WARN);
+        Logger log = Logger.create(fixture.console.out().printStream(), fixture.console.err().printStream(),
+                Level.WARN, fixture.console.ansi());
 
         AnsiState.disable();
         Logger.global().level(Level.DEBUG);
@@ -123,7 +126,8 @@ class ConsoleChannelsTest {
     @Test
     void testEachLogEntryUsesOneWrite() {
         Fixture fixture = fixture(false, "");
-        Logger logger = Logger.create(fixture.console, Level.INFO);
+        Logger logger = Logger.create(fixture.console.out().printStream(), fixture.console.err().printStream(),
+                Level.INFO, fixture.console.ansi());
 
         logger.info("information");
         logger.warn("warning");
@@ -222,7 +226,7 @@ class ConsoleChannelsTest {
         TrackingOutputStream errBuffer = new TrackingOutputStream();
         Console console = Console.builder()
                 .from(Console.global())
-                .input(new BufferedReader(new StringReader("")))
+                .input(ConsoleInput.empty())
                 .output(outBuffer)
                 .error(errBuffer)
                 .build();
@@ -233,7 +237,7 @@ class ConsoleChannelsTest {
         TrackingOutputStream outBuffer = new TrackingOutputStream();
         TrackingOutputStream errBuffer = new TrackingOutputStream();
         Console console = Console.builder()
-                .input(new BufferedReader(new StringReader(input)))
+                .input(ConsoleInput.create(InputStreams.utf8(new BufferedReader(new StringReader(input)))))
                 .output(outBuffer)
                 .error(errBuffer)
                 .ansi(enabled)

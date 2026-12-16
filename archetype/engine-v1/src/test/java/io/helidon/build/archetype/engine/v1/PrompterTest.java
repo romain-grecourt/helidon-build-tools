@@ -22,7 +22,9 @@ import java.io.StringReader;
 import java.util.List;
 import java.util.function.Predicate;
 
+import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 
 import org.junit.jupiter.api.Test;
 
@@ -75,7 +77,7 @@ class PrompterTest {
     private static Prompter prompter(String input, ByteArrayOutputStream output) {
         PrintStream stream = new PrintStream(output, false, UTF_8);
         return new Prompter(Console.builder()
-                .input(new BufferedReader(new StringReader(input)))
+                .input(ConsoleInput.create(InputStreams.utf8(new BufferedReader(new StringReader(input)))))
                 .output(stream)
                 .error(stream)
                 .ansi(false)

@@ -19,14 +19,16 @@ import java.io.PrintStream;
 import java.io.StringReader;
 import java.util.List;
 
-import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
+import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 
 import org.codehaus.plexus.logging.console.ConsoleLogger;
 import org.junit.jupiter.api.Test;
@@ -55,7 +57,8 @@ class MavenConsoleTest {
         }
         Logger created;
         try (Console.Binding ignored = Console.bind(console)) {
-            created = Logger.create(Console.global(), Level.DEBUG);
+            created = Logger.create(Console.global().out().printStream(), Console.global().err().printStream(),
+                    Level.DEBUG, Console.global().ansi());
         }
         IllegalStateException failure = new IllegalStateException("failure");
         try (Logger.Binding logging = Logger.bind(diagnostics);
@@ -157,15 +160,16 @@ class MavenConsoleTest {
         org.codehaus.plexus.logging.Logger nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
         Logger diagnostics = diagnostics(nativeLogger);
         when(nativeLogger.isDebugEnabled()).thenReturn(true);
-        Console original = Console.builder().input(new StringReader("first\n"))
+        Console original = Console.builder().input(ConsoleInput.create(InputStreams.utf8(new StringReader("first\n"))))
                 .ansi(true).recorder(ConsoleRecorder.create()).build();
-        Console receiving = Console.builder().input(new StringReader("second\n"))
+        Console receiving = Console.builder().input(ConsoleInput.create(InputStreams.utf8(new StringReader("second\n"))))
                 .recorder(ConsoleRecorder.create()).build();
         MavenConsole console;
         try (Console.Binding ignored = Console.bind(original)) {
             console = new MavenConsole(nativeLogger);
         }
-        Logger detached = Logger.create(console, diagnostics.level());
+        Logger detached = Logger.create(console.out().printStream(), console.err().printStream(),
+                diagnostics.level(), console.ansi());
         try (Console.Binding ignored = Console.bind(receiving)) {
             assertSame(console, console.detach());
             assertSame(diagnostics, diagnostics);
@@ -187,11 +191,13 @@ class MavenConsoleTest {
         ConsoleLogger nativeLogger = new ConsoleLogger(org.codehaus.plexus.logging.Logger.LEVEL_WARN, "test");
         Logger diagnostics = diagnostics(nativeLogger);
         Console console = new MavenConsole(nativeLogger);
-        Logger first = Logger.create(console, diagnostics.level());
-        Logger second = Logger.create(console, first.level());
+        Logger first = Logger.create(console.out().printStream(), console.err().printStream(),
+                diagnostics.level(), console.ansi());
+        Logger second = Logger.create(console.out().printStream(), console.err().printStream(), first.level(), console.ansi());
         assertNotSame(diagnostics, first);
         assertNotSame(first, second);
-        assertNotSame(first, Logger.create(console, diagnostics.level()));
+        assertNotSame(first, Logger.create(console.out().printStream(), console.err().printStream(),
+                diagnostics.level(), console.ansi()));
         assertEquals(Level.WARN, first.level());
         first.level(Level.VERBOSE);
         second.level(Level.ERROR);
@@ -239,7 +245,9 @@ class MavenConsoleTest {
         }
         Console receiving = Console.builder().recorder(ConsoleRecorder.create()).build();
         try (Console.Binding io = Console.bind(receiving);
-             Logger.Binding logging = Logger.bind(Logger.create(receiving, Level.ERROR))) {
+             Logger.Binding logging = Logger.bind(
+                     Logger.create(receiving.out().printStream(), receiving.err().printStream(),
+                                   Level.ERROR, receiving.ansi()))) {
             monitor.waitForCompletion(10, TimeUnit.SECONDS);
         }
         verify(nativeLogger).warn("WARNING: callback child");

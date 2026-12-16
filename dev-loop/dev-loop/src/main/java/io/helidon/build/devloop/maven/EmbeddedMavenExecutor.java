@@ -21,7 +21,7 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildMonitor;
 
@@ -37,8 +37,6 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
     private static final String MAVEN_CLI_CLASS_NAME = "org.apache.maven.cli.MavenCli";
     private static final String DO_MAIN_METHOD_NAME = "doMain";
 
-    private final ConsoleOutput out;
-    private final ConsoleOutput err;
     private final boolean inheritLogging;
     private Streams streams;
 
@@ -46,8 +44,7 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor. All output is written to {@link BuildMonitor#stdOut()} and
-     * {@link BuildMonitor#stdErr()}.
+     * @param monitor The build monitor, which provides the output console.
      */
     public EmbeddedMavenExecutor(Path projectDir, BuildMonitor monitor) {
         this(projectDir, monitor, false);
@@ -64,8 +61,6 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
     public EmbeddedMavenExecutor(Path projectDir, BuildMonitor monitor, boolean inheritLogging) {
         super(projectDir, monitor);
         initialize();
-        this.out = monitor.stdOut();
-        this.err = monitor.stdErr();
         this.inheritLogging = inheritLogging;
     }
 
@@ -83,7 +78,7 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
         try {
             if (!inheritLogging && streams == null) {
                 // keep streams usable for incremental Maven goals after doMain returns
-                streams = new Streams(out, err);
+                streams = new Streams(monitor().console());
             }
             Object result = doMain.invoke(mavenCli, args, projectDirectory().toString(),
                     streams == null ? null : streams.out, streams == null ? null : streams.err);
@@ -125,10 +120,10 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
         private final PrintStream out;
         private final PrintStream err;
 
-        private Streams(ConsoleOutput out, ConsoleOutput err) {
-            this.out = out.printStream();
+        private Streams(Console console) {
+            this.out = console.out().printStream();
             try {
-                this.err = err.printStream();
+                this.err = console.err().printStream();
             } catch (RuntimeException | Error e) {
                 try (PrintStream ignored = this.out) {
                     throw e;

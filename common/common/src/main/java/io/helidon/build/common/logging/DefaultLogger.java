@@ -15,20 +15,18 @@
  */
 package io.helidon.build.common.logging;
 
+import java.io.PrintStream;
 import java.util.Objects;
-
-import io.helidon.build.common.console.ConsoleOutput;
+import java.util.function.BooleanSupplier;
 
 final class DefaultLogger extends BaseLogger {
-    private final Formatter outFormatter;
-    private final Formatter errFormatter;
+    private final BooleanSupplier ansi;
     private final DefaultWriter writer;
     private volatile Level level;
 
-    DefaultLogger(ConsoleOutput out, ConsoleOutput err, Level level) {
+    DefaultLogger(PrintStream out, PrintStream err, Level level, BooleanSupplier ansi) {
         this.level = Objects.requireNonNull(level);
-        this.outFormatter = Formatter.of(out.ansi());
-        this.errFormatter = Formatter.of(err.ansi());
+        this.ansi = ansi;
         this.writer = new DefaultWriter(out, err);
     }
 
@@ -45,8 +43,7 @@ final class DefaultLogger extends BaseLogger {
 
     @Override
     public String format(Level level, Throwable thrown, String message, Object... args) {
-        Formatter formatter = level.ordinal() < Level.WARN.ordinal() ? outFormatter : errFormatter;
-        return formatter.format(level, thrown, message, args);
+        return Formatter.of(ansi.getAsBoolean()).format(level, thrown, message, args);
     }
 
     @Override

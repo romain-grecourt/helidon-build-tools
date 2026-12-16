@@ -39,7 +39,7 @@ class MavenCommandTest {
         String property = System.getProperty(Logger.LEVEL_PROPERTY);
         Console console = Console.builder()
                 .build();
-        Logger scoped = Logger.create(console, Level.ERROR);
+        Logger scoped = Logger.create(console.out().printStream(), console.err().printStream(), Level.ERROR, console.ansi());
         try (Logger.Binding logging = Logger.bind(scoped)) {
             MavenCommand.Builder builder = MavenCommand.builder().directory(directory).console(console);
             scoped.level(Level.DEBUG);
@@ -61,7 +61,8 @@ class MavenCommandTest {
                 .ansi(false)
                 .build();
         List<String> command;
-        try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.WARN))) {
+        try (Logger.Binding logging = Logger.bind(
+                Logger.create(console.out().printStream(), console.err().printStream(), Level.WARN, console.ansi()))) {
             command = MavenCommand.builder().directory(directory).console(console)
                 .addArgument("-Dio.helidon.build.ansi=true")
                 .addArgument("-Djansi.force=true")

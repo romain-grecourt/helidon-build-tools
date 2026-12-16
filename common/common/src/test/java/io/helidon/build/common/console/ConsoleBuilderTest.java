@@ -18,6 +18,8 @@ package io.helidon.build.common.console;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.time.Duration;
@@ -33,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,13 +67,6 @@ class ConsoleBuilderTest {
             Object builder = consoleType.getMethod("builder").invoke(null);
             Object console = loader.loadClass(Console.Builder.class.getName()).getMethod("build").invoke(builder);
             assertEquals(false, consoleType.getMethod("ansi").invoke(console));
-            assertSame(console, consoleType.getMethod("detach").invoke(console));
-            Object input = consoleType.getMethod("in").invoke(console);
-            Class<?> inputType = loader.loadClass(ConsoleInput.class.getName());
-            assertEquals(true, inputType.getMethod("exhausted").invoke(input));
-            assertEquals(-1, inputType.getMethod("read").invoke(input));
-            Object output = consoleType.getMethod("out").invoke(console);
-            loader.loadClass(ConsoleOutput.class.getName()).getMethod("render", String.class).invoke(output, "$(red discarded)");
         } finally {
             System.setProperties(original);
         }
@@ -93,16 +87,14 @@ class ConsoleBuilderTest {
         URL classes = Console.class.getProtectionDomain().getCodeSource().getLocation();
         try (URLClassLoader loader = new URLClassLoader(new URL[]{classes}, ClassLoader.getPlatformClassLoader())) {
             System.setProperties(guarded);
-            Class<?> consoleType = loader.loadClass(Console.class.getName());
-            Object builder = consoleType.getMethod("builder").invoke(null);
-            Object console = loader.loadClass(Console.Builder.class.getName()).getMethod("build").invoke(builder);
             Class<?> loggerType = loader.loadClass(Logger.class.getName());
             Class<?> levelType = loader.loadClass(Level.class.getName());
             Class<?> outputType = loader.loadClass(ConsoleOutput.class.getName());
-            Object logger = loggerType.getMethod("create", consoleType, levelType)
-                    .invoke(null, console, levelType.getField("INFO").get(null));
-            Object output = outputType.getMethod("logging", loggerType, levelType)
-                    .invoke(null, logger, levelType.getField("INFO").get(null));
+            PrintStream discard = new PrintStream(OutputStream.nullOutputStream());
+            Object logger = loggerType.getMethod("create", PrintStream.class, PrintStream.class, levelType)
+                    .invoke(null, discard, discard, levelType.getField("INFO").get(null));
+            Object output = outputType.getMethod("create", OutputStream.class).invoke(null, discard);
+            loggerType.getMethod("info", String.class, Object[].class).invoke(logger, "diagnostic", new Object[0]);
             outputType.getMethod("println", String.class).invoke(output, "independent");
         } finally {
             System.setProperties(original);
@@ -119,7 +111,7 @@ class ConsoleBuilderTest {
             assertFalse(second.ansi());
             assertEquals("", second.recorder().output());
         }
-        assertNotSame(first.in(), second.in());
+        assertSame(first.in(), second.in());
         assertNotSame(first.out(), second.out());
         assertNotSame(first.err(), second.err());
         assertNotSame(first.out(), first.err());
@@ -127,8 +119,6 @@ class ConsoleBuilderTest {
             assertTimeoutPreemptively(Duration.ofSeconds(1), () -> assertEquals(-1, second.in().read()));
             assertEquals(-1, held.read());
         }
-        assertTrue(first.in().exhausted());
-        assertFalse(first.in().inheritable());
         first.out().print("discarded");
         second.err().print("discarded");
         assertEquals("", first.recorder().output());
@@ -141,13 +131,13 @@ class ConsoleBuilderTest {
         ByteArrayOutputStream firstError = new ByteArrayOutputStream();
         ConsoleRecorder recorder = ConsoleRecorder.create();
         Console.Builder builder = Console.builder()
-                .input(new ByteArrayInputStream("first".getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream("first".getBytes(UTF_8))))
                 .output(firstOutput)
                 .error(firstError)
                 .ansi(true)
                 .recorder(recorder);
         Console first = builder.build();
-        Console second = builder.input(InputStream.nullInputStream())
+        Console second = builder.input(ConsoleInput.empty())
                 .output(new ByteArrayOutputStream())
                 .error(new ByteArrayOutputStream())
                 .ansi(false)
@@ -212,7 +202,7 @@ class ConsoleBuilderTest {
         ConsoleRecorder recorder = ConsoleRecorder.create();
         Console console = Console.builder()
                 .from(source)
-                .input(new ByteArrayInputStream("replacement".getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream("replacement".getBytes(UTF_8))))
                 .output(out)
                 .error(err)
                 .ansi(false)
@@ -325,7 +315,7 @@ class ConsoleBuilderTest {
 
     private static Console source(boolean ansi, String input, ConsoleRecorder recorder) {
         return Console.builder()
-                .input(new ByteArrayInputStream(input.getBytes(UTF_8)))
+                .input(ConsoleInput.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
                 .ansi(ansi)
                 .recorder(recorder)
                 .build();

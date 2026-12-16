@@ -80,7 +80,8 @@ public final class BuildCommand extends BaseCommand {
                 HELIDON_CLI_PLUGIN_VERSION_PROPERTY,
                 cliVersion);
         MavenCommand.Builder builder = MavenCommand.builder()
-                                                   .addArgument("-Dhelidon.cli=true")
+                                                   .inheritInput()
+                                                    .addArgument("-Dhelidon.cli=true")
                                                    .addOptionalArgument(pluginVersionProperty)
                                                    .addOptionalArgument(cliPluginVersionProperty)
                                                    .addArguments(context.propertyArgs(true))

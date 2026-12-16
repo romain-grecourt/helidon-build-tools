@@ -17,6 +17,7 @@
 package io.helidon.build.linker;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -27,8 +28,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.OSType;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.javaExecutableInDir;
@@ -418,20 +421,16 @@ public final class ClassDataSharing {
                     .output(DEVNULL)
                     .error(DEVNULL)
                     .build();
-            ProcessMonitor.builder()
-                          .description(action)
-                          .processBuilder(processBuilder)
-                          .console(filteredConsole(destination))
-                          .build()
-                          .execute(maxWaitSeconds, TimeUnit.SECONDS);
-        }
-
-        private Console filteredConsole(Console destination) {
-            return Console.builder()
-                    .from(destination)
-                    .output(destination.out().lines(Builder::filter, line -> line))
-                    .error(destination.err().lines(Builder::filter, line -> line))
-                    .build();
+            try (OutputStream out = OutputStreams.lines(destination.out().outputStream(), Builder::filter, line -> line);
+                 OutputStream err = OutputStreams.lines(destination.err().outputStream(), Builder::filter, line -> line)) {
+                ProcessMonitor.builder()
+                        .description(action)
+                        .processBuilder(processBuilder)
+                        .console(Console.builder().from(destination)
+                                .recorder(ConsoleRecorder.empty()).output(out).error(err).build())
+                        .build()
+                        .execute(maxWaitSeconds, TimeUnit.SECONDS);
+            }
         }
 
         private static boolean filter(String line) {

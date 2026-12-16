@@ -233,7 +233,8 @@ public class BuildLoop {
                         try {
                             changed(ChangeType.SourceFile, changedTimeOf(sourceChanges).orElseThrow());
                             buildStarting(Incremental);
-                            project.incrementalBuild(sourceChanges, monitor.stdOut(), monitor.stdErr());
+                            Console buildConsole = monitor.console();
+                            project.incrementalBuild(sourceChanges, buildConsole.out(), buildConsole.err());
                             project.update(false);
                             buildSucceeded(Incremental);
                             ready();

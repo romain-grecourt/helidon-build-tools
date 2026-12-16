@@ -48,12 +48,13 @@ class PrintStreamsTest {
     }
 
     @Test
-    void uncheckedPrintStreamFinalizesItsEncoderAndRetainsSharedPartialLines() {
+    void uncheckedPrintStreamFinalizesItsEncoderAndRetainsSharedPartialLines() throws IOException {
         TrackingDestination destination = new TrackingDestination();
         Console base = Console.builder()
                 .output(destination)
                 .build();
-        ConsoleOutput output = base.out().lines(line -> true, line -> "[" + line + "]");
+        OutputStream lines = OutputStreams.lines(base.out().outputStream(), line -> true, line -> "[" + line + "]");
+        ConsoleOutput output = ConsoleOutput.create(lines);
         try (PrintStream adapter = output.printStream()) {
             adapter.print("é");
             adapter.print("\uD83D");
@@ -66,8 +67,8 @@ class PrintStreamsTest {
             assertEquals("[é🙂 100% %s]" + System.lineSeparator(), destination.toString(UTF_8));
         }
         assertEquals("[é🙂 100% %s]" + System.lineSeparator(), destination.toString(UTF_8));
-        output.println();
-        assertEquals("[é🙂 100% %s]" + System.lineSeparator() + "[tail]" + System.lineSeparator(),
+        lines.close();
+        assertEquals("[é🙂 100% %s]" + System.lineSeparator() + "[tail]",
                 destination.toString(UTF_8));
         assertFalse(destination.closed);
         base.out().print("usable");
@@ -161,14 +162,16 @@ class PrintStreamsTest {
     }
 
     @Test
-    void writeFailureLeavesTheSharedDestinationOpen() {
+    void writeFailureLeavesTheSharedDestinationOpen() throws IOException {
         FailingProducer destination = new FailingProducer();
         destination.writeFailure = new IOException("final write failed");
         ConsoleOutput output = Console.builder().output(destination).build().out();
-        PrintStream adapter = output.lines(line -> true, line -> line).printStream();
+        OutputStream lines = OutputStreams.lines(output.outputStream(), line -> true, line -> line);
+        PrintStream adapter = ConsoleOutput.create(lines).printStream();
         adapter.print("partial");
         assertSame(destination.writeFailure, assertThrows(UncheckedIOException.class, adapter::println).getCause());
         adapter.close();
+        lines.close();
         assertEquals(0, destination.closes);
     }
 
@@ -207,16 +210,15 @@ class PrintStreamsTest {
     }
 
     @Test
-    void printStreamsCaptureForwardingBindingsAndIndependentProducers() {
+    void printStreamsBorrowDestinationsSelectedFromEachBinding() {
         Console first = Console.builder().recorder(ConsoleRecorder.create()).build();
         Console second = Console.builder().recorder(ConsoleRecorder.create()).build();
-        ConsoleOutput output = Console.global().out();
         PrintStream held;
         try (Console.Binding ignored = Console.bind(first)) {
-            held = output.printStream();
+            held = Console.global().out().printStream();
             held.print("first ");
         }
-        try (Console.Binding ignored = Console.bind(second); PrintStream other = output.printStream()) {
+        try (Console.Binding ignored = Console.bind(second); PrintStream other = Console.global().out().printStream()) {
             held.println("held");
             other.println("second");
         }

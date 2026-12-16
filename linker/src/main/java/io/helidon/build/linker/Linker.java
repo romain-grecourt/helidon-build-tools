@@ -17,6 +17,7 @@
 package io.helidon.build.linker;
 
 import java.io.File;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -27,9 +28,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.spi.ToolProvider;
 
 import io.helidon.build.common.FileUtils;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -125,7 +128,9 @@ public final class Linker {
     public Path link() {
         try (Console.Binding ignored = Console.bind(console)) {
             if (standalone && config.verbose()) {
-                try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.DEBUG))) {
+                try (PrintStream out = console.out().printStream();
+                     PrintStream err = console.err().printStream();
+                     Logger.Binding logging = Logger.bind(Logger.create(out, err, Level.DEBUG, console.ansi()))) {
                     return doLink();
                 }
             }
@@ -346,13 +351,16 @@ public final class Linker {
                 List<String> command = new ArrayList<>(startCommand);
                 command.add(command.indexOf("-jar"), "-Dexit.on.started=!");
                 File root = config.jriDirectory().toFile();
-                try {
+                try (OutputStream output = OutputStreams.lines(console.out().outputStream(), line -> true, line -> "    " + line);
+                     OutputStream error = OutputStreams.lines(console.err().outputStream(),
+                             line -> true, line -> "    " + line)) {
                     ProcessMonitor.builder()
                             .processBuilder(new ProcessBuilder().command(command).directory(root))
                             .console(Console.builder()
                                     .from(console)
-                                    .output(console.out().lines(line -> true, line -> "    " + line))
-                                    .error(console.err().lines(line -> true, line -> "    " + line))
+                                    .recorder(ConsoleRecorder.empty())
+                                    .output(output)
+                                    .error(error)
                                     .build())
                             .build()
                             .execute(config.maxAppStartSeconds(), TimeUnit.SECONDS);

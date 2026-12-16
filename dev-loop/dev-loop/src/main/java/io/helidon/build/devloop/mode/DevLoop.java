@@ -23,7 +23,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildLoop;
@@ -175,13 +174,8 @@ public class DevLoop {
             }
 
         @Override
-        public ConsoleOutput stdOut() {
-            return console.out();
-        }
-
-        @Override
-        public ConsoleOutput stdErr() {
-            return console.err();
+        public Console console() {
+            return console;
         }
 
         private void header() {

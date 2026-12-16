@@ -20,8 +20,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
+import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -30,34 +35,26 @@ import org.junit.jupiter.api.Test;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleDetachmentTest {
     @Test
-    void globalSnapshotsKeepAnsiAcrossThreadsAndRootRecreation() throws Exception {
+    void processChannelsStayLiveAndScopedCopiesRetainSettingsAcrossThreads() throws Exception {
         Console root = GlobalConsole.current();
-        try {
-            AnsiState.enable();
-            Console detached = root.detach();
-            Console derived = Console.builder().from(detached).build();
-            AnsiState.disable();
+        AnsiState.enable();
+        Console scoped = Console.builder().from(root.detach()).build();
+        AnsiState.disable();
+        try (Console.Binding ignored = Console.bind(Console.global())) {
+            assertSame(root, GlobalConsole.current());
             assertFalse(root.ansi());
-            assertTrue(detached.ansi());
-            assertSame(root.in(), detached.in());
-            assertSame(detached, detached.detach());
-            CompletableFuture.runAsync(() -> {
-                Console other = GlobalConsole.current();
-                assertNotSame(root, other);
-            }).get();
-            try (Console.Binding ignored = Console.bind(console(false))) {
-            }
-            Console recreated = GlobalConsole.current();
-            assertNotSame(root, recreated);
-        } finally {
-            AnsiState.reset();
+            assertTrue(scoped.ansi());
         }
+        CompletableFuture.runAsync(() -> {
+            assertSame(root, Console.global().detach());
+            assertFalse(root.out().ansi());
+            assertTrue(scoped.out().ansi());
+        }).get(5, TimeUnit.SECONDS);
     }
 
     @Test
@@ -106,7 +103,8 @@ class ConsoleDetachmentTest {
                         assertSame(original.recorder(), captured.recorder());
                         captured.out().renderLine("$(red out)");
                         captured.err().renderLine("$(red err)");
-                        Logger.create(captured, Level.INFO).info("$(red log)");
+                        Logger.create(captured.out().printStream(), captured.err().printStream(), Level.INFO, captured.ansi())
+                                .info("$(red log)");
                     }
                 }
             }).get();
@@ -140,7 +138,8 @@ class ConsoleDetachmentTest {
             }
             try (Console.Binding ignored = Console.bind(receiving)) {
                 detached.out().renderLine("$(blue selected)");
-                Logger.create(detached, Level.INFO).info("$(blue logged)");
+                Logger.create(detached.out().printStream(), detached.err().printStream(), Level.INFO, detached.ansi())
+                        .info("$(blue logged)");
                 assertSame(selected.in(), detached.in());
             }
             assertEquals("\033[34mselected\033[m" + System.lineSeparator()
@@ -162,8 +161,8 @@ class ConsoleDetachmentTest {
         SelectingConsole custom = new SelectingConsole(selected);
         Console.Builder builder = Console.builder()
                 .from(custom);
-        Logger first = Logger.create(custom, Level.INFO);
-        Logger second = Logger.create(custom, Level.INFO);
+        Logger first = Logger.create(custom.out().printStream(), custom.err().printStream(), Level.INFO, custom.ansi());
+        Logger second = Logger.create(custom.out().printStream(), custom.err().printStream(), Level.INFO, custom.ansi());
         custom.select(receiving);
         Console derived = builder.build();
         assertEquals(Level.INFO, first.level());
@@ -185,20 +184,22 @@ class ConsoleDetachmentTest {
         for (boolean recordFirst : new boolean[]{true, false}) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
+            ConsoleRecorder recorder = ConsoleRecorder.create();
             Console destination = Console.builder()
                     .from(console(true))
                     .output(out)
                     .error(err)
+                    .recorder(recorder)
                     .build();
             Console selected = Console.builder()
                     .from(destination)
-                    .output(destination.out().lines(line -> !line.equals("drop"), line -> "[" + line + "]"))
-                    .error(destination.err().lines(line -> true, line -> "<" + line + ">"))
+                    .recorder(ConsoleRecorder.empty())
+                    .output(lineOutput(destination.out(), line -> !line.equals("drop"), line -> "[" + line + "]"))
+                    .error(lineOutput(destination.err(), line -> true, line -> "<" + line + ">"))
                     .build();
             SelectingConsole custom = new SelectingConsole(selected);
             Console recorded = Console.builder()
                     .from(recordFirst ? custom : custom.detach())
-                    .recorder(ConsoleRecorder.create())
                     .build();
             Console detached = recorded.detach();
             Console receiving = Console.builder()
@@ -209,7 +210,8 @@ class ConsoleDetachmentTest {
             try (Console.Binding ignored = Console.bind(receiving)) {
                 detached.out().renderLine("$(red kept)");
                 detached.out().renderLine("drop");
-                Logger.create(detached, Level.INFO).info("$(blue logged)");
+                Logger.create(detached.out().printStream(), detached.err().printStream(), Level.INFO, detached.ansi())
+                        .info("$(blue logged)");
                 try (OutputStream producer = detached.err().outputStream()) {
                     producer.write("é🙂\r\nlast".getBytes(UTF_8));
                 }
@@ -221,8 +223,8 @@ class ConsoleDetachmentTest {
             String expectedErr = "<é🙂>\r\n<last>" + System.lineSeparator();
             assertEquals(expectedOut, out.toString(UTF_8));
             assertEquals(expectedErr, err.toString(UTF_8));
-            assertEquals(expectedOut, recorded.recorder().stdOut());
-            assertEquals(expectedErr, recorded.recorder().stdErr());
+            assertEquals(expectedOut, recorder.stdOut());
+            assertEquals(expectedErr, recorder.stdErr());
             assertSame(recorded.recorder(), detached.recorder());
             assertSame(detached, detached.detach());
             assertEquals("", receiving.recorder().output());
@@ -250,7 +252,8 @@ class ConsoleDetachmentTest {
             detached = recorded.detach();
         }
         try (Console.Binding ignored = Console.bind(second)) {
-            Logger.create(detached, Level.INFO).info("$(blue captured)");
+            Logger.create(detached.out().printStream(), detached.err().printStream(), Level.INFO, detached.ansi())
+                    .info("$(blue captured)");
             recorded.out().renderLine("after");
         }
         String expected = "before" + System.lineSeparator() + "\033[34mcaptured\033[m" + System.lineSeparator()
@@ -279,7 +282,7 @@ class ConsoleDetachmentTest {
         };
         Console source = Console.builder()
                 .from(console(false))
-                .input(input)
+                .input(ConsoleInput.create(input))
                 .output(output)
                 .error(output)
                 .build();
@@ -301,7 +304,7 @@ class ConsoleDetachmentTest {
 
     private static Console console(boolean ansi) {
         return Console.builder()
-                .input(InputStream.nullInputStream())
+                .input(ConsoleInput.empty())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
                 .ansi(ansi)
@@ -343,5 +346,10 @@ class ConsoleDetachmentTest {
         public ConsoleRecorder recorder() {
             return selected.get().recorder();
         }
+    }
+
+    private static ConsoleOutput lineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
+        return ConsoleOutput.rendering(ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform)),
+                source::ansi);
     }
 }

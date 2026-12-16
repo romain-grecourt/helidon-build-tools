@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.Reader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -130,6 +131,58 @@ public final class InputStreams {
         };
     }
 
+
+    /**
+     * Read one UTF-8 line without reading beyond its LF terminator.
+     * A CR immediately before LF is removed.
+     *
+     * @param in input stream
+     * @return line, or null if EOF occurs before any bytes are read
+     * @throws IOException if reading fails
+     */
+    public static String readUtf8Line(InputStream in) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        int previous = -1;
+        int value;
+        while ((value = in.read()) != -1 && value != '\n') {
+            if (previous != -1) {
+                line.write(previous);
+            }
+            previous = value;
+        }
+        if (previous != -1 && (previous != '\r' || value == -1)) {
+            line.write(previous);
+        }
+        return value == -1 && previous == -1 ? null : line.toString(UTF_8);
+    }
+
+    /**
+     * Encode characters from a borrowed reader as UTF-8 bytes.
+     *
+     * @param reader borrowed reader
+     * @return UTF-8 input stream
+     */
+    public static InputStream utf8(Reader reader) {
+        return new ReaderStream(Objects.requireNonNull(reader));
+    }
+
+    /**
+     * Borrow an input stream. Closing the view leaves the underlying source open.
+     *
+     * @param source borrowed source
+     * @return independently closeable view
+     */
+    public static InputStream borrowed(InputStream source) {
+        return new java.io.FilterInputStream(Objects.requireNonNull(source)) {
+            @Override
+            public void close() throws IOException {
+                InputStream closed = InputStream.nullInputStream();
+                closed.close();
+                in = closed;
+            }
+        };
+    }
+
     private InputStreams() {
     }
 
@@ -169,6 +222,54 @@ public final class InputStreams {
         @Override
         public boolean markSupported() {
             return in.markSupported();
+        }
+    }
+
+    private static final class ReaderStream extends InputStream {
+        private final Reader reader;
+        private byte[] bytes = new byte[0];
+        private int offset;
+        private int pending = -1;
+
+        ReaderStream(Reader reader) {
+            this.reader = reader;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (offset == bytes.length) {
+                int ch = pending < 0 ? reader.read() : pending;
+                pending = -1;
+                if (ch < 0) {
+                    return -1;
+                }
+                String text = String.valueOf((char) ch);
+                if (Character.isHighSurrogate((char) ch)) {
+                    int next = reader.read();
+                    if (next >= 0 && Character.isLowSurrogate((char) next)) {
+                        text += (char) next;
+                    } else {
+                        pending = next;
+                    }
+                }
+                bytes = text.getBytes(UTF_8);
+                offset = 0;
+            }
+            return bytes[offset++] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] target, int start, int length) throws IOException {
+            Objects.checkFromIndexSize(start, length, target.length);
+            if (length == 0) {
+                return 0;
+            }
+            int value = read();
+            if (value < 0) {
+                return -1;
+            }
+            target[start] = (byte) value;
+            return 1;
         }
     }
 }

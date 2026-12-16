@@ -17,6 +17,7 @@
 package io.helidon.build.devloop.mode;
 
 import java.io.File;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -24,8 +25,10 @@ import java.util.stream.Collectors;
 
 import io.helidon.build.common.JavaProcessBuilder;
 import io.helidon.build.common.OSType;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.devloop.Project;
@@ -181,16 +184,18 @@ public class ProjectExecutor {
             console.out().println();
             console.out().flush();
             TerminalControl terminalControl = new TerminalControl(console);
+            ConsoleOutput destination = console.err();
+            OutputStream error = OutputStreams.lines((line, terminator) -> {
+                observeStdErr(line);
+                destination.print(line + terminator);
+            }, destination::flush, () -> { });
             processMonitor = ProcessMonitor.builder()
                     .processBuilder(processBuilder)
                     .afterShutdown(terminalControl::reset)
+                    .closeAfterOutput(error)
                     .console(Console.builder()
                             .from(console)
-                            .error(console.err()
-                                    .lines(line -> {
-                                        observeStdErr(line);
-                                        return true;
-                                    }, line -> line))
+                            .error(error)
                             .recorder(ConsoleRecorder.create())
                             .build())
                     .build()

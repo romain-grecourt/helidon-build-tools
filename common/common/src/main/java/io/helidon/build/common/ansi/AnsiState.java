@@ -13,34 +13,53 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.helidon.build.common.console;
+package io.helidon.build.common.ansi;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-final class AnsiState {
+/**
+ * Process-wide ANSI rendering policy.
+ */
+public final class AnsiState {
+    /** System property controlling process ANSI output. */
+    public static final String PROPERTY = "io.helidon.build.ansi";
     private static final AtomicInteger ANSI = new AtomicInteger();
 
     private AnsiState() {
     }
 
-    static void enable() {
+    /**
+     * Enable ANSI rendering.
+     */
+    public static void enable() {
         ANSI.set(1);
     }
 
-    static void disable() {
+    /**
+     * Disable ANSI rendering.
+     */
+    public static void disable() {
         ANSI.set(2);
     }
 
-    static void reset() {
+    /**
+     * Resolve ANSI mode again on the next access.
+     */
+    public static void reset() {
         ANSI.set(0);
     }
 
-    static boolean enabled() {
+    /**
+     * Get the current process ANSI mode.
+     *
+     * @return whether ANSI rendering is enabled
+     */
+    public static boolean enabled() {
         int state = ANSI.get();
         if (state == 0) {
             boolean resolved = "true".equalsIgnoreCase(System.getProperty("jansi.force"));
             if (!resolved) {
-                String configured = System.getProperty(Console.ANSI_PROPERTY);
+                String configured = System.getProperty(PROPERTY);
                 resolved = "true".equalsIgnoreCase(configured);
                 if (!resolved) {
                     if (!"false".equalsIgnoreCase(configured)) {

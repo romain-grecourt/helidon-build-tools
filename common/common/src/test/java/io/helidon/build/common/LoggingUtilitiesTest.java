@@ -30,7 +30,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -53,14 +55,15 @@ class LoggingUtilitiesTest {
         Files.createFile(directory.resolve("logging-test-command"));
         Files.createFile(directory.resolve("logging-test-command.exe"));
         Console console = Console.builder()
-                .input(InputStream.nullInputStream())
+                .input(ConsoleInput.empty())
                 .output(PrintStreams.DEVNULL)
                 .error(PrintStreams.DEVNULL)
                 .ansi(false)
                 .recorder(ConsoleRecorder.create())
                 .build();
         try (Console.Binding ignored = Console.bind(console);
-             Logger.Binding logging = Logger.bind(Logger.create(console, Level.DEBUG))) {
+             Logger.Binding logging = Logger.bind(
+                     Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG, console.ansi()))) {
             assertTrue(PathFinder.find("logging-test-command", List.of(directory)).isPresent());
             assertTrue(PathFinder.find("logging-test-command", List.of(Optional.of(directory)), List.of()).isPresent());
             Properties properties = new Properties();
@@ -77,13 +80,14 @@ class LoggingUtilitiesTest {
     @Test
     void testProcessMonitorUsesConsoleForDiagnostics() throws Exception {
         Console console = Console.builder()
-                .input(InputStream.nullInputStream())
+                .input(ConsoleInput.empty())
                 .output(PrintStreams.DEVNULL)
                 .error(PrintStreams.DEVNULL)
                 .ansi(false)
                 .recorder(ConsoleRecorder.create())
                 .build();
-        try (Logger.Binding logging = Logger.bind(Logger.create(console, Level.DEBUG))) {
+        try (Logger.Binding logging = Logger.bind(
+                Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG, console.ansi()))) {
             ProcessMonitor.builder()
                 .processBuilder(new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-version"))
@@ -97,7 +101,7 @@ class LoggingUtilitiesTest {
 
     @Test
     void testBuiltInRetriesUseScopedLoggerForProgressAndVerbosity() throws Exception {
-        Logger scoped = Logger.create().level(Level.ERROR);
+        Logger scoped = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
         AtomicInteger attempts = new AtomicInteger();
         try (Logger.Binding logging = Logger.bind(scoped);
              Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
