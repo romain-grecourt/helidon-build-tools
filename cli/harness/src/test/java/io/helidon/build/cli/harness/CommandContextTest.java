@@ -128,12 +128,8 @@ class CommandContextTest {
 
     @Test
     void testAmbientUtilitiesUseInvocationConsoleAndRestoreOuterBindingAfterFailure() {
-        ConsoleRecorder supplied = ConsoleRecorder.create(Console.builder()
-                .from(console(false))
-                .build());
-        ConsoleRecorder outer = ConsoleRecorder.create(Console.builder()
-                .from(console(true))
-                .build());
+        ConsoleRecorder supplied = ConsoleRecorder.create(console(false));
+        ConsoleRecorder outer = ConsoleRecorder.create(console(true));
         AnsiState.disable();
         TestRegistry registry = new TestRegistry();
         registry.register(new CallbackCommand("failure", context -> {

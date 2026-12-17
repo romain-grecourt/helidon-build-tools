@@ -28,8 +28,6 @@ import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 
@@ -82,38 +80,8 @@ class ConsoleIoTest {
     }
 
     @Test
-    void loggerAdapterUsesLiteralContentAndOneLoggerTerminator() throws Exception {
-        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder().from(quiet()).build());
-        Logger logger = Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO);
-        try (OutputStream stream = OutputStreams.lines((line, terminator) -> logger.info("%s", line))) {
-            stream.write("100% %s é\r".getBytes(UTF_8));
-            stream.flush();
-            stream.write("\n\nlast".getBytes(UTF_8));
-        }
-        String eol = System.lineSeparator();
-        assertEquals("100% %s é" + eol + eol + "last" + eol, recorded.output());
-    }
-
-    @Test
-    void passiveRecordingIsNonDrainingAndIncludesOnlyEmittedLogs() throws Exception {
-        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
-                .build());
-        recorded.out().render("$(red output)");
-        recorded.err().print("error");
-        Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.WARN).info("hidden");
-        Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO)
-                .warn("visible");
-        assertEquals("output", recorded.stdOut());
-        assertEquals("errorWARNING: visible" + System.lineSeparator(), recorded.stdErr());
-        String combined = "outputerrorWARNING: visible" + System.lineSeparator();
-        assertEquals(combined, recorded.output());
-        assertEquals(combined, recorded.output());
-    }
-
-    @Test
     void recordingCapturesEmittedTransformedLinesAndOmittedLinesStayAbsent() throws Exception {
-        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder().from(quiet()).build());
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.quiet());
         try (OutputStream filtered = OutputStreams.lines(recorded.out().outputStream(),
                                                          line -> !line.equals("drop"), line -> "[" + line + "]")) {
             try (OutputStream producer = ConsoleOutput.create(filtered).outputStream()) {
@@ -126,7 +94,7 @@ class ConsoleIoTest {
 
     @Test
     void derivedConsoleKeepsRecordingOnChannelsThatStillWriteToTheDecorator() throws Exception {
-        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder().from(quiet()).build());
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.quiet());
         ByteArrayOutputStream replacement = new ByteArrayOutputStream();
         Console derived = Console.builder().from(recorded).output(replacement).build();
         assertSame(recorded.err(), derived.err());
@@ -141,9 +109,7 @@ class ConsoleIoTest {
 
     @Test
     void recordingDecodesSplitUtf8PerProducerBeforeCombiningChannels() throws Exception {
-        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
-                .build());
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.quiet());
         byte[] emoji = "🙂".getBytes(UTF_8);
         try (OutputStream first = recorded.out().outputStream()) {
             first.write(emoji, 0, 2);
@@ -158,9 +124,7 @@ class ConsoleIoTest {
 
     @Test
     void recordingIsThreadSafeAndPreservesObservedChannelOrdering() throws Exception {
-        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
-                .build());
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.quiet());
         CompletableFuture<Void> first = CompletableFuture.runAsync(() -> {
             for (int i = 0; i < 100; i++) {
                 recorded.out().print("A");
@@ -260,14 +224,6 @@ class ConsoleIoTest {
         assertEquals("é🙂" + System.lineSeparator() + "value" + System.lineSeparator() + "tail", bytes.toString(UTF_8));
         assertFalse(bytes.closed);
         assertEquals("é🙂" + System.lineSeparator() + "value" + System.lineSeparator(), String.join("", observed));
-    }
-
-    private static Console quiet() {
-        return Console.builder()
-                .input(ConsoleInput.empty())
-                .output(OutputStream.nullOutputStream())
-                .error(OutputStream.nullOutputStream())
-                .build();
     }
 
     private static final class TrackingDestination extends ByteArrayOutputStream {

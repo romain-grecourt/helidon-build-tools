@@ -71,9 +71,7 @@ public class ProjectExecutor {
         this.appJvmArgs = appJvmArgs;
         this.appArgs = appArgs;
         this.console = Objects.requireNonNull(console, "console is null");
-        try (Console.Binding ignored = Console.bind(console)) {
-            terminal = new TerminalControl();
-        }
+        terminal = new TerminalControl(this.console.out());
     }
 
     /**

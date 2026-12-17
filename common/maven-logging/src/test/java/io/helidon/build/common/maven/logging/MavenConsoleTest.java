@@ -231,7 +231,7 @@ class MavenConsoleTest {
                                                    "-cp", System.getProperty("java.class.path"), Child.class.getName()))
                 .build()
                 .start());
-        ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder receiving = ConsoleRecorder.create(Console.quiet());
         try (Console.Binding io = Console.bind(receiving);
              Logger.Binding logging = Logger.bind(
                      Logger.create(receiving.out().printStream(), receiving.err().printStream(),

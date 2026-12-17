@@ -55,7 +55,7 @@ public final class DevCommand extends BaseCommand {
     private final String appArgs;
     private final String pluginVersion;
     private final boolean useCurrentPluginVersion;
-    private final TerminalControl terminal = new TerminalControl();
+    private final TerminalControl terminal = new TerminalControl(Console.current().out());
 
     /**
      * Constructor for {@link InitCommand}.

@@ -24,8 +24,8 @@ import java.util.Map;
 
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 import io.helidon.build.common.test.utils.LogRecordExtension;
-import io.helidon.build.common.test.utils.RecordingLogger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,9 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @ExtendWith(LogRecordExtension.class)
 class GitCommandTest {
 
-    private final RecordingLogger recorder;
+    private final LoggerRecorder recorder;
 
-    GitCommandTest(RecordingLogger recorder) {
+    GitCommandTest(LoggerRecorder recorder) {
         this.recorder = recorder;
     }
 

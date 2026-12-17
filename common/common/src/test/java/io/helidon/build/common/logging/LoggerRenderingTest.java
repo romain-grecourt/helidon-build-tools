@@ -13,11 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.helidon.build.common.console;
+package io.helidon.build.common.logging;
 
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.AfterEach;
@@ -73,19 +72,18 @@ class LoggerRenderingTest {
         RuntimeException failure = new RuntimeException("failure");
         String tracePrefix = "message" + System.lineSeparator() + "java.lang.RuntimeException: failure";
 
-        AnsiState.disable();
-        Logger.Formatter formatter = Logger.Formatter.global();
-        String plain = formatter.format(Level.DEBUG, failure, "message");
+        Logger.Formatter plainFormatter = Logger.Formatter.plain();
+        String plain = plainFormatter.format(Level.DEBUG, failure, "message");
         assertThat(plain.startsWith(tracePrefix), is(true));
         assertThat(Ansi.isStyled(plain), is(false));
-        assertThat(formatter.format(Level.VERBOSE, failure, "message"),
+        assertThat(plainFormatter.format(Level.VERBOSE, failure, "message"),
                    is("message" + System.lineSeparator() + failure));
 
-        AnsiState.enable();
-        String ansi = formatter.format(Level.DEBUG, failure, "message");
+        Logger.Formatter ansiFormatter = Logger.Formatter.ansi();
+        String ansi = ansiFormatter.format(Level.DEBUG, failure, "message");
         assertThat(ansi.startsWith("\033[3m" + tracePrefix), is(true));
         assertThat(ansi.endsWith("\033[m"), is(true));
-        assertThat(formatter.format(Level.VERBOSE, failure, "message"),
+        assertThat(ansiFormatter.format(Level.VERBOSE, failure, "message"),
                    is("\033[3mmessage" + System.lineSeparator() + failure + "\033[m"));
     }
 }

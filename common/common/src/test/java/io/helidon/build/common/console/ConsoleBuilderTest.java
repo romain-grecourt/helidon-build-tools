@@ -19,16 +19,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.PrintStream;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.time.Duration;
-import java.util.Properties;
 
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 
@@ -40,76 +34,16 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class ConsoleBuilderTest {
     @Test
-    void bareConstructionDoesNotLoadGlobalStateOrReadGlobalConfiguration() throws Exception {
-        Properties original = System.getProperties();
-        Properties guarded = new Properties(original) {
-            @Override
-            public String getProperty(String key) {
-                if (key.equals(AnsiState.PROPERTY) || key.equals("jansi.force") || key.equals(Logger.LEVEL_PROPERTY)) {
-                    throw new AssertionError("standalone construction read " + key);
-                }
-                return super.getProperty(key);
-            }
-        };
-        URL classes = Console.class.getProtectionDomain().getCodeSource().getLocation();
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{classes}, ClassLoader.getPlatformClassLoader()) {
-            @Override
-            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-                if (name.startsWith("io.helidon.build.common.console.GlobalConsole")
-                        || name.equals("io.helidon.build.common.ansi.AnsiState")) {
-                    throw new AssertionError("standalone construction loaded " + name);
-                }
-                return super.loadClass(name, resolve);
-            }
-        }) {
-            System.setProperties(guarded);
-            Class<?> consoleType = loader.loadClass(Console.class.getName());
-            Object builder = consoleType.getMethod("builder").invoke(null);
-            Object console = loader.loadClass(Console.Builder.class.getName()).getMethod("build").invoke(builder);
-            Object output = consoleType.getMethod("out").invoke(console);
-            assertEquals("plain", output.getClass().getMethod("renderText", String.class).invoke(output, "$(red plain)"));
-        } finally {
-            System.setProperties(original);
-        }
-    }
-
-    @Test
-    void loggingAdaptersDoNotInitializeGlobalConfiguration() throws Exception {
-        Properties original = System.getProperties();
-        Properties guarded = new Properties(original) {
-            @Override
-            public String getProperty(String key) {
-                if (key.equals(AnsiState.PROPERTY) || key.equals("jansi.force") || key.equals(Logger.LEVEL_PROPERTY)) {
-                    throw new AssertionError("standalone logging read " + key);
-                }
-                return super.getProperty(key);
-            }
-        };
-        URL classes = Console.class.getProtectionDomain().getCodeSource().getLocation();
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{classes}, ClassLoader.getPlatformClassLoader())) {
-            System.setProperties(guarded);
-            Class<?> loggerType = loader.loadClass(Logger.class.getName());
-            Class<?> levelType = loader.loadClass(Level.class.getName());
-            Class<?> outputType = loader.loadClass(ConsoleOutput.class.getName());
-            PrintStream discard = new PrintStream(OutputStream.nullOutputStream());
-            Object logger = loggerType.getMethod("create", PrintStream.class, PrintStream.class, levelType)
-                    .invoke(null, discard, discard, levelType.getField("INFO").get(null));
-            Object output = outputType.getMethod("create", OutputStream.class).invoke(null, discard);
-            loggerType.getMethod("info", String.class, Object[].class).invoke(logger, "diagnostic", new Object[0]);
-            outputType.getMethod("println", String.class).invoke(output, "independent");
-        } finally {
-            System.setProperties(original);
-        }
-    }
-
-    @Test
     void defaultChannelsAreIndependentOfTheAmbientConsole() throws Exception {
         Console.Builder builder = Console.builder();
         Console first = builder.build();
         Console second;
         try (Console.Binding ignored = Console.bind(source(true, "bound"))) {
+            AnsiState.enable();
             second = builder.build();
             assertEquals("plain", second.out().renderText("$(red plain)"));
+        } finally {
+            AnsiState.reset();
         }
         assertSame(first.in(), second.in());
         assertNotSame(first.out(), first.err());
@@ -117,6 +51,25 @@ class ConsoleBuilderTest {
             assertTimeoutPreemptively(Duration.ofSeconds(1), () -> assertEquals(-1, second.in().read()));
             assertEquals(-1, held.read());
         }
+    }
+
+    @Test
+    void quietConsoleIsSharedAndIndependentOfTheBinding() throws Exception {
+        ConsoleRecorder bound = source(true, "bound");
+        Console quiet;
+        try (Console.Binding ignored = Console.bind(bound)) {
+            quiet = Console.quiet();
+            assertEquals(-1, quiet.in().read());
+            assertEquals("plain", quiet.out().renderText("$(red plain)"));
+            try (OutputStream out = quiet.out().outputStream(); OutputStream err = quiet.err().outputStream()) {
+                out.write(1);
+                err.write(2);
+            }
+            quiet.out().println("discarded");
+            quiet.err().println("discarded");
+        }
+        assertSame(quiet, Console.quiet());
+        assertEquals("", bound.output());
     }
 
     @Test

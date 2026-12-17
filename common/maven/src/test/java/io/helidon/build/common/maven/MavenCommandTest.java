@@ -40,8 +40,7 @@ class MavenCommandTest {
     void testChildReceivesOwningLoggersEffectiveLevel() {
         Level globalLevel = LOGGER.level();
         String property = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console console = Console.builder()
-                .build();
+        Console console = Console.quiet();
         Logger scoped = Logger.create(console.out().printStream(), console.err().printStream(), Level.ERROR);
         try (Logger.Binding logging = Logger.bind(scoped)) {
             MavenCommand.Builder builder = MavenCommand.builder().directory(directory).console(console);
@@ -61,8 +60,7 @@ class MavenCommandTest {
         String ansi = System.getProperty(AnsiState.PROPERTY);
         String force = System.getProperty("jansi.force");
         String log = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console console = Console.builder()
-                .build();
+        Console console = Console.quiet();
         List<String> command;
         try {
             Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.WARN);

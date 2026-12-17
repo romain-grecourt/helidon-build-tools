@@ -45,7 +45,7 @@ class ProcessMonitorTest {
 
     @Test
     void alreadyExitedFailureStillDrainsLargeOutputAndChecksExitStatus() throws Exception {
-        ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+        ConsoleRecorder capture = ConsoleRecorder.create(Console.quiet());
         ProcessMonitor monitor = monitor(capture, "fail").start();
         while (monitor.isAlive()) {
             Thread.sleep(5);
@@ -59,7 +59,7 @@ class ProcessMonitorTest {
 
     @Test
     void pumpsPartialOutputBeforeExitAndFinalizesTheOwnedAdapterAtEof() throws Exception {
-        ConsoleRecorder destination = ConsoleRecorder.create(quiet());
+        ConsoleRecorder destination = ConsoleRecorder.create(Console.quiet());
         OutputStream err = OutputStreams.lines(destination.err().outputStream(), line -> true, line -> "[" + line + "]");
         Console adapted = Console.builder().from(destination).error(err).build();
         ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(child("partial")).console(adapted)
@@ -77,7 +77,6 @@ class ProcessMonitorTest {
     @Test
     void startCapturesTheCurrentConsoleForMonitorCallbacks() throws Exception {
         ConsoleRecorder original = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
                 .output(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
                 .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
                 .build());
@@ -104,7 +103,7 @@ class ProcessMonitorTest {
              Logger.Binding logging = Logger.bind(logger)) {
             monitor.start();
         }
-        ConsoleRecorder other = ConsoleRecorder.create(quiet());
+        ConsoleRecorder other = ConsoleRecorder.create(Console.quiet());
         try {
             assertTrue(entered.await(5, TimeUnit.SECONDS));
             logger.level(Level.DEBUG);
@@ -123,7 +122,7 @@ class ProcessMonitorTest {
 
     @Test
     void concurrentMonitorsShareTheOutputThread() throws Exception {
-        ConsoleRecorder console = ConsoleRecorder.create(quiet());
+        ConsoleRecorder console = ConsoleRecorder.create(Console.quiet());
         List<ProcessMonitor> monitors = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             monitors.add(monitor(console, "short").start());
@@ -136,7 +135,7 @@ class ProcessMonitorTest {
 
     @Test
     void cancellationDrainsOutputFromChildShutdownHooks() throws Exception {
-        ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+        ConsoleRecorder capture = ConsoleRecorder.create(Console.quiet());
         ProcessMonitor monitor = monitor(capture, "shutdown-output").start();
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!capture.stdOut().contains("ready") && System.nanoTime() < end) {
@@ -151,7 +150,7 @@ class ProcessMonitorTest {
 
     @Test
     void aChildCanCloseStdinBeforeExitingWithoutBeingCancelled() throws Exception {
-        ConsoleRecorder console = ConsoleRecorder.create(quiet());
+        ConsoleRecorder console = ConsoleRecorder.create(Console.quiet());
         monitor(console, "close-input").execute(10, TimeUnit.SECONDS);
         assertEquals("closed", console.stdOut());
     }
@@ -159,7 +158,6 @@ class ProcessMonitorTest {
     @Test
     void pipeDestinationFailuresAreSurfaced() throws Exception {
         Console console = Console.builder()
-                .from(quiet())
                 .output(new OutputStream() {
                     @Override
                     public void write(int value) throws IOException {
@@ -176,7 +174,7 @@ class ProcessMonitorTest {
     @Test
     void rapidChildrenWakeAnOtherwiseIdleWorker() throws Exception {
         for (int i = 0; i < 20; i++) {
-            ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+            ConsoleRecorder capture = ConsoleRecorder.create(Console.quiet());
             monitor(capture, "short").execute(5, TimeUnit.SECONDS);
             assertEquals("done", capture.stdOut());
         }
@@ -184,11 +182,11 @@ class ProcessMonitorTest {
 
     @Test
     void aBusyChildGivesQuietAndNewChildrenATurn() throws Exception {
-        ProcessMonitor busy = monitor(quiet(), "busy").start();
-        ProcessMonitor quiet = monitor(quiet(), "wait").start();
+        ProcessMonitor busy = monitor(Console.quiet(), "busy").start();
+        ProcessMonitor quiet = monitor(Console.quiet(), "wait").start();
         try {
             for (int i = 0; i < 4; i++) {
-                ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+                ConsoleRecorder capture = ConsoleRecorder.create(Console.quiet());
                 monitor(capture, "short").execute(5, TimeUnit.SECONDS);
                 assertEquals("done", capture.stdOut());
             }
@@ -202,13 +200,13 @@ class ProcessMonitorTest {
 
     @Test
     void inheritedDescendantHandlesDoNotDelayEitherChildsCompletion() throws Exception {
-        ConsoleRecorder parentOutput = ConsoleRecorder.create(quiet());
+        ConsoleRecorder parentOutput = ConsoleRecorder.create(Console.quiet());
         ProcessMonitor parent = monitor(parentOutput, "spawn").start();
         ProcessHandle descendant = null;
         try {
             awaitOutput(parentOutput, "\n");
             descendant = ProcessHandle.of(Long.parseLong(parentOutput.stdOut().split("\n")[0])).orElseThrow();
-            ConsoleRecorder otherOutput = ConsoleRecorder.create(quiet());
+            ConsoleRecorder otherOutput = ConsoleRecorder.create(Console.quiet());
             ProcessMonitor other = monitor(otherOutput, "short").start();
             parent.waitForCompletion(5, TimeUnit.SECONDS);
             other.waitForCompletion(5, TimeUnit.SECONDS);
@@ -232,14 +230,13 @@ class ProcessMonitorTest {
         try {
             Files.writeString(file, "file é🙂", UTF_8);
             ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
-                    .from(quiet())
                     .input(unusedInput())
                     .build());
             ProcessMonitor.builder().processBuilder(child("echo").redirectInput(file.toFile()))
                     .console(console).build().execute(5, TimeUnit.SECONDS);
             assertEquals("file é🙂", console.stdOut());
             assertEquals("eof", console.stdErr());
-            ConsoleRecorder inherited = ConsoleRecorder.create(Console.builder().from(quiet()).input(console.in()).build());
+            ConsoleRecorder inherited = ConsoleRecorder.create(Console.builder().input(console.in()).build());
             ProcessMonitor.builder().processBuilder(child("short").redirectInput(ProcessBuilder.Redirect.INHERIT))
                     .console(inherited).build().execute(5, TimeUnit.SECONDS);
             assertEquals("done", inherited.stdOut());
@@ -251,7 +248,7 @@ class ProcessMonitorTest {
     @Test
     void defaultAndExplicitInputRedirectsUseNoJavaHelpers() throws Exception {
         for (ProcessBuilder.Redirect redirect : List.of(ProcessBuilder.Redirect.PIPE, ProcessBuilder.Redirect.INHERIT)) {
-            ConsoleRecorder console = ConsoleRecorder.create(Console.builder().from(quiet()).input(unusedInput()).build());
+            ConsoleRecorder console = ConsoleRecorder.create(Console.builder().input(unusedInput()).build());
             ProcessBuilder builder = child("pid-wait").redirectInput(redirect);
             ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(builder).console(console).build().start();
             try {
@@ -265,7 +262,7 @@ class ProcessMonitorTest {
                 monitor.stop();
             }
         }
-        ConsoleRecorder eof = ConsoleRecorder.create(quiet());
+        ConsoleRecorder eof = ConsoleRecorder.create(Console.quiet());
         monitor(eof, "echo").execute(5, TimeUnit.SECONDS);
         assertEquals("", eof.stdOut());
         assertEquals("eof", eof.stdErr());
@@ -276,7 +273,7 @@ class ProcessMonitorTest {
         Path file = Files.createTempFile("process-input", ".txt");
         try {
             Files.writeString(file, "answer\r\né🙂\nremaining", UTF_8);
-            ConsoleRecorder console = ConsoleRecorder.create(quiet());
+            ConsoleRecorder console = ConsoleRecorder.create(Console.quiet());
             ProcessMonitor.builder()
                     .processBuilder(child("prompt-handoff").redirectInput(file.toFile()))
                     .console(console)
@@ -292,7 +289,7 @@ class ProcessMonitorTest {
     @Test
     void startupFailureClosesTheOwnedOutputAdapter() {
         AtomicBoolean closed = new AtomicBoolean();
-        Console console = Console.builder().from(quiet()).input(unusedInput()).build();
+        Console console = Console.builder().input(unusedInput()).build();
         ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(new ProcessBuilder("missing-process-monitor-command"))
                 .console(console).closeAfterOutput(() -> closed.set(true)).build();
         assertThrows(IOException.class, monitor::start);
@@ -300,34 +297,14 @@ class ProcessMonitorTest {
     }
 
     @Test
-    void producerStartupFailureClosesEarlierProducerAndTerminatesTheChild() throws Exception {
-        AtomicBoolean closed = new AtomicBoolean();
-        ConsoleOutput output = new ProducerOutput() {
-            @Override
-            public OutputStream outputStream() {
-                return new OutputStream() {
-                    @Override
-                    public void write(int value) {
-                    }
-
-                    @Override
-                    public void close() {
-                        closed.set(true);
-                    }
-                };
-            }
-        };
-        ConsoleOutput error = new ProducerOutput() {
-            @Override
-            public OutputStream outputStream() {
-                throw new IllegalStateException("producer failed");
-            }
-        };
-        Console context = quiet();
+    void stderrSetupFailureFlushesStdoutAndTerminatesTheChild() throws Exception {
+        AtomicBoolean flushed = new AtomicBoolean();
+        OutputStream destination = OutputStreams.delegate((bytes, offset, length) -> { }, () -> flushed.set(true), () -> { });
+        ConsoleOutput output = ConsoleOutput.create(destination);
         Console console = new Console() {
             @Override
             public ConsoleInput in() {
-                return context.in();
+                return ConsoleInput.empty();
             }
 
             @Override
@@ -337,12 +314,12 @@ class ProcessMonitorTest {
 
             @Override
             public ConsoleOutput err() {
-                return error;
+                throw new IllegalStateException("stderr unavailable");
             }
         };
         ProcessMonitor monitor = monitor(console, "wait");
-        assertEquals("producer failed", assertThrows(IllegalStateException.class, monitor::start).getMessage());
-        assertTrue(closed.get());
+        assertEquals("stderr unavailable", assertThrows(IllegalStateException.class, monitor::start).getMessage());
+        assertTrue(flushed.get());
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (monitor.isAlive() && System.nanoTime() < end) {
             Thread.sleep(5);
@@ -358,28 +335,6 @@ class ProcessMonitorTest {
         assertTrue(recorder.stdOut().contains(text), recorder::stdOut);
     }
 
-    private abstract static class ProducerOutput extends ConsoleOutput {
-        ProducerOutput() {
-            super(OutputStream.nullOutputStream(), Ansi.plain());
-        }
-
-        @Override
-        public void print(String text) {
-        }
-
-        @Override
-        public void render(String text) {
-        }
-
-        @Override
-        public void renderLine(String text) {
-        }
-
-        @Override
-        public void flush() {
-        }
-    }
-
     private static ConsoleInput unusedInput() {
         return ConsoleInput.create(new InputStream() {
             @Override
@@ -390,20 +345,15 @@ class ProcessMonitorTest {
     }
 
     private static ProcessMonitor monitor(Console console, String mode) {
-        return ProcessMonitor.builder().processBuilder(child(mode)).console(console).build();
+        return ProcessMonitor.builder()
+                .processBuilder(child(mode))
+                .console(console)
+                .build();
     }
 
     private static ProcessBuilder child(String mode) {
         return new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("java.class.path"), Child.class.getName(), mode);
-    }
-
-    private static Console quiet() {
-        return Console.builder()
-                .input(ConsoleInput.empty())
-                .output(OutputStream.nullOutputStream())
-                .error(OutputStream.nullOutputStream())
-                .build();
     }
 
     public static final class Child {

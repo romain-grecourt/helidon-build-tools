@@ -474,7 +474,7 @@ class ArchetypeEngineV2Test {
              Map<String, String> externalDefaults) {
 
         ArchetypeEngineV2 engine = ArchetypeEngineV2.builder()
-                .console(Console.builder().build())
+                .console(Console.quiet())
                 .cwd(cwd)
                 .batch(true)
                 .output(c -> unique(outputDir, c.scope().get("artifactId").value().getString()))

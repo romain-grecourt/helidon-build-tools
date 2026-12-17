@@ -16,6 +16,7 @@
 package io.helidon.build.common.logging;
 
 import java.io.PrintStream;
+import java.util.Objects;
 
 import io.helidon.build.common.Unchecked.CheckedRunnable;
 import io.helidon.build.common.Unchecked.CheckedSupplier;
@@ -88,6 +89,18 @@ public interface Logger {
      */
     static Logger current() {
         return GlobalLogger.current();
+    }
+
+    /**
+     * Resolve the global logger to the calling thread's current logger.
+     * Explicit loggers are returned as supplied.
+     *
+     * @param logger logger to resolve
+     * @return resolved logger
+     * @throws NullPointerException if the logger is null
+     */
+    static Logger detach(Logger logger) {
+        return logger == global() ? current() : Objects.requireNonNull(logger);
     }
 
     /**

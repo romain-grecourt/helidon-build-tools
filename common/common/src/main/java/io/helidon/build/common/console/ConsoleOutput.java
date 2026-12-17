@@ -27,23 +27,23 @@ import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.Ansi;
 
 /**
- * Borrowed UTF-8 output with literal printing and explicit rich-text rendering.
- * Ordinary operations report I/O failures as {@link java.io.UncheckedIOException}.
- * This persistent view is not closeable; borrowed {@link #outputStream()} wrappers share its pending data.
+ * Console output backed by an {@link OutputStream}.
+ * Supports UTF-8 printing and rich-text rendering.
+ * Printing and flushing report I/O failures as {@link UncheckedIOException}.
  */
 public class ConsoleOutput {
     private final OutputStream destination;
     private final Ansi renderer;
 
-    ConsoleOutput(OutputStream destination, Ansi renderer) {
+    private ConsoleOutput(OutputStream destination, Ansi renderer) {
         this.destination = OutputStreams.borrowed(destination);
         this.renderer = Objects.requireNonNull(renderer);
     }
 
     /**
-     * Create output that borrows a destination and renders markup as plain text.
+     * Create console output with plain-text rendering.
      *
-     * @param destination borrowed destination
+     * @param destination output stream
      * @return console output
      */
     public static ConsoleOutput create(OutputStream destination) {
@@ -51,10 +51,10 @@ public class ConsoleOutput {
     }
 
     /**
-     * Create output with a borrowed destination and a renderer.
+     * Create console output with the given renderer.
      *
-     * @param destination borrowed destination
-     * @param renderer rich-text renderer
+     * @param destination output stream
+     * @param renderer    rich-text renderer
      * @return console output
      */
     public static ConsoleOutput create(OutputStream destination, Ansi renderer) {
@@ -95,7 +95,7 @@ public class ConsoleOutput {
      * Format and print literal text without applying rich-text rendering.
      *
      * @param format format
-     * @param args arguments
+     * @param args   arguments
      * @return this output
      */
     public ConsoleOutput printf(String format, Object... args) {
@@ -116,7 +116,7 @@ public class ConsoleOutput {
      * Format once, then render and print text.
      *
      * @param format format
-     * @param args arguments
+     * @param args   arguments
      */
     public void render(String format, Object... args) {
         render(String.format(format, args));
@@ -136,30 +136,28 @@ public class ConsoleOutput {
      * Format once, then render and print text followed by one platform line separator.
      *
      * @param format format
-     * @param args arguments
+     * @param args   arguments
      */
     public void renderLine(String format, Object... args) {
         renderLine(String.format(format, args));
     }
 
     /**
-     * Borrow an output stream, capturing its destination once.
-     * Wrappers share destination UTF-8 and partial-line state with direct writes.
-     * Closing flushes without closing or finalizing the destination.
-     * Stream operations report I/O failures as checked {@link IOException}.
+     * Open a view of the destination stream.
+     * Closing the view flushes the destination and leaves it open.
      *
-     * @return independently closeable borrowing stream
+     * @return output stream view
      */
     public OutputStream outputStream() {
         return OutputStreams.borrowed(destination);
     }
 
     /**
-     * Open a UTF-8 print stream, capturing its destination once.
-     * Closing finalizes the print encoder and flushes the shared destination without closing it.
-     * I/O failures are reported as {@link java.io.UncheckedIOException}.
+     * Open a UTF-8 print stream.
+     * Closing the print stream flushes the destination and leaves it open.
+     * The print stream reports I/O failures as {@link UncheckedIOException}.
      *
-     * @return owned print stream, which the caller must close
+     * @return print stream
      */
     public PrintStream printStream() {
         return PrintStreams.unchecked(outputStream());
@@ -186,7 +184,13 @@ public class ConsoleOutput {
         return renderer.render(text);
     }
 
-    Ansi renderer() {
+    /**
+     * Get the renderer used by this output.
+     * Pass it to {@link #create(OutputStream, Ansi)} to reuse the rendering policy with another stream.
+     *
+     * @return rich-text renderer
+     */
+    public Ansi renderer() {
         return renderer;
     }
 }

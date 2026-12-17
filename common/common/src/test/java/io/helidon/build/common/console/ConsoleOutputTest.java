@@ -28,8 +28,6 @@ import java.util.function.Predicate;
 
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ansi.Ansi;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 
@@ -58,6 +56,29 @@ class ConsoleOutputTest {
         assertEquals(rich, console.stdOut());
         assertFalse(rendersAnsi(output));
         assertTrue(rendersAnsi(console.out()));
+    }
+
+    @Test
+    void recordingDecodesSplitUtf8IndependentlyForBothChannels() throws IOException {
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder().output(stdout).error(stderr).build());
+        byte[] outBytes = "é".getBytes(UTF_8);
+        byte[] errBytes = "🙂".getBytes(UTF_8);
+
+        try (OutputStream out = console.out().outputStream(); OutputStream err = console.err().outputStream()) {
+            out.write(outBytes[0]);
+            err.write(errBytes[0]);
+            assertEquals("", console.output());
+            err.write(errBytes, 1, errBytes.length - 1);
+            out.write(outBytes, 1, outBytes.length - 1);
+        }
+
+        assertEquals("é", stdout.toString(UTF_8));
+        assertEquals("🙂", stderr.toString(UTF_8));
+        assertEquals("é", console.stdOut());
+        assertEquals("🙂", console.stdErr());
+        assertEquals("🙂é", console.output());
     }
 
     @Test
@@ -90,8 +111,8 @@ class ConsoleOutputTest {
     @Test
     void addingRecordingRetainsCapturedStreamDestinationsAndLineTransformations() {
         for (boolean filter : new boolean[]{false, true}) {
-            ConsoleRecorder first = ConsoleRecorder.create(Console.builder().build());
-            ConsoleRecorder second = ConsoleRecorder.create(Console.builder().build());
+            ConsoleRecorder first = ConsoleRecorder.create(Console.quiet());
+            ConsoleRecorder second = ConsoleRecorder.create(Console.quiet());
             Console source;
             try (Console.Binding ignored = Console.bind(first)) {
                 ConsoleOutput output = streamAdapter(Console.global().out());
@@ -101,7 +122,7 @@ class ConsoleOutputTest {
             }
             ConsoleRecorder recorded;
             try (Console.Binding ignored = Console.bind(second)) {
-                recorded = ConsoleRecorder.create(Console.builder().from(source).build());
+                recorded = ConsoleRecorder.create(source);
                 recorded.out().println("value");
             }
             String expected = (filter ? "[value]" : "value") + System.lineSeparator();
@@ -270,27 +291,6 @@ class ConsoleOutputTest {
     }
 
     @Test
-    void loggingProducersConvertDestinationFailuresToCheckedIOException() throws Exception {
-        IOException broken = new IOException("logging destination failed");
-        Console destination = Console.builder().output(new OutputStream() {
-            @Override
-            public void write(int value) throws IOException {
-                throw broken;
-            }
-        }).build();
-        Logger direct = Logger.create(destination.out().printStream(), destination.err().printStream(), Level.INFO);
-        try (OutputStream adapter = OutputStreams.lines((line, terminator) -> direct.info("%s", line))) {
-            ConsoleOutput output = ConsoleOutput.create(adapter);
-            assertSame(broken, assertThrows(UncheckedIOException.class, () -> output.println("ordinary")).getCause());
-        }
-        Logger borrowed = Logger.create(destination.out().printStream(), destination.err().printStream(), Level.INFO);
-        try (OutputStream adapter = OutputStreams.lines((line, terminator) -> borrowed.info("%s", line));
-             OutputStream producer = ConsoleOutput.create(adapter).outputStream()) {
-            assertSame(broken, assertThrows(IOException.class, () -> producer.write("producer\n".getBytes(UTF_8))));
-        }
-    }
-
-    @Test
     void borrowedTextBridgesRetainCheckedProducerFailures() {
         IOException broken = new IOException("text bridge failed");
         Console console = Console.builder()
@@ -374,16 +374,6 @@ class ConsoleOutputTest {
         }
         assertEquals("first cached selected", first.output());
         assertEquals("second", second.output());
-    }
-
-    @Test
-    void loggerFormatsRichTextExactlyOnce() {
-        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
-                .output(new ByteArrayOutputStream())
-                .build());
-        Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO)
-                .info("$(red %s) 100%%", "%s");
-        assertEquals("%s 100%" + System.lineSeparator(), console.output());
     }
 
     @Test

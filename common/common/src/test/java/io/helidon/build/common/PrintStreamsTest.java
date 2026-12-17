@@ -210,8 +210,8 @@ class PrintStreamsTest {
 
     @Test
     void printStreamsBorrowDestinationsSelectedFromEachBinding() {
-        ConsoleRecorder first = ConsoleRecorder.create(Console.builder().build());
-        ConsoleRecorder second = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder first = ConsoleRecorder.create(Console.quiet());
+        ConsoleRecorder second = ConsoleRecorder.create(Console.quiet());
         PrintStream held;
         try (Console.Binding ignored = Console.bind(first)) {
             held = Console.global().out().printStream();

@@ -15,7 +15,6 @@
  */
 package io.helidon.build.devloop;
 
-import java.io.OutputStream;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.Optional;
@@ -25,7 +24,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -44,12 +42,8 @@ class BuildLoopConsoleTest {
 
     @Test
     void startCapturesTheCurrentConsoleForAsyncCallbacks() throws Exception {
-        ConsoleRecorder captured = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
-                .build());
-        ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
-                .build());
+        ConsoleRecorder captured = ConsoleRecorder.create(Console.quiet());
+        ConsoleRecorder receiving = ConsoleRecorder.create(Console.quiet());
         BuildMonitor monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
@@ -80,8 +74,8 @@ class BuildLoopConsoleTest {
 
     @Test
     void explicitLoggerSurvivesWorkerFailureAndStopCallbacks() throws Exception {
-        ConsoleRecorder channels = ConsoleRecorder.create(Console.builder().build());
-        ConsoleRecorder diagnostics = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder channels = ConsoleRecorder.create(Console.quiet());
+        ConsoleRecorder diagnostics = ConsoleRecorder.create(Console.quiet());
         Logger backend = Logger.create(diagnostics.out().printStream(), diagnostics.err().printStream(),
                 Level.DEBUG);
         BuildMonitor monitor = new TestMonitor(0) {
@@ -148,9 +142,7 @@ class BuildLoopConsoleTest {
 
     @Test
     void executorCleanupUsesCapturedConsoleBeforeStopNotificationEvenWhenCleanupFails() throws Exception {
-        ConsoleRecorder captured = ConsoleRecorder.create(Console.builder()
-                .from(quiet())
-                .build());
+        ConsoleRecorder captured = ConsoleRecorder.create(Console.quiet());
         AtomicInteger closes = new AtomicInteger();
         AtomicInteger closesAtStop = new AtomicInteger();
         AtomicReference<Throwable> cleanupFailure = new AtomicReference<>();
@@ -226,13 +218,5 @@ class BuildLoopConsoleTest {
             }
         };
         return BuildLoop.builder().buildExecutor(executor).projectSupplier(supplier).build();
-    }
-
-    private static Console quiet() {
-        return Console.builder()
-                .input(ConsoleInput.empty())
-                .output(OutputStream.nullOutputStream())
-                .error(OutputStream.nullOutputStream())
-                .build();
     }
 }

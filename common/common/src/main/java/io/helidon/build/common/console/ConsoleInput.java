@@ -22,7 +22,8 @@ import java.util.Objects;
 import io.helidon.build.common.InputStreams;
 
 /**
- * Borrowed console input.
+ * Console input backed by an {@link InputStream}.
+ * Supports reading bytes and UTF-8 lines.
  */
 public final class ConsoleInput {
     private static final ConsoleInput EMPTY = new ConsoleInput(InputStream.nullInputStream());
@@ -34,9 +35,9 @@ public final class ConsoleInput {
     }
 
     /**
-     * Create console input backed by a borrowed source.
+     * Create console input from a stream.
      *
-     * @param source source
+     * @param source input stream
      * @return console input
      */
     public static ConsoleInput create(InputStream source) {
@@ -65,7 +66,7 @@ public final class ConsoleInput {
     /**
      * Read bytes from the source.
      *
-     * @param bytes destination
+     * @param bytes  destination
      * @param offset first destination byte
      * @param length maximum byte count
      * @return byte count, or -1 at EOF
@@ -87,9 +88,10 @@ public final class ConsoleInput {
     }
 
     /**
-     * Open an independently closeable view of the source.
+     * Open a view of the source stream.
+     * Closing the view leaves the source open.
      *
-     * @return borrowed stream
+     * @return input stream view
      */
     public InputStream stream() {
         return InputStreams.borrowed(source);

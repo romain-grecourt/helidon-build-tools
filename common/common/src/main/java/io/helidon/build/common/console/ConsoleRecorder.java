@@ -15,6 +15,7 @@
  */
 package io.helidon.build.common.console;
 
+import java.io.IOException;
 import java.io.OutputStream;
 
 import io.helidon.build.common.OutputStreams;
@@ -23,17 +24,23 @@ import io.helidon.build.common.OutputStreams;
  * Console decorator with thread-safe snapshots of emitted output.
  */
 public final class ConsoleRecorder implements Console {
-    private final ConsoleInput input;
-    private final ConsoleOutput output;
+    private final ConsoleInput in;
+    private final ConsoleOutput out;
     private final ConsoleOutput error;
+    private final OutputStream outStream;
+    private final OutputStream errStream;
     private final StringBuilder combined = new StringBuilder();
     private final StringBuilder stdout = new StringBuilder();
     private final StringBuilder stderr = new StringBuilder();
+    private final OutputStream outCapture = OutputStreams.text(stdout, combined);
+    private final OutputStream errCapture = OutputStreams.text(stderr, combined);
 
-    private ConsoleRecorder(Console delegate) {
-        input = delegate.in();
-        output = record(delegate.out(), stdout);
-        error = record(delegate.err(), stderr);
+    private ConsoleRecorder(Console console) {
+        in = console.in();
+        outStream = console.out().outputStream();
+        out = ConsoleOutput.create(OutputStreams.delegate(this::writeOut, outStream), console.out().renderer());
+        errStream = console.err().outputStream();
+        error = ConsoleOutput.create(OutputStreams.delegate(this::writeErr, errStream), console.err().renderer());
     }
 
     /**
@@ -48,12 +55,12 @@ public final class ConsoleRecorder implements Console {
 
     @Override
     public ConsoleInput in() {
-        return input;
+        return in;
     }
 
     @Override
     public ConsoleOutput out() {
-        return output;
+        return out;
     }
 
     @Override
@@ -88,18 +95,13 @@ public final class ConsoleRecorder implements Console {
         return combined.toString();
     }
 
-    private ConsoleOutput record(ConsoleOutput channel, StringBuilder captured) {
-        OutputStream destination = channel.outputStream();
-        OutputStream decoder = OutputStreams.text(text -> {
-            captured.append(text);
-            combined.append(text);
-        });
-        OutputStream recording = OutputStreams.delegate((bytes, offset, length) -> {
-            synchronized (this) {
-                destination.write(bytes, offset, length);
-                decoder.write(bytes, offset, length);
-            }
-        }, destination::flush, destination::close);
-        return ConsoleOutput.create(recording, channel.renderer());
+    private synchronized void writeOut(byte[] bytes, int offset, int length) throws IOException {
+        outStream.write(bytes, offset, length);
+        outCapture.write(bytes, offset, length);
+    }
+
+    private synchronized void writeErr(byte[] bytes, int offset, int length) throws IOException {
+        errStream.write(bytes, offset, length);
+        errCapture.write(bytes, offset, length);
     }
 }

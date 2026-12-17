@@ -28,10 +28,8 @@ import java.util.function.Predicate;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Formatter;
-import io.helidon.build.common.logging.Logger.Level;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -41,6 +39,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleCaptureTest {
+    @AfterEach
+    void resetAnsi() {
+        AnsiState.reset();
+    }
+
     @Test
     void processChannelsStayLiveAndScopedCopiesRetainSettingsAcrossThreads() throws Exception {
         Console root = Console.current();
@@ -79,12 +82,8 @@ class ConsoleCaptureTest {
     @Test
     void builderSnapshotsCaptureCustomSelectionAndModeAcrossThreadBindings() throws Exception {
         for (boolean ansi : new boolean[]{true, false}) {
-            ConsoleRecorder original = ConsoleRecorder.create(Console.builder()
-                    .from(console(ansi))
-                    .build());
-            ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder()
-                    .from(console(!ansi))
-                    .build());
+            ConsoleRecorder original = ConsoleRecorder.create(console(ansi));
+            ConsoleRecorder receiving = ConsoleRecorder.create(console(!ansi));
             SelectingConsole custom = new SelectingConsole(original);
             Console direct = Console.builder().from(custom).build();
             Console bound;
@@ -100,30 +99,22 @@ class ConsoleCaptureTest {
                         assertSame(original.out(), captured.out());
                         captured.out().renderLine("$(red out)");
                         captured.err().renderLine("$(red err)");
-                        Logger.create(captured.out().printStream(), captured.err().printStream(), Level.INFO,
-                                      ansi ? Formatter.ansi() : Formatter.plain())
-                                .info("$(red log)");
                     }
                 }
             }).get();
             String out = ansi ? "\033[31mout\033[m" : "out";
             String err = ansi ? "\033[31merr\033[m" : "err";
-            String log = ansi ? "\033[31mlog\033[m" : "log";
-            assertEquals((out + System.lineSeparator() + log + System.lineSeparator()).repeat(2), original.stdOut());
+            assertEquals((out + System.lineSeparator()).repeat(2), original.stdOut());
             assertEquals((err + System.lineSeparator()).repeat(2), original.stdErr());
             assertEquals("", receiving.output());
         }
     }
 
     @Test
-    void builderCapturesCustomGlobalChannelsAndTheirInitialLevel() {
+    void builderCapturesCustomGlobalChannels() {
         for (boolean recordFirst : new boolean[]{true, false}) {
-            ConsoleRecorder selected = ConsoleRecorder.create(Console.builder()
-                    .from(console(true))
-                    .build());
-            ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder()
-                    .from(console(false))
-                    .build());
+            ConsoleRecorder selected = ConsoleRecorder.create(console(true));
+            ConsoleRecorder receiving = ConsoleRecorder.create(console(false));
             Console captured;
             try (Console.Binding ignored = Console.bind(selected)) {
                 Console source = new SelectingConsole(Console.global());
@@ -132,42 +123,27 @@ class ConsoleCaptureTest {
             }
             try (Console.Binding ignored = Console.bind(receiving)) {
                 captured.out().renderLine("$(blue selected)");
-                Logger.create(captured.out().printStream(), captured.err().printStream(), Level.INFO, Formatter.ansi())
-                        .info("$(blue logged)");
                 assertSame(selected.in(), captured.in());
             }
-            assertEquals("\033[34mselected\033[m" + System.lineSeparator()
-                    + "\033[34mlogged\033[m" + System.lineSeparator(), selected.output());
+            assertEquals("\033[34mselected\033[m" + System.lineSeparator(), selected.output());
             assertEquals("", receiving.output());
         }
     }
 
     @Test
-    void buildersAndLoggerFactoriesCaptureCustomConsolesWithIndependentLevels() {
-        ConsoleRecorder selected = ConsoleRecorder.create(Console.builder()
-                .from(console(true))
-                .build());
-        ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder()
-                .from(console(false))
-                .build());
+    void builderCapturesChannelsBeforeTheCustomConsoleChanges() {
+        ConsoleRecorder selected = ConsoleRecorder.create(console(true));
+        ConsoleRecorder receiving = ConsoleRecorder.create(console(false));
         SelectingConsole custom = new SelectingConsole(selected);
         Console.Builder builder = Console.builder()
                 .from(custom);
-        Logger first = Logger.create(custom.out().printStream(), custom.err().printStream(), Level.INFO, Formatter.ansi());
-        Logger second = Logger.create(custom.out().printStream(), custom.err().printStream(), Level.INFO, Formatter.ansi());
         custom.select(receiving);
         Console derived = builder.build();
-        assertEquals(Level.INFO, first.level());
-        assertEquals(Level.INFO, second.level());
-        first.level(Level.WARN);
-        assertEquals(Level.INFO, second.level());
         assertSame(selected.out(), derived.out());
         try (Console.Binding ignored = Console.bind(receiving)) {
             derived.out().renderLine("$(blue derived)");
-            second.info("$(blue factory)");
         }
-        assertEquals("\033[34mderived\033[m" + System.lineSeparator()
-                + "\033[34mfactory\033[m" + System.lineSeparator(), selected.output());
+        assertEquals("\033[34mderived\033[m" + System.lineSeparator(), selected.output());
         assertEquals("", receiving.output());
     }
 
@@ -187,23 +163,18 @@ class ConsoleCaptureTest {
                 .build();
         SelectingConsole custom = new SelectingConsole(selected);
         Console captured = Console.builder().from(custom).build();
-        ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder()
-                .from(console(false))
-                .build());
+        ConsoleRecorder receiving = ConsoleRecorder.create(console(false));
         custom.select(receiving);
         try (Console.Binding ignored = Console.bind(receiving)) {
             captured.out().renderLine("$(red kept)");
             captured.out().renderLine("drop");
-            Logger.create(captured.out().printStream(), captured.err().printStream(), Level.INFO, Formatter.ansi())
-                    .info("$(blue logged)");
             try (OutputStream producer = captured.err().outputStream()) {
                 producer.write("é🙂\r\nlast".getBytes(UTF_8));
             }
             assertEquals("<é🙂>\r\n", err.toString(UTF_8));
             captured.err().println();
         }
-        String expectedOut = "[\033[31mkept\033[m]" + System.lineSeparator()
-                + "[\033[34mlogged\033[m]" + System.lineSeparator();
+        String expectedOut = "[\033[31mkept\033[m]" + System.lineSeparator();
         String expectedErr = "<é🙂>\r\n<last>" + System.lineSeparator();
         assertEquals(expectedOut, out.toString(UTF_8));
         assertEquals(expectedErr, err.toString(UTF_8));
@@ -213,23 +184,16 @@ class ConsoleCaptureTest {
     }
 
     @Test
-    void recordedBuilderSnapshotKeepsItsSelectionRecorderAndIndependentLevel() {
-        ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
-                .from(console(true))
-                .build());
-        ConsoleRecorder second = ConsoleRecorder.create(Console.builder()
-                .from(console(false))
-                .build());
+    void recordingRetainsItsSelectionAndRenderer() {
+        ConsoleRecorder first = ConsoleRecorder.create(console(true));
+        ConsoleRecorder second = ConsoleRecorder.create(console(false));
         ConsoleRecorder recorded;
         try (Console.Binding ignored = Console.bind(first)) {
-            recorded = ConsoleRecorder.create(Console.builder()
-                    .from(Console.global())
-                    .build());
+            recorded = ConsoleRecorder.create(Console.global());
             recorded.out().renderLine("before");
         }
         try (Console.Binding ignored = Console.bind(second)) {
-            Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO, Formatter.ansi())
-                    .info("$(blue captured)");
+            recorded.out().renderLine("$(blue captured)");
             recorded.out().renderLine("after");
         }
         String expected = "before" + System.lineSeparator() + "\033[34mcaptured\033[m" + System.lineSeparator()

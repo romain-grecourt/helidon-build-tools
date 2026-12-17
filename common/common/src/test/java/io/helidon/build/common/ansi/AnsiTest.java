@@ -15,18 +15,16 @@
  */
 package io.helidon.build.common.ansi;
 
-import java.io.OutputStream;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
-
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.sameInstance;
 
 /**
  * Tests {@link Ansi} encoding.
@@ -35,6 +33,11 @@ import static org.hamcrest.Matchers.is;
 class AnsiTest {
 
     private final Ansi ansi = Ansi.ansi();
+
+    @AfterEach
+    void resetAnsi() {
+        AnsiState.reset();
+    }
 
     @Test
     void testIndividualCodes() {
@@ -75,17 +78,25 @@ class AnsiTest {
     }
 
     @Test
-    void testPinnedRenderingIgnoresStateTransitions() {
+    void testForwardingAndFixedRenderers() {
+        String text = "$(red example)";
+        String styled = "\033[31mexample\033[m";
+        AnsiState.enable();
+        Ansi snapshot = Ansi.current();
+        Ansi forwarding = Ansi.global();
+        assertThat(snapshot, sameInstance(Ansi.ansi()));
+        assertThat(forwarding.render(text), is(styled));
+
+        AnsiState.disable();
+        assertThat(Ansi.current(), sameInstance(Ansi.plain()));
+        assertThat(Ansi.global(), sameInstance(forwarding));
+        assertThat(forwarding.render(text), is("example"));
+        assertThat(snapshot.render(text), is(styled));
         assertThat(ansi.render("$(RED example)"), is("\033[1;31mexample\033[m"));
 
-        for (boolean enabled : new boolean[]{true, false}) {
-            try (Console.Binding ignored = Console.bind(Console.builder()
-                    .output(ConsoleOutput.create(OutputStream.nullOutputStream(), enabled ? Ansi.ansi() : Ansi.plain()))
-                    .error(ConsoleOutput.create(OutputStream.nullOutputStream(), enabled ? Ansi.ansi() : Ansi.plain()))
-                    .build())) {
-                assertThat(ansi.render("$(RED example)"), is("\033[1;31mexample\033[m"));
-            }
-        }
+        AnsiState.enable();
+        assertThat(forwarding.render(text), is(styled));
+        assertThat(Ansi.plain().render(text), is("example"));
     }
 
     private void assertRendered(String style, String code) {

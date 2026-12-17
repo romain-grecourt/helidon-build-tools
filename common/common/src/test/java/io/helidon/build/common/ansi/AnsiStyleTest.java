@@ -15,17 +15,12 @@
  */
 package io.helidon.build.common.ansi;
 
-import java.io.OutputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
-
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -39,28 +34,16 @@ class AnsiStyleTest {
 
     private static final Map<AnsiStyle, String> CODES_BY_STYLE = buildCodesByStyle();
 
-    private Console.Binding binding;
-
-    @BeforeEach
-    void disableAnsi() {
-        binding = Console.bind(Console.builder()
-                .build());
-    }
-
     @AfterEach
     void resetAnsi() {
-        binding.close();
+        AnsiState.reset();
     }
 
     @Test
     void testExactBytesAndOrderIgnoreStateTransitions() {
+        AnsiState.disable();
         assertStyles();
-        try (Console.Binding ignored = Console.bind(Console.builder()
-                .output(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
-                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
-                .build())) {
-            assertStyles();
-        }
+        AnsiState.enable();
         assertStyles();
     }
 

@@ -26,8 +26,6 @@ import java.util.function.Predicate;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -41,8 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleBindingsTest {
-    private static final Logger LOGGER = Logger.global();
-
     @AfterEach
     void resetConfiguration() {
         AnsiState.reset();
@@ -103,23 +99,17 @@ class ConsoleBindingsTest {
     }
 
     @Test
-    void bindingARecordedSnapshotKeepsFixedAnsiAndIndependentSettings() {
+    void bindingARecordedSnapshotKeepsFixedAnsi() {
         Console selected = console(true);
         ConsoleRecorder recording;
         try (Console.Binding ignored = Console.bind(selected)) {
-            recording = ConsoleRecorder.create(Console.builder()
-                    .from(Console.global())
-                    .build());
+            recording = ConsoleRecorder.create(Console.global());
         }
-        try (Console.Binding ignored = Console.bind(recording);
-             Logger.Binding logging = Logger.bind(
-                     Logger.create(recording.out().printStream(), recording.err().printStream(),
-                                   Level.ERROR, Logger.Formatter.ansi()))) {
+        try (Console.Binding ignored = Console.bind(recording)) {
             AnsiState.disable();
-            assertTrue(rendersAnsi(Console.global().out()));
             assertSame(recording, Console.current());
-            LOGGER.info("$(red styled) 100%%");
-            assertEquals("", recording.output());
+            Console.global().out().render("$(red styled) 100%");
+            assertEquals("\033[31mstyled\033[m 100%", recording.output());
         }
     }
 
@@ -132,9 +122,7 @@ class ConsoleBindingsTest {
                 .build());
         ConsoleRecorder recording;
         try (Console.Binding ignored = Console.bind(custom)) {
-            recording = ConsoleRecorder.create(Console.builder()
-                    .from(Console.global())
-                    .build());
+            recording = ConsoleRecorder.create(Console.global());
             recording.out().print("part");
         }
         try (Console.Binding ignored = Console.bind(console(true))) {
@@ -144,16 +132,14 @@ class ConsoleBindingsTest {
     }
 
     @Test
-    void builderRecordingCapturesCustomChannelsInputAndAnsi() throws Exception {
+    void recordingCapturesCustomChannelsInputAndAnsi() throws Exception {
         ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
                 .from(console(true))
                 .input(ConsoleInput.create(new ByteArrayInputStream("first\n".getBytes(UTF_8))))
                 .build());
         ConsoleRecorder second = ConsoleRecorder.create(console(false));
         CustomConsole custom = new CustomConsole(first);
-        ConsoleRecorder recording = ConsoleRecorder.create(Console.builder()
-                .from(custom)
-                .build());
+        ConsoleRecorder recording = ConsoleRecorder.create(custom);
         custom.console = second;
         assertTrue(rendersAnsi(recording.out()));
         assertSame(first.in(), recording.in());
@@ -235,19 +221,13 @@ class ConsoleBindingsTest {
         ConsoleInput input = first.in();
         ConsoleOutput output = first.out();
         ConsoleOutput error = first.err();
-        Logger logger = Logger.global();
         try (Console.Binding outer = Console.bind(first);
-             Logger.Binding logging = Logger.bind(
-                     Logger.create(first.out().printStream(), first.err().printStream(), Level.INFO));
              InputStream consumer = input.stream();
              OutputStream producer = output.outputStream();
              OutputStream errorProducer = error.outputStream()) {
             assertEquals('a', consumer.read());
             output.print("first");
-            try (Console.Binding inner = Console.bind(second);
-                 Logger.Binding nested = Logger.bind(
-                         Logger.create(second.out().printStream(), second.err().printStream(), Level.INFO,
-                                       Logger.Formatter.ansi()))) {
+            try (Console.Binding inner = Console.bind(second)) {
                 assertSame(second.in(), global.in());
                 assertSame(second.out(), global.out());
                 assertSame(second.err(), global.err());
@@ -257,19 +237,14 @@ class ConsoleBindingsTest {
                 errorProducer.write("captured error".getBytes(UTF_8));
                 global.out().render("$(red second)");
                 global.err().print("second error");
-                logger.level(Level.WARN);
-                logger.info("hidden");
-                logger.warn("warning");
             }
-            assertEquals(Level.INFO, logger.level());
             assertEquals(-1, consumer.read());
             output.print(" restored");
-            logger.info("log");
         }
-        assertEquals("first captured restoredlog" + System.lineSeparator(), first.stdOut());
+        assertEquals("first captured restored", first.stdOut());
         assertEquals("captured error", first.stdErr());
         assertEquals("\033[31msecond\033[m", second.stdOut());
-        assertEquals("second error\033[1;33mwarning: \033[mwarning" + System.lineSeparator(), second.stdErr());
+        assertEquals("second error", second.stdErr());
     }
 
     private static Console console(boolean ansi) {

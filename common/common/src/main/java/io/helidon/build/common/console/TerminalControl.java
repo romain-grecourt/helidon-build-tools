@@ -15,6 +15,8 @@
  */
 package io.helidon.build.common.console;
 
+import java.util.Objects;
+
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 
@@ -31,10 +33,12 @@ public final class TerminalControl {
     private final ConsoleOutput output;
 
     /**
-     * Create terminal controls for the current console's standard output.
+     * Create terminal controls for the given output.
+     *
+     * @param output terminal output
      */
-    public TerminalControl() {
-        output = Console.current().out();
+    public TerminalControl(ConsoleOutput output) {
+        this.output = Objects.requireNonNull(output);
     }
 
     /**

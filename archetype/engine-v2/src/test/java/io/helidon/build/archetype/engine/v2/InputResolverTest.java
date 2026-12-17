@@ -610,7 +610,7 @@ class InputResolverTest {
         context.externalDefaults(Map.of("text-input3", "value2"));
 
         List<Node> steps = new ArrayList<>();
-        Console console = Console.builder().input(ConsoleInput.empty()).build();
+        Console console = Console.quiet();
         ScriptInvoker.invoke(step, context, new InteractiveResolver(context, console) {
             @Override
             protected void onVisitStep(Node step) {

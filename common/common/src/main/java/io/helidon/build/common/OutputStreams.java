@@ -25,6 +25,7 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -40,6 +41,22 @@ public final class OutputStreams {
     private static final CheckedRunnable<IOException> NOOP = () -> { };
 
     private OutputStreams() {
+    }
+
+    /**
+     * Incrementally decode UTF-8 text and append it to each supplied builder.
+     * The caller coordinates access to builders shared with other streams or threads.
+     *
+     * @param destinations builders to append to
+     * @return text adapter
+     */
+    public static OutputStream text(StringBuilder... destinations) {
+        List<StringBuilder> builders = List.of(destinations);
+        return text(value -> {
+            for (StringBuilder builder : builders) {
+                builder.append(value);
+            }
+        });
     }
 
     /**
@@ -114,6 +131,17 @@ public final class OutputStreams {
                 stream.write((transform.apply(line) + terminator).getBytes(StandardCharsets.UTF_8));
             }
         }, stream::flush, stream::close);
+    }
+
+    /**
+     * Delegate writes to a callback and forward flush and close to the destination.
+     *
+     * @param writeBytes byte callback
+     * @param destination stream to flush and close
+     * @return delegating adapter
+     */
+    public static OutputStream delegate(ByteWriter writeBytes, OutputStream destination) {
+        return delegate(writeBytes, destination::flush, destination::close);
     }
 
     /**

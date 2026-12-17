@@ -16,7 +16,9 @@
 package io.helidon.build.common;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.net.SocketException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -31,7 +33,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -39,7 +40,9 @@ import io.helidon.build.common.logging.Logger.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LoggingUtilitiesTest {
@@ -48,17 +51,11 @@ class LoggingUtilitiesTest {
     private Path directory;
 
     @Test
-    void testStaticDiagnosticsUseAmbientConsole() throws Exception {
+    void testStaticDiagnosticsUseTheBoundLogger() throws Exception {
         Files.createFile(directory.resolve("logging-test-command"));
         Files.createFile(directory.resolve("logging-test-command.exe"));
-        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
-                .input(ConsoleInput.empty())
-                .output(PrintStreams.DEVNULL)
-                .error(PrintStreams.DEVNULL)
-                .build());
-        try (Console.Binding ignored = Console.bind(console);
-             Logger.Binding logging = Logger.bind(
-                     Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG))) {
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        try (Logger.Binding logging = Logger.bind(logger(diagnostics, Level.DEBUG))) {
             assertTrue(PathFinder.find("logging-test-command", List.of(directory)).isPresent());
             assertTrue(PathFinder.find("logging-test-command", List.of(Optional.of(directory)), List.of()).isPresent());
             Properties properties = new Properties();
@@ -68,19 +65,16 @@ class LoggingUtilitiesTest {
             assertEquals("8080", properties.getProperty("http.proxyPort"));
             assertEquals("*.example.com", properties.getProperty("https.nonProxyHosts"));
         }
-        assertTrue(console.output().contains("Searching for cmd: logging-test-command in " + directory));
-        assertTrue(console.output().contains("Already set to \"existing\""));
+        String output = diagnostics.toString(UTF_8);
+        assertTrue(output.contains("Searching for cmd: logging-test-command in " + directory));
+        assertTrue(output.contains("Already set to \"existing\""));
     }
 
     @Test
-    void testProcessMonitorUsesConsoleForDiagnostics() throws Exception {
-        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
-                .input(ConsoleInput.empty())
-                .output(PrintStreams.DEVNULL)
-                .error(PrintStreams.DEVNULL)
-                .build());
-        try (Logger.Binding logging = Logger.bind(
-                Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG))) {
+    void testProcessMonitorRoutesDiagnosticsAndChildOutputToSeparateDestinations() throws Exception {
+        ConsoleRecorder console = ConsoleRecorder.create(Console.quiet());
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        try (Logger.Binding logging = Logger.bind(logger(diagnostics, Level.DEBUG))) {
             ProcessMonitor.builder()
                 .processBuilder(new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-version"))
@@ -88,14 +82,17 @@ class LoggingUtilitiesTest {
                 .build()
                 .execute(30, TimeUnit.SECONDS);
         }
-        assertTrue(console.output().contains("Executing command: "));
-        assertTrue(console.output().contains("Process ID: "));
+        String output = diagnostics.toString(UTF_8);
+        assertTrue(output.contains("Executing command: "));
+        assertTrue(output.contains("Process ID: "));
+        assertFalse(console.output().contains("Executing command: "));
+        assertFalse(console.stdErr().isEmpty());
     }
 
     @Test
     void testBuiltInRetriesUseScopedLoggerForProgressAndVerbosity() throws Exception {
-        ConsoleRecorder capture = ConsoleRecorder.create(Console.builder().build());
-        Logger scoped = Logger.create(capture.out().printStream(), capture.err().printStream(), Level.INFO);
+        ByteArrayOutputStream capture = new ByteArrayOutputStream();
+        Logger scoped = logger(capture, Level.INFO);
         AtomicInteger attempts = new AtomicInteger();
         try (Logger.Binding logging = Logger.bind(scoped)) {
             try (InputStream input = NetworkConnection.builder()
@@ -110,7 +107,7 @@ class LoggingUtilitiesTest {
                     .open()) {
                 assertEquals(42, input.read());
             }
-            assertEquals(List.of("  retry 1 of 5"), capture.output().lines().collect(Collectors.toList()));
+            assertEquals(List.of("  retry 1 of 5"), capture.toString(UTF_8).lines().collect(Collectors.toList()));
             scoped.level(Level.DEBUG);
             attempts.set(0);
             try (InputStream ignored = NetworkConnection.builder()
@@ -123,7 +120,7 @@ class LoggingUtilitiesTest {
                     })
                     .retryDelay(new NetworkConnection.LinearRetryDelay(0, 0))
                     .open()) {
-                assertTrue(capture.output().lines()
+                assertTrue(capture.toString(UTF_8).lines()
                         .anyMatch(s -> s.contains("sleeping for 0.0 seconds")));
             }
         }
@@ -152,5 +149,10 @@ class LoggingUtilitiesTest {
             assertEquals(-1, input.read());
         }
         assertEquals(List.of(1, 2), attempts);
+    }
+
+    private static Logger logger(ByteArrayOutputStream output, Level level) {
+        PrintStream stream = new PrintStream(output, false, UTF_8);
+        return Logger.create(stream, stream, level, Logger.Formatter.plain());
     }
 }

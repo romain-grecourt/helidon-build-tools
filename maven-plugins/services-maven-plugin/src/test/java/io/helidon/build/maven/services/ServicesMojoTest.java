@@ -33,7 +33,7 @@ import javax.tools.ToolProvider;
 
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.test.utils.RecordingLogger;
+import io.helidon.build.common.logging.LoggerRecorder;
 
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
@@ -249,7 +249,7 @@ class ServicesMojoTest {
 
     private void execute(String mode, String packaging, String diagnostic) throws Exception {
         ServicesMojo mojo = configuration.mojo(directory, mode, packaging);
-        RecordingLogger recorder = new RecordingLogger(Logger.create(Level.ERROR), Logger.Formatter.global(), Level.DEBUG);
+        LoggerRecorder recorder = LoggerRecorder.create(Logger.create(Level.ERROR), Logger.Formatter.global(), Level.DEBUG);
         configuration.logger(mojo, recorder);
         mojo.execute();
         assertThat("Services diagnostic", recorder.output(), containsString(diagnostic));

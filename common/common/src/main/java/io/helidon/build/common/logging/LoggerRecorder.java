@@ -13,35 +13,40 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.helidon.build.common.test.utils;
+package io.helidon.build.common.logging;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 import io.helidon.build.common.Lists;
-import io.helidon.build.common.logging.Logger;
 
 /**
- * Records log entries passing through this logger for test assertions.
+ * Logger decorator that records formatted entries while forwarding log calls.
  */
-public final class RecordingLogger implements Logger {
+public final class LoggerRecorder implements Logger {
     private final Logger delegate;
     private final Formatter formatter;
     private final Level threshold;
     private final List<String> entries = new ArrayList<>();
 
+    private LoggerRecorder(Logger delegate, Formatter formatter, Level threshold) {
+        this.delegate = delegate;
+        this.formatter = Objects.requireNonNull(formatter);
+        this.threshold = Objects.requireNonNull(threshold);
+    }
+
     /**
-     * Create a recording logger.
+     * Create a recorder with a capture threshold independent of the delegate's level.
+     * For {@link Logger#global()}, use {@link Logger#current()} as the delegate.
      *
      * @param delegate logger to forward to
      * @param formatter formatter for captured entries
      * @param threshold minimum recorded level
+     * @return recording logger
      */
-    public RecordingLogger(Logger delegate, Formatter formatter, Level threshold) {
-        this.delegate = Objects.requireNonNull(delegate);
-        this.formatter = Objects.requireNonNull(formatter);
-        this.threshold = Objects.requireNonNull(threshold);
+    public static LoggerRecorder create(Logger delegate, Formatter formatter, Level threshold) {
+        return new LoggerRecorder(Logger.detach(delegate), formatter, threshold);
     }
 
     @Override
@@ -64,7 +69,7 @@ public final class RecordingLogger implements Logger {
     }
 
     /**
-     * Add text from a test output adapter.
+     * Append a preformatted entry to the recording.
      *
      * @param entry output text
      */

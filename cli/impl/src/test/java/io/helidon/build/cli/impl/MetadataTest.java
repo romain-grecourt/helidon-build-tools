@@ -34,8 +34,8 @@ import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 import io.helidon.build.common.maven.MavenVersion;
-import io.helidon.build.common.test.utils.RecordingLogger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -720,14 +720,14 @@ class MetadataTest {
 
         static final ThreadLocal<Deque<UserConfig>> THREAD_LOCAL = ThreadLocal.withInitial(ArrayDeque::new);
 
-        final RecordingLogger recorder;
+        final LoggerRecorder recorder;
         Logger.Binding logging;
         final MetadataServer server;
         final UserConfig userConfig;
 
         TestContext(TestVersion version) {
             THREAD_LOCAL.get().push(Config.userConfig());
-            recorder = new RecordingLogger(Logger.create(Level.DEBUG), Logger.Formatter.global(), Level.DEBUG);
+            recorder = LoggerRecorder.create(Logger.create(Level.DEBUG), Logger.Formatter.global(), Level.DEBUG);
             userConfig = UserConfig.create(ensureDirectory(unique(CWD, "config")));
             server = new MetadataServer(version, false);
             Config.setUserHome(userConfig.homeDir());

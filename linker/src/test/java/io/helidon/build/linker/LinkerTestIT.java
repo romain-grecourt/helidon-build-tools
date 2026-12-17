@@ -71,7 +71,7 @@ class LinkerTestIT {
                                             .verbose(true)
                                             .cacheType(Configuration.CacheType.NONE)
                                             .build();
-        ConsoleRecorder console = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder console = ConsoleRecorder.create(Console.quiet());
         Linker linker = Linker.linker(config, console);
         Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO);
         Path jri = Logger.callWith(logger, () -> {
@@ -105,7 +105,7 @@ class LinkerTestIT {
                                             .cacheType(Configuration.CacheType.NONE)
                                             .stripDebug(true)
                                             .build();
-        ConsoleRecorder caller = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder caller = ConsoleRecorder.create(Console.quiet());
         Path jri;
         try (Console.Binding ignored = Console.bind(caller)) {
             Logger logger = Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR);

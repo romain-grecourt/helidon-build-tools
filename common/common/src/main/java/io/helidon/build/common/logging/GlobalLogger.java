@@ -17,7 +17,6 @@ package io.helidon.build.common.logging;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Objects;
 
 import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.PrintStreams;
@@ -39,11 +38,7 @@ final class GlobalLogger implements Logger {
     }
 
     static Binding bind(Logger logger) {
-        Objects.requireNonNull(logger);
-        if (logger == INSTANCE) {
-            logger = current();
-        }
-        Scope scope = new Scope(logger);
+        Scope scope = new Scope(Logger.detach(logger));
         BINDINGS.get().push(scope);
         return scope::close;
     }

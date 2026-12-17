@@ -43,7 +43,7 @@ class ArchetypeInvokerTest {
 
     private static ArchetypeInvoker invoker(String helidonVersion) {
         return ArchetypeInvoker.builder()
-                               .console(Console.builder().build())
+                               .console(Console.quiet())
                                .initOptions(initOptions(helidonVersion))
                                .build();
     }

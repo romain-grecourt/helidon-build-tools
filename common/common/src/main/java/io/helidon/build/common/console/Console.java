@@ -45,6 +45,15 @@ public interface Console {
     }
 
     /**
+     * Get the shared console with empty input and discarded plain-text output.
+     *
+     * @return quiet console
+     */
+    static Console quiet() {
+        return DefaultConsole.quiet();
+    }
+
+    /**
      * Resolve the global console to the calling thread's current console.
      * Explicit consoles are returned as supplied.
      *
@@ -138,10 +147,8 @@ public interface Console {
         }
 
         /**
-         * Copy the channels of the source console into this builder.
-         * A global source resolves to the current console at the time of this call.
-         * Built consoles share the selected input and output channels.
-         * Subsequent setters override individual captured values.
+         * Use the source console's input, output, and error channels.
+         * For {@link Console#global()}, capture the channels of {@link Console#current()}.
          *
          * @param source source console
          * @return this builder

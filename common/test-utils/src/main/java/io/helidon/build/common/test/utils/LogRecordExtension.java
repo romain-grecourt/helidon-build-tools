@@ -19,6 +19,7 @@ import java.lang.reflect.Method;
 
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 
 /**
- * JUnit extension that supports {@link RecordingLogger}.
+ * JUnit extension that binds and injects a {@link LoggerRecorder}.
  */
 public class LogRecordExtension implements InvocationInterceptor, ParameterResolver {
 
@@ -56,7 +57,7 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
             throws ParameterResolutionException {
 
         Class<?> paramType = parameterContext.getParameter().getType();
-        return RecordingLogger.class.equals(paramType);
+        return LoggerRecorder.class.equals(paramType);
     }
 
     @Override
@@ -66,9 +67,9 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
         return recorder(extensionContext);
     }
 
-    private static RecordingLogger recorder(ExtensionContext ctx) {
+    private static LoggerRecorder recorder(ExtensionContext ctx) {
         ExtensionContext.Store store = ctx.getStore(NAMESPACE);
-        return store.getOrComputeIfAbsent(RecordingLogger.class,
-                k -> new RecordingLogger(Logger.current(), Logger.Formatter.global(), Level.DEBUG), RecordingLogger.class);
+        return store.getOrComputeIfAbsent(LoggerRecorder.class,
+                k -> LoggerRecorder.create(Logger.current(), Logger.Formatter.global(), Level.DEBUG), LoggerRecorder.class);
     }
 }

@@ -43,7 +43,7 @@ class ApplicationTestIT {
     @ConfigurationParameterSource("basedir")
     void testHelidonVersion(String basedir) {
         Path mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
-        Application app = Application.create(mainJar, Console.builder().build());
+        Application app = Application.create(mainJar, Console.quiet());
         String version = app.helidonVersion();
         assertThat(version, is(notNullValue()));
         assertThat(version, is(not("0.0.0")));

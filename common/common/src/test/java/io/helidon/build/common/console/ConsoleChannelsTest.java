@@ -22,8 +22,6 @@ import java.nio.charset.StandardCharsets;
 
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -38,12 +36,9 @@ import static org.hamcrest.Matchers.sameInstance;
  */
 class ConsoleChannelsTest {
 
-    private static final Logger LOGGER = Logger.global();
-
     @AfterEach
     void resetConfiguration() {
         AnsiState.reset();
-        LOGGER.level(Level.INFO);
     }
 
     @Test
@@ -103,45 +98,6 @@ class ConsoleChannelsTest {
     }
 
     @Test
-    void testScopedLogSnapshotsRendererAndLevel() {
-        Fixture fixture = fixture(true, "");
-        Logger log = Logger.create(fixture.console.out().printStream(), fixture.console.err().printStream(),
-                Level.WARN, Logger.Formatter.ansi());
-
-        AnsiState.disable();
-        LOGGER.level(Level.DEBUG);
-        log.debug("$(red hidden)");
-        log.warn("$(blue visible)");
-
-        assertThat(fixture.outBuffer.text(), is(""));
-        assertThat(fixture.errBuffer.text(),
-                   is("\033[1;33mwarning: \033[m\033[34mvisible\033[m" + System.lineSeparator()));
-        assertThat(fixture.outBuffer.writes(), is(0));
-        assertThat(fixture.errBuffer.writes(), is(1));
-        assertThat(fixture.errBuffer.flushes(), is(1));
-    }
-
-    @Test
-    void testEachLogEntryUsesOneWrite() {
-        Fixture fixture = fixture(false, "");
-        Logger logger = Logger.create(fixture.console.out().printStream(), fixture.console.err().printStream(),
-                Level.INFO);
-
-        logger.info("information");
-        logger.warn("warning");
-        logger.error("error");
-
-        assertThat(fixture.outBuffer.text(), is("information" + System.lineSeparator()));
-        assertThat(fixture.errBuffer.text(),
-                   is("WARNING: warning" + System.lineSeparator() + "ERROR: error" + System.lineSeparator()));
-        assertThat(fixture.outBuffer.writes(), is(1));
-        assertThat(fixture.errBuffer.writes(), is(2));
-        assertThat(fixture.outBuffer.flushes(), is(1));
-        assertThat(fixture.errBuffer.flushes(), is(2));
-    }
-
-
-    @Test
     void testFlushFlushesBothChannels() {
         Fixture fixture = fixture(false, "");
 
@@ -174,7 +130,7 @@ class ConsoleChannelsTest {
         assertConsole(TerminalControl::showCursor, "\033[?25h");
 
         Fixture fixture = fixture(true, "");
-        terminal(fixture.console).reset();
+        new TerminalControl(fixture.console.out()).reset();
         assertThat(fixture.outBuffer.text(), is("\033[m" + System.lineSeparator()));
         assertThat(fixture.outBuffer.flushes(), is(1));
     }
@@ -183,7 +139,7 @@ class ConsoleChannelsTest {
     void testDisabledOperationsDoNotWriteOrFlush() {
         Fixture fixture = fixture(false, "");
         AnsiState.disable();
-        TerminalControl terminal = terminal(fixture.console);
+        TerminalControl terminal = new TerminalControl(fixture.console.out());
 
         assertThat(terminal.clearScreen(), is(false));
         assertThat(terminal.clearScreen(7), is(false));
@@ -202,7 +158,7 @@ class ConsoleChannelsTest {
         Fixture first = fixture(true, "");
         Fixture second = fixture(true, "");
         AnsiState.disable();
-        TerminalControl terminal = terminal(first.console);
+        TerminalControl terminal = new TerminalControl(first.console.out());
 
         Console.runWith(second.console, () -> {
             AnsiState.enable();
@@ -223,16 +179,10 @@ class ConsoleChannelsTest {
         Fixture fixture = fixture(true, "");
         AnsiState.enable();
 
-        assertThat(operation.run(terminal(fixture.console)), is(true));
+        assertThat(operation.run(new TerminalControl(fixture.console.out())), is(true));
         assertThat(fixture.outBuffer.text(), is(expected));
         assertThat(fixture.outBuffer.flushes(), is(1));
         assertThat(fixture.errBuffer.text(), is(""));
-    }
-
-    private static TerminalControl terminal(Console console) {
-        try (Console.Binding ignored = Console.bind(console)) {
-            return new TerminalControl();
-        }
     }
 
     private static Fixture fixtureFromGlobal() {

@@ -17,15 +17,13 @@ package io.helidon.build.common.logging;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.PrintStream;
-import java.net.URL;
-import java.net.URLClassLoader;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.ansi.Ansi;
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger.Formatter;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -42,8 +40,8 @@ class LoggerTest {
 
     @Test
     void testMutableLevelsAreIndependent() {
-        Logger first = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.WARN, Formatter.current());
-        Logger second = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.DEBUG, Formatter.current());
+        Logger first = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.WARN, Formatter.plain());
+        Logger second = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG, Formatter.plain());
         assertSame(first, first.level(Level.INFO));
         assertEquals(Level.INFO, first.level());
         assertEquals(Level.DEBUG, second.level());
@@ -60,8 +58,7 @@ class LoggerTest {
         Level saved = global.level();
         try {
             global.level(Level.ERROR);
-            Logger scoped = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.global().level(),
-                    Formatter.current());
+            Logger scoped = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, global.level(), Formatter.plain());
             global.level(Level.DEBUG);
             assertSame(global, Logger.global());
             assertTrue(global.isEnabled(Level.DEBUG));
@@ -76,50 +73,16 @@ class LoggerTest {
 
     @Test
     void testGlobalInitializesFromPropertyOnceAndDefaultsToInfo() throws Exception {
-        String saved = System.getProperty(Logger.LEVEL_PROPERTY);
-        try {
-            System.clearProperty(Logger.LEVEL_PROPERTY);
-            assertInitialLevel("INFO");
-            System.setProperty(Logger.LEVEL_PROPERTY, "verbose");
-            assertInitialLevel("VERBOSE");
-        } finally {
-            if (saved == null) {
-                System.clearProperty(Logger.LEVEL_PROPERTY);
-            } else {
-                System.setProperty(Logger.LEVEL_PROPERTY, saved);
-            }
-        }
-    }
-
-    @Test
-    void testConsoleInitializationLeavesLoggerConfigurationUntouched() throws Exception {
-        String saved = System.getProperty(Logger.LEVEL_PROPERTY);
-        URL location = Logger.class.getProtectionDomain().getCodeSource().getLocation();
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{location}, ClassLoader.getPlatformClassLoader())) {
-            System.setProperty(Logger.LEVEL_PROPERTY, "verbose");
-            Class<?> consoleType = loader.loadClass(Console.class.getName());
-            Object console = consoleType.getMethod("global").invoke(null);
-            Class<?> loggerType = loader.loadClass(Logger.class.getName());
-            Object logger = loggerType.getMethod("global").invoke(null);
-            System.setProperty(Logger.LEVEL_PROPERTY, "debug");
-            assertEquals("DEBUG", loggerType.getMethod("level").invoke(logger).toString());
-            System.setProperty(Logger.LEVEL_PROPERTY, "error");
-            assertEquals("DEBUG", loggerType.getMethod("level").invoke(logger).toString());
-        } finally {
-            if (saved == null) {
-                System.clearProperty(Logger.LEVEL_PROPERTY);
-            } else {
-                System.setProperty(Logger.LEVEL_PROPERTY, saved);
-            }
-        }
+        assertInitialLevel(Level.INFO);
+        assertInitialLevel(Level.VERBOSE, "-D" + Logger.LEVEL_PROPERTY + "=verbose");
     }
 
     @Test
     void testNullMessagesArgumentsAndThrowableHandling() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Console console = Console.builder().output(out).error(err).build();
-        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG);
+        Logger logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
+                                      Level.DEBUG, Formatter.plain());
         Object[] arguments = {null};
         logger.info(null, arguments);
         assertEquals(null, arguments[0]);
@@ -136,19 +99,38 @@ class LoggerTest {
     }
 
     @Test
-    void outputFactoryUsesTheExplicitAnsiModeForBothStreams() {
+    void outputFactoryUsesTheSuppliedFormatterForBothStreams() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Console ansi = Console.builder().output(ConsoleOutput.create(out, Ansi.ansi()))
-                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi())).build();
-        Console plain = Console.builder().error(err).build();
-        Logger logger = Logger.create(ansi.out().printStream(), plain.err().printStream(), Level.INFO, Formatter.ansi());
+        Logger logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
+                                      Level.INFO, Formatter.ansi());
 
         logger.info("$(blue info)");
         logger.warn("$(blue warn)");
 
         assertEquals("\033[34minfo\033[m" + System.lineSeparator(), out.toString(UTF_8));
         assertEquals("\033[1;33mwarning: \033[m\033[34mwarn\033[m" + System.lineSeparator(), err.toString(UTF_8));
+    }
+
+    @Test
+    void eachVisibleEntryWritesAndFlushesItsDestinationOnce() {
+        TrackingOutputStream out = new TrackingOutputStream();
+        TrackingOutputStream err = new TrackingOutputStream();
+        Logger logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
+                                      Level.INFO, Formatter.plain());
+
+        logger.debug("hidden");
+        logger.info("information");
+        logger.warn("warning");
+        logger.error("error");
+
+        String eol = System.lineSeparator();
+        assertEquals("information" + eol, out.toString(UTF_8));
+        assertEquals("WARNING: warning" + eol + "ERROR: error" + eol, err.toString(UTF_8));
+        assertEquals(1, out.writes);
+        assertEquals(2, err.writes);
+        assertEquals(1, out.flushes);
+        assertEquals(2, err.flushes);
     }
 
     @Test
@@ -161,6 +143,24 @@ class LoggerTest {
         logger.info("hello %s", "world");
 
         assertEquals("INFO hello world" + System.lineSeparator(), bytes.toString(UTF_8));
+    }
+
+    @Test
+    void recorderCapturesTheGlobalDelegateBeforeBinding() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(bytes, true, UTF_8);
+        Logger delegate = Logger.create(PrintStreams.DEVNULL, err, Level.WARN, Formatter.plain());
+        Logger global = Logger.global();
+        Formatter capture = (level, thrown, message, args) -> "captured " + message;
+        LoggerRecorder recorder = Logger.callWith(delegate, () -> LoggerRecorder.create(global, capture, Level.DEBUG));
+
+        Logger.runWith(recorder, () -> {
+            global.debug("debug");
+            global.warn("warn");
+        });
+
+        assertEquals(List.of("captured debug", "captured warn"), recorder.entries());
+        assertEquals("WARNING: warn" + System.lineSeparator(), bytes.toString(UTF_8));
     }
 
     @Test
@@ -181,21 +181,16 @@ class LoggerTest {
     }
 
     @Test
-    void runWithRestoresConsoleAndLoggerAfterACheckedException() {
-        Console previousConsole = Console.current();
+    void runWithRestoresTheLoggerAfterACheckedException() {
         Logger previousLogger = Logger.current();
-        Console console = Console.builder().build();
         Logger logger = Logger.create(Level.DEBUG);
         IOException failure = new IOException("failed");
 
-        IOException thrown = assertThrows(IOException.class, () ->
-                Logger.runWith(logger, () -> Console.runWith(console, () -> {
-                    assertSame(logger, Logger.current());
-                    assertSame(console, Console.current());
-                    throw failure;
-                })));
+        IOException thrown = assertThrows(IOException.class, () -> Logger.runWith(logger, () -> {
+            assertSame(logger, Logger.current());
+            throw failure;
+        }));
         assertSame(failure, thrown);
-        assertSame(previousConsole, Console.current());
         assertSame(previousLogger, Logger.current());
     }
 
@@ -228,16 +223,44 @@ class LoggerTest {
         assertSame(previous, Logger.current());
     }
 
-    private static void assertInitialLevel(String expected) throws Exception {
-        URL location = Logger.class.getProtectionDomain().getCodeSource().getLocation();
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{location}, ClassLoader.getPlatformClassLoader())) {
-            Class<?> consoleType = loader.loadClass(Console.class.getName());
-            Object console = consoleType.getMethod("global").invoke(null);
-            Class<?> type = loader.loadClass(Logger.class.getName());
-            Object logger = type.getMethod("global").invoke(null);
-            assertEquals(expected, type.getMethod("level").invoke(logger).toString());
+    private static void assertInitialLevel(Level expected, String... jvmArgs) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(List.of(jvmArgs));
+        command.addAll(List.of("-cp", System.getProperty("java.class.path"), Startup.class.getName()));
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        try {
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS), "Logger startup process timed out");
+            String output = new String(process.getInputStream().readAllBytes(), UTF_8);
+            assertEquals(0, process.exitValue(), output);
+            assertEquals((expected.name() + System.lineSeparator()).repeat(2), output);
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    public static final class Startup {
+        public static void main(String[] args) {
+            Logger logger = Logger.global();
+            System.out.println(logger.level());
             System.setProperty(Logger.LEVEL_PROPERTY, "error");
-            assertEquals(expected, type.getMethod("level").invoke(logger).toString());
+            System.out.println(logger.level());
+        }
+    }
+
+    private static final class TrackingOutputStream extends ByteArrayOutputStream {
+        private int writes;
+        private int flushes;
+
+        @Override
+        public synchronized void write(byte[] bytes, int offset, int length) {
+            writes++;
+            super.write(bytes, offset, length);
+        }
+
+        @Override
+        public void flush() {
+            flushes++;
         }
     }
 }
