@@ -85,22 +85,24 @@ public class CompileMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        try (Logger.Binding logging = Logger.bind(logger)) {
-            try {
-                try (FileSystem fs = VirtualFileSystem.create(sourceDirectory.toPath())) {
-                    Path cwd = fs.getPath("/");
-                    ScriptCompiler compiler = new ScriptCompiler(entrypoint(cwd), cwd);
-                    List<ScriptCompiler.Option> options = Lists.addAll(
-                            Lists.map(compilerOptions, Options::valueOf), VALIDATE_REGEX, VALIDATE_SCHEMA);
-                    compiler.compile(options).write(archetypeDirectory.toPath());
-                }
-            } catch (ValidationException ex) {
-                ex.errors().forEach(getLog()::error);
-                throw new MojoExecutionException("Validation failed");
-            } catch (IOException ioe) {
-                throw new MojoExecutionException(ioe.getMessage(), ioe);
+        Logger.runWith(logger, this::doExecute);
+    }
+
+    private void doExecute() throws MojoExecutionException {
+        try {
+            try (FileSystem fs = VirtualFileSystem.create(sourceDirectory.toPath())) {
+                Path cwd = fs.getPath("/");
+                ScriptCompiler compiler = new ScriptCompiler(entrypoint(cwd), cwd);
+                List<ScriptCompiler.Option> options = Lists.addAll(
+                        Lists.map(compilerOptions, Options::valueOf), VALIDATE_REGEX, VALIDATE_SCHEMA);
+                compiler.compile(options).write(archetypeDirectory.toPath());
             }
-            }
+        } catch (ValidationException ex) {
+            ex.errors().forEach(getLog()::error);
+            throw new MojoExecutionException("Validation failed");
+        } catch (IOException ioe) {
+            throw new MojoExecutionException(ioe.getMessage(), ioe);
+        }
     }
 
     private Script.Source entrypoint(Path dir) throws IOException {

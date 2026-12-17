@@ -33,8 +33,10 @@ import static java.lang.System.currentTimeMillis;
 
 abstract class ProcessInvocation {
 
+    private static final Logger LOGGER = Logger.global();
+
     static {
-        Logger.global().level(Level.DEBUG);
+        LOGGER.level(Level.DEBUG);
     }
 
     protected Path cwd;
@@ -136,9 +138,9 @@ abstract class ProcessInvocation {
                         if (status == 200) {
                             return true;
                         }
-                        Logger.global().debug("Unexpected HTTP status %d from %s", status, rawUrl);
+                        LOGGER.debug("Unexpected HTTP status %d from %s", status, rawUrl);
                     } catch (Exception e) {
-                        Logger.global().debug("Error checking %s: %s", rawUrl, e);
+                        LOGGER.debug("Error checking %s: %s", rawUrl, e);
                     } finally {
                         if (conn != null) {
                             conn.disconnect();

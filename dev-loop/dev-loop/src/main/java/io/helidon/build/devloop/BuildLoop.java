@@ -106,10 +106,10 @@ public class BuildLoop {
             stopped.get().countDown(); // In case any previous waiters.
             running.set(new CountDownLatch(1));
             stopped.set(new CountDownLatch(1));
-            Console detached = console.detach();
+            Console selected = Console.detach(console);
             Logger logger = Logger.current();
             task.set(LOOP_EXECUTOR.submit(() -> {
-                try (Console.Binding ignored = Console.bind(detached);
+                try (Console.Binding ignored = Console.bind(selected);
                      Logger.Binding logging = Logger.bind(logger)) {
                     try {
                         loop();

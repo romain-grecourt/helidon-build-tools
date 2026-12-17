@@ -32,6 +32,7 @@ import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
 import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
 import io.helidon.build.common.Proxies;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.ConsoleRecorder;
@@ -150,7 +151,7 @@ public class Plugins {
         if (FORK || ImageInfo.inImageRuntimeCode()) {
             spawned(pluginName, pluginArgs, maxWaitSeconds, console);
         } else {
-            embedded(pluginName, pluginArgs, console.out(), Logger.global().level());
+            embedded(pluginName, pluginArgs, console.out(), LOGGER.level());
         }
     }
 
@@ -198,8 +199,7 @@ public class Plugins {
             command.add(DEBUG_ARG_PREFIX + DEFAULT_DEBUG_PORT);
         }
         command.addAll(Proxies.javaProxyArgs());
-        command.add("-D" + Console.ANSI_PROPERTY + "=" + console.ansi());
-        command.add("-Djansi.force=" + console.ansi());
+        command.addAll(AnsiState.childArguments(AnsiState.enabled()));
         command.add("-jar");
         command.add(pluginJar().toString());
         command.addAll(pluginArgs(pluginName, pluginArgs, LOGGER.level()));
@@ -207,24 +207,21 @@ public class Plugins {
         // Create the process builder
 
         final ProcessBuilder processBuilder = JavaProcessBuilder.newInstance().command(command);
+        ConsoleRecorder recorder = ConsoleRecorder.create(Console.builder().from(console).error(DEVNULL).build());
         ProcessMonitor process = ProcessMonitor.builder()
-                                               .processBuilder(processBuilder)
-                                               .console(Console.builder()
-                                                       .from(console)
-                                                       .error(DEVNULL)
-                                                       .recorder(ConsoleRecorder.create())
-                                                       .build())
-                                               .build();
+                .processBuilder(processBuilder)
+                .console(recorder)
+                .build();
 
         try {
             LOGGER.debug("executing %s", command);
             process.execute(maxWaitSeconds, TimeUnit.SECONDS);
         } catch (ProcessFailedException error) {
-            if (process.stdErr().contains(UNSUPPORTED_CLASS_VERSION_ERROR)) {
+            if (recorder.stdErr().contains(UNSUPPORTED_CLASS_VERSION_ERROR)) {
                 unsupportedJavaVersion();
             } else {
                 StringBuilder b = new StringBuilder();
-                for (String line : error.monitor().output().split("\\R")) {
+                for (String line : recorder.output().split("\\R")) {
                     if (b.length() > 0) {
                         b.append(EOL);
                     }
@@ -235,10 +232,10 @@ public class Plugins {
         } catch (ProcessTimeoutException error) {
             throw new PluginFailed(pluginName + TIMED_OUT_SUFFIX);
         } catch (Exception e) {
-            if (process.stdErr().isEmpty()) {
+            if (recorder.stdErr().isEmpty()) {
                 throw new PluginFailed(e);
             } else {
-                throw new PluginFailed(String.join(EOL, process.stdErr()), e);
+                throw new PluginFailed(recorder.stdErr(), e);
             }
         }
     }

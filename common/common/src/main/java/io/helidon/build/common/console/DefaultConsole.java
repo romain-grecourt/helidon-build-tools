@@ -15,26 +15,15 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.OutputStream;
-import java.util.Objects;
-
 final class DefaultConsole implements Console {
     private final ConsoleInput input;
     private final ConsoleOutput output;
     private final ConsoleOutput error;
-    private final ConsoleRecorder recorder;
-    private final boolean ansi;
 
-    private DefaultConsole(Builder builder) {
-        this.input = builder.input == null ? ConsoleInput.empty() : builder.input;
-        this.ansi = builder.ansi;
-        this.recorder = builder.recorder;
-        this.output = ConsoleOutput.rendering(recorder.attach(builder.output, false), this::ansi);
-        this.error = ConsoleOutput.rendering(recorder.attach(builder.error, true), this::ansi);
-    }
-
-    static Builder builder() {
-        return new Builder();
+    DefaultConsole(ConsoleInput input, ConsoleOutput output, ConsoleOutput error) {
+        this.input = input;
+        this.output = output;
+        this.error = error;
     }
 
     @Override
@@ -50,86 +39,5 @@ final class DefaultConsole implements Console {
     @Override
     public ConsoleOutput err() {
         return error;
-    }
-
-    @Override
-    public ConsoleRecorder recorder() {
-        return recorder;
-    }
-
-    @Override
-    public boolean ansi() {
-        return ansi;
-    }
-
-    static final class Builder implements Console.Builder {
-        private ConsoleInput input;
-        private ConsoleOutput output;
-        private ConsoleOutput error;
-        private boolean ansi;
-        private ConsoleRecorder recorder = ConsoleRecorder.empty();
-
-        private Builder() {
-            output(OutputStream.nullOutputStream());
-            error(OutputStream.nullOutputStream());
-        }
-
-        @Override
-        public Builder from(Console source) {
-            Console console = Objects.requireNonNull(source).detach();
-            input = console.in();
-            output = console.out();
-            error = console.err();
-            ansi(console.ansi());
-            recorder = console.recorder();
-            return this;
-        }
-
-        @Override
-        public Builder input(ConsoleInput value) {
-            input = Objects.requireNonNull(value);
-            return this;
-        }
-
-        @Override
-        public Builder output(OutputStream value) {
-            Objects.requireNonNull(value);
-            return output(ConsoleOutput.create(value));
-        }
-
-        @Override
-        public Builder output(ConsoleOutput value) {
-            output = Objects.requireNonNull(value);
-            return this;
-        }
-
-        @Override
-        public Builder error(OutputStream value) {
-            Objects.requireNonNull(value);
-            return error(ConsoleOutput.create(value));
-        }
-
-        @Override
-        public Builder error(ConsoleOutput value) {
-            error = Objects.requireNonNull(value);
-            return this;
-        }
-
-        @Override
-        public Builder ansi(boolean value) {
-            ansi = value;
-            return this;
-        }
-
-        @Override
-        public Builder recorder(ConsoleRecorder value) {
-            recorder = Objects.requireNonNull(value);
-            return this;
-        }
-
-        @Override
-        public DefaultConsole build() {
-            return new DefaultConsole(this);
-        }
     }
 }

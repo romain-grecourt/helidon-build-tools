@@ -28,7 +28,7 @@ import static org.hamcrest.Matchers.sameInstance;
 @SuppressWarnings("SpellCheckingInspection")
 class AnsiRendererTest {
 
-    private final Ansi rt = Ansi.get();
+    private final Ansi rt = Ansi.ansi();
 
     @Test
     void testUnknownStyle() {

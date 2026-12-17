@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.Requirements;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
@@ -52,7 +53,6 @@ public class MavenCommand {
     private static final Logger LOGGER = Logger.global();
     private static final String EOL = System.lineSeparator();
     private static final String HELIDON_CHILD_PROCESS_PROPERTY = "helidon.child.process";
-    private static final String LEGACY_ANSI_FORCE_PROPERTY = "jansi.force";
     private static final boolean IS_HELIDON_CHILD_PROCESS = Boolean.getBoolean(HELIDON_CHILD_PROCESS_PROPERTY);
     private static final String MAVEN_BINARY_NAME = CURRENT_OS.mavenExec();
     private static final String MAVEN_HOME_VAR = "MAVEN_HOME";
@@ -237,7 +237,7 @@ public class MavenCommand {
     public ProcessMonitor start() throws Exception {
         // Fork process and wait for its completion
         if (name != null) {
-            Logger.global().info("$(bold %s)", name);
+            LOGGER.info("$(bold %s)", name);
         }
         return ProcessMonitor.builder()
                              .processBuilder(processBuilder)
@@ -482,8 +482,9 @@ public class MavenCommand {
          * @return The command.
          */
         public MavenCommand build() {
-            boolean ansi = console.ansi();
-            Logger.Level level = Logger.global().level();
+            boolean ansi = AnsiState.enabled();
+            List<String> ansiArguments = AnsiState.childArguments(ansi);
+            Logger.Level level = LOGGER.level();
             prepare();
 
             // Create the command
@@ -495,8 +496,7 @@ public class MavenCommand {
                 command.add("--debug");
             }
             command.add("-D" + Logger.LEVEL_PROPERTY + "=" + level.name());
-            command.add("-D" + Console.ANSI_PROPERTY + "=" + ansi);
-            command.add("-D" + LEGACY_ANSI_FORCE_PROPERTY + "=" + ansi);
+            command.addAll(ansiArguments);
             if (DEFAULT_CHILD_DEBUG_PORT > 0) {
                 command.add("-D" + CHILD_DEBUG_PORT_PROPERTY + "=" + DEFAULT_CHILD_DEBUG_PORT);
             }
@@ -533,8 +533,7 @@ public class MavenCommand {
             // Must use MAVEN_OPTS since properties are checked prior to maven's processing of the command-line -D options.
 
             mavenOpts = addMavenOption("-D" + HELIDON_CHILD_PROCESS_PROPERTY + "=true", mavenOpts);
-            mavenOpts = addMavenOption("-D" + Console.ANSI_PROPERTY + "=" + ansi, mavenOpts);
-            mavenOpts = addMavenOption("-D" + LEGACY_ANSI_FORCE_PROPERTY + "=" + ansi, mavenOpts);
+            mavenOpts = addMavenOption(String.join(" ", ansiArguments), mavenOpts);
 
             env.put(MAVEN_OPTS_VAR, mavenOpts);
 

@@ -21,7 +21,6 @@ import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleOutput;
-import io.helidon.build.common.console.ConsoleRecorder;
 
 /**
  * Fixed console backed by a native Maven logger.
@@ -36,7 +35,7 @@ public final class MavenConsole implements Console {
      */
     public MavenConsole(org.codehaus.plexus.logging.Logger logger) {
         Objects.requireNonNull(logger, "logger is null");
-        Console context = Console.global().detach();
+        Console context = Console.current();
         this.channels = Console.builder()
                 .from(context)
                 .output(OutputStreams.lines((line, terminator) -> logger.info(line)))
@@ -57,20 +56,5 @@ public final class MavenConsole implements Console {
     @Override
     public ConsoleOutput err() {
         return channels.err();
-    }
-
-    @Override
-    public boolean ansi() {
-        return channels.ansi();
-    }
-
-    @Override
-    public ConsoleRecorder recorder() {
-        return channels.recorder();
-    }
-
-    @Override
-    public MavenConsole detach() {
-        return this;
     }
 }

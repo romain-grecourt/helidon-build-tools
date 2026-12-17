@@ -19,22 +19,23 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 
+import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.ansi.AnsiState;
 
 final class GlobalLogger implements Logger {
+    static final Logger INSTANCE = new GlobalLogger();
+    private static final LazyValue<Logger> PROCESS = new LazyValue<>(() -> create(Level.initial()));
     private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
         Deque<Scope> stack = new ArrayDeque<>();
-        stack.push(new Scope(ProcessHolder.INSTANCE));
+        stack.push(new Scope(PROCESS.get()));
         return stack;
     });
-    static final Logger INSTANCE = new GlobalLogger();
 
     private GlobalLogger() {
     }
 
-    static Logger current() {
-        return BINDINGS.get().getFirst().logger;
+    static Logger create(Level level) {
+        return Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, level, Formatter.global());
     }
 
     static Binding bind(Logger logger) {
@@ -45,6 +46,10 @@ final class GlobalLogger implements Logger {
         Scope scope = new Scope(logger);
         BINDINGS.get().push(scope);
         return scope::close;
+    }
+
+    static Logger current() {
+        return BINDINGS.get().getFirst().logger;
     }
 
     @Override
@@ -66,11 +71,6 @@ final class GlobalLogger implements Logger {
     @Override
     public void log(Level level, Throwable thrown, String message, Object... args) {
         current().log(level, thrown, message, args);
-    }
-
-    private static final class ProcessHolder {
-        private static final Logger INSTANCE = new DefaultLogger(PrintStreams.STDOUT, PrintStreams.STDERR,
-                Level.initial(), AnsiState::enabled);
     }
 
     private static final class Scope {

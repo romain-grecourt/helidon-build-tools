@@ -25,7 +25,7 @@ import io.helidon.build.common.console.ConsoleOutput;
  */
 public final class AnsiDemo {
 
-    private static final PlainText PLAIN_TEXT = PlainText.get();
+    private static final Ansi PLAIN_TEXT = Ansi.plain();
 
     private AnsiDemo() {
     }

@@ -39,8 +39,9 @@ import static java.util.Objects.requireNonNullElseGet;
  * Executes a process with console I/O and bounded draining of output available at direct-child exit.
  */
 public final class ProcessMonitor {
-    private static final String EOL = System.lineSeparator();
-    private final ProcessBuilder builder;
+    private static final Logger LOGGER = Logger.global();
+
+    private final ProcessBuilder processBuilder;
     private final String description;
     private final Runnable beforeShutdown;
     private final Runnable afterShutdown;
@@ -56,7 +57,7 @@ public final class ProcessMonitor {
     private boolean exited;
 
     private ProcessMonitor(Builder builder) {
-        this.builder = builder.processBuilder;
+        processBuilder = builder.processBuilder;
         description = builder.description;
         console = builder.console;
         beforeShutdown = builder.beforeShutdown;
@@ -79,7 +80,7 @@ public final class ProcessMonitor {
      * @return command
      */
     public List<String> command() {
-        return List.copyOf(builder.command());
+        return List.copyOf(processBuilder.command());
     }
 
     /**
@@ -102,7 +103,7 @@ public final class ProcessMonitor {
             throw new IllegalStateException("already started");
         }
         try {
-            console = console.detach();
+            console = Console.detach(console);
             logger = Logger.current();
         } catch (RuntimeException e) {
             closeOutputResource(e);
@@ -114,17 +115,17 @@ public final class ProcessMonitor {
                 if (description != null) {
                     console.out().renderLine(description);
                 }
-                Logger.global().debug("Executing command: %s", String.join(" ", builder.command()));
-                if (builder.redirectInput() == ProcessBuilder.Redirect.PIPE) {
+                LOGGER.debug("Executing command: %s", String.join(" ", processBuilder.command()));
+                if (processBuilder.redirectInput() == ProcessBuilder.Redirect.PIPE) {
                     File nullDevice = new File(File.separatorChar == '\\' ? "NUL" : "/dev/null");
-                    builder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
+                    processBuilder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
                 }
-                builder.redirectOutput(ProcessBuilder.Redirect.PIPE);
-                builder.redirectError(ProcessBuilder.Redirect.PIPE);
-                process = builder.start();
+                processBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
+                processBuilder.redirectError(ProcessBuilder.Redirect.PIPE);
+                process = processBuilder.start();
                 output = new Pipe(process.getInputStream(), console.out().outputStream(), stopping);
                 error = new Pipe(process.getErrorStream(), console.err().outputStream(), stopping);
-                Logger.global().debug("Process ID: %d", process.pid());
+                LOGGER.debug("Process ID: %d", process.pid());
                 MonitorThread.INSTANCE.register(this);
             } catch (IOException | RuntimeException e) {
                 if (process != null) {
@@ -236,33 +237,6 @@ public final class ProcessMonitor {
     }
 
     /**
-     * Get combined captured console output.
-     *
-     * @return output snapshot
-     */
-    public String output() {
-        return console.recorder().output();
-    }
-
-    /**
-     * Get captured standard output.
-     *
-     * @return output snapshot
-     */
-    public String stdOut() {
-        return console.recorder().stdOut();
-    }
-
-    /**
-     * Get captured standard error.
-     *
-     * @return error snapshot
-     */
-    public String stdErr() {
-        return console.recorder().stdErr();
-    }
-
-    /**
      * Process monitor builder.
      */
     public static final class Builder {
@@ -366,6 +340,19 @@ public final class ProcessMonitor {
             this.stopping = stopping;
         }
 
+        static void abort(Pipe pipe, Throwable failure) {
+            if (pipe == null) {
+                return;
+            }
+            try {
+                pipe.finish();
+            } catch (Throwable e) {
+                if (e != failure) {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+
         int available() throws IOException {
             try {
                 return input.available();
@@ -381,7 +368,7 @@ public final class ProcessMonitor {
             remaining = available();
         }
 
-        boolean tick(Console console, Logger logger) throws IOException {
+        boolean tick() throws IOException {
             if (remaining == 0) {
                 return false;
             }
@@ -411,11 +398,8 @@ public final class ProcessMonitor {
                 if (remaining >= 0) {
                     remaining -= count;
                 }
-                try (Console.Binding ignored = Console.bind(console);
-                     Logger.Binding logging = Logger.bind(logger)) {
-                    output.write(buffer, 0, count);
-                    output.flush();
-                }
+                output.write(buffer, 0, count);
+                output.flush();
                 return true;
             }
             if (remaining >= 0) {
@@ -429,19 +413,6 @@ public final class ProcessMonitor {
                 output.close();
             } finally {
                 input.close();
-            }
-        }
-
-        static void abort(Pipe pipe, Throwable failure) {
-            if (pipe == null) {
-                return;
-            }
-            try {
-                pipe.finish();
-            } catch (Throwable e) {
-                if (e != failure) {
-                    failure.addSuppressed(e);
-                }
             }
         }
     }
@@ -503,29 +474,24 @@ public final class ProcessMonitor {
         }
 
         boolean tick(ProcessMonitor monitor) {
-            try {
+            try (Console.Binding ignored = Console.bind(monitor.console);
+                 Logger.Binding logging = Logger.bind(monitor.logger)) {
                 if (!monitor.exited && !monitor.isAlive()) {
                     monitor.output.freeze();
                     monitor.error.freeze();
                     monitor.exited = true;
                 }
-                boolean work = monitor.output.tick(monitor.console, monitor.logger);
-                work |= monitor.error.tick(monitor.console, monitor.logger);
-                if (monitor.exited && monitor.output.remaining == 0 && monitor.error.remaining == 0) {
-                    try (Console.Binding ignored = Console.bind(monitor.console);
-                         Logger.Binding logging = Logger.bind(monitor.logger)) {
-                        try {
-                            monitor.output.finish();
-                        } finally {
-                            monitor.error.finish();
-                        }
-                        monitor.closeOutputResource();
-                    }
-                    remove(monitor);
-                    monitor.exitFuture.complete(null);
-                    return true;
+                boolean work = monitor.output.tick();
+                work |= monitor.error.tick();
+                if (!monitor.exited || monitor.output.remaining != 0 || monitor.error.remaining != 0) {
+                    return work;
                 }
-                return work;
+                try {
+                    monitor.output.finish();
+                } finally {
+                    monitor.error.finish();
+                }
+                monitor.closeOutputResource();
             } catch (Throwable e) {
                 try (Console.Binding ignored = Console.bind(monitor.console);
                      Logger.Binding logging = Logger.bind(monitor.logger)) {
@@ -535,9 +501,12 @@ public final class ProcessMonitor {
                     monitor.closeOutputResource(e);
                     remove(monitor);
                     monitor.exitFuture.completeExceptionally(e);
-                    return true;
                 }
+                return true;
             }
+            remove(monitor);
+            monitor.exitFuture.complete(null);
+            return true;
         }
 
         void shutdown() {
@@ -575,17 +544,7 @@ public final class ProcessMonitor {
 
         @Override
         public String getMessage() {
-            final StringBuilder message = new StringBuilder()
-                    .append(requireNonNullElseGet(description, () -> String.join(" ", builder.command())))
-                    .append(" ")
-                    .append(reason);
-            if (!output().isEmpty()) {
-                message.append(EOL);
-                for (String line : output().split("\\R")) {
-                    message.append("    ").append(line).append(EOL);
-                }
-            }
-            return message.toString();
+            return requireNonNullElseGet(description, () -> String.join(" ", processBuilder.command())) + " " + reason;
         }
 
         /**
@@ -614,7 +573,7 @@ public final class ProcessMonitor {
     public final class ProcessFailedException extends ProcessException {
 
         private ProcessFailedException() {
-            super(" failed with exit code " + process.exitValue());
+            super("failed with exit code " + process.exitValue());
         }
     }
 }

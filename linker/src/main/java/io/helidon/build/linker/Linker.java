@@ -32,7 +32,6 @@ import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -48,6 +47,7 @@ import static java.util.Objects.requireNonNull;
  * then adding the jars, a start script and, optionally, a CDS archive. Adds Jandex indices as needed.
  */
 public final class Linker {
+    private static final Logger LOGGER = Logger.global();
     private static final String DEBUGGER_MODULE = "jdk.jdwp.agent";
     private final ToolProvider jlink;
     private final List<String> jlinkArgs;
@@ -93,7 +93,7 @@ public final class Linker {
      * @return The linker.
      */
     public static Linker linker(Configuration config) {
-        return new Linker(config, Console.global().detach(), true);
+        return new Linker(config, Console.current(), true);
     }
 
     /**
@@ -129,9 +129,9 @@ public final class Linker {
         try (Console.Binding ignored = Console.bind(console)) {
             if (standalone && config.verbose()) {
                 try (PrintStream out = console.out().printStream();
-                     PrintStream err = console.err().printStream();
-                     Logger.Binding logging = Logger.bind(Logger.create(out, err, Level.DEBUG, console.ansi()))) {
-                    return doLink();
+                     PrintStream err = console.err().printStream()) {
+                    Logger logger = Logger.create(out, err, Level.DEBUG, Logger.Formatter.current());
+                    return Logger.callWith(logger, this::doLink);
                 }
             }
             return doLink();
@@ -164,7 +164,7 @@ public final class Linker {
     }
 
     private void begin() {
-        Logger.global().info();
+        LOGGER.info();
         startTime = System.currentTimeMillis();
     }
 
@@ -172,23 +172,23 @@ public final class Linker {
         application = Application.create(config.mainJar(), console);
         exitOnStarted = application.exitOnStartedValue();
         String version = application.helidonVersion();
-        Logger.global().info("Creating Java Runtime Image $(cyan %s) from $(cyan JDK %s) and $(cyan %s),"
+        LOGGER.info("Creating Java Runtime Image $(cyan %s) from $(cyan JDK %s) and $(cyan %s),"
                               + " built with Helidon $(cyan %s)",
                 imageName, CURRENT_JDK.version(), config.mainJar().getFileName(), version);
     }
 
     private void collectJavaDependencies() {
-        Logger.global().info("Collecting Java module dependencies...");
+        LOGGER.info("Collecting Java module dependencies...");
         javaDependencies = application.dependencies();
         javaDependencies.addAll(config.additionalModules());
         List<String> sorted = new ArrayList<>(javaDependencies);
         sorted.sort(null);
-        Logger.global().info("Including %d Java dependencies: %s", sorted.size(), String.join(", ", sorted));
+        LOGGER.info("Including %d Java dependencies: %s", sorted.size(), String.join(", ", sorted));
         if (config.stripDebug()) {
-            Logger.global().info("Excluding debug support: jdk.jdwp.agent", DEBUGGER_MODULE);
+            LOGGER.info("Excluding debug support: jdk.jdwp.agent", DEBUGGER_MODULE);
         } else {
             javaDependencies.add(DEBUGGER_MODULE);
-            Logger.global().info("Including debug support: %s", DEBUGGER_MODULE);
+            LOGGER.info("Including debug support: %s", DEBUGGER_MODULE);
         }
     }
 
@@ -222,7 +222,7 @@ public final class Linker {
     }
 
     private void buildJri() {
-        Logger.global().info("Creating base image: %s", jriDirectory());
+        LOGGER.info("Creating base image: %s", jriDirectory());
         final int result;
         try (PrintStream out = console.out().printStream();
              PrintStream err = console.err().printStream()) {
@@ -237,7 +237,7 @@ public final class Linker {
         boolean stripDebug = config.stripDebug();
         Path appDir = jriDirectory().resolve(Application.APP_DIR);
         String message = stripDebug ? ", stripping debug information from all classes" : "";
-        Logger.global().info("Installing %d application jars in %s%s", application.size(), appDir, message);
+        LOGGER.info("Installing %d application jars in %s%s", application.size(), appDir, message);
         this.jriMainJar = application.install(config.jriDirectory(), stripDebug);
     }
 
@@ -270,7 +270,7 @@ public final class Linker {
 
                 if (cds.aot()) {
                     // For aot we do not have the class list so just report archive size.
-                    Logger.global().info("AOT Cache %s is %s", cds.archiveFile(), measuredSize(cdsSize));
+                    LOGGER.info("AOT Cache %s is %s", cds.archiveFile(), measuredSize(cdsSize));
                 } else {
                     // Count how many classes in the archive are from the JDK vs the app. Note that we cannot
                     // just count one and subtract since some classes in the class list may not have been
@@ -291,12 +291,12 @@ public final class Linker {
                     // Report the stats
                     if (appCount == 0) {
                         if (!CURRENT_JDK.cdsRequiresUnlock()) {
-                            Logger.global().warn("CDS archive does not contain any application classes, but should!");
+                            LOGGER.warn("CDS archive does not contain any application classes, but should!");
                         }
-                        Logger.global().info("CDS archive is $(bold,blue %6s) for $(bold,blue %d) JDK classes",
+                        LOGGER.info("CDS archive is $(bold,blue %6s) for $(bold,blue %d) JDK classes",
                                 measuredSize(cdsSize), jdkCount);
                     } else {
-                        Logger.global().info("CDS archive %s is $(bold,blue %6s) for $(bold,blue %d) classes:"
+                        LOGGER.info("CDS archive %s is $(bold,blue %6s) for $(bold,blue %d) classes:"
                                     + " $(bold,blue %d) JDK and $(bold,blue %d) application",
                                 cds.archiveFile(), measuredSize(cdsSize), jdkCount + appCount, jdkCount, appCount);
                     }
@@ -322,15 +322,15 @@ public final class Linker {
                     .console(console)
                     .build();
 
-            Logger.global().info("Installing start script in %s", startScript.installDirectory());
+            LOGGER.info("Installing start script in %s", startScript.installDirectory());
             startScript.install();
             startCommand = List.of(imageName + File.separator + "bin" + File.separator + startScript.scriptFile().getFileName());
         } catch (StartScript.PlatformNotSupportedError e) {
             if (config.cacheType() != Configuration.CacheType.NONE) {
-                Logger.global().warn("Start script cannot be created for this platform;"
+                LOGGER.warn("Start script cannot be created for this platform;"
                             + " for CDS/AOTCach to function, the jar path $(bold,yellow must) be relative as shown below.");
             } else {
-                Logger.global().warn("Start script cannot be created for this platform.");
+                LOGGER.warn("Start script cannot be created for this platform.");
             }
             startCommand = e.command();
         }
@@ -345,9 +345,9 @@ public final class Linker {
             if (startScript != null) {
                 executeStartScript("--test");
             } else {
-                Logger.global().info();
-                Logger.global().info("Executing $(cyan %s)", startCommand());
-                Logger.global().info();
+                LOGGER.info();
+                LOGGER.info("Executing $(cyan %s)", startCommand());
+                LOGGER.info();
                 List<String> command = new ArrayList<>(startCommand);
                 command.add(command.indexOf("-jar"), "-Dexit.on.started=!");
                 File root = config.jriDirectory().toFile();
@@ -358,7 +358,6 @@ public final class Linker {
                             .processBuilder(new ProcessBuilder().command(command).directory(root))
                             .console(Console.builder()
                                     .from(console)
-                                    .recorder(ConsoleRecorder.empty())
                                     .output(output)
                                     .error(error)
                                     .build())
@@ -377,9 +376,9 @@ public final class Linker {
 
     private void executeStartScript(String option) {
         if (startScript != null) {
-            Logger.global().info();
-            Logger.global().info("Executing $(cyan %s)", startCommand() + " " + option);
-            Logger.global().info();
+            LOGGER.info();
+            LOGGER.info("Executing $(cyan %s)", startCommand() + " " + option);
+            LOGGER.info();
             startScript.execute(line -> "    " + line, option);
         }
     }
@@ -394,38 +393,38 @@ public final class Linker {
             initialSize = appSize + jdkSize;
             reduction = (1F - (float) imageSize / (float) initialSize) * 100F;
         } catch (UncheckedIOException e) {
-            Logger.global().debug("Could not compute disk size: %s", e.getMessage());
+            LOGGER.debug("Could not compute disk size: %s", e.getMessage());
         }
     }
 
     private void end() {
         float startSeconds = (System.currentTimeMillis() - startTime) / 1000F;
-        Logger.global().info();
-        Logger.global().info("Java Runtime Image $(cyan %s) completed in %.1f seconds", imageName, startSeconds);
-        Logger.global().info();
+        LOGGER.info();
+        LOGGER.info("Java Runtime Image $(cyan %s) completed in %.1f seconds", imageName, startSeconds);
+        LOGGER.info();
 
         String measuredInitialSize = measuredSize(initialSize);
         String measuredJdkSize = measuredSize(jdkSize);
         String measuredAppSize = measuredSize(appSize);
-        Logger.global().info("Initial size: $(bold,blue %s) (JDK: %s, application: %s)",
+        LOGGER.info("Initial size: $(bold,blue %s) (JDK: %s, application: %s)",
                 measuredInitialSize,
                 measuredJdkSize,
                 measuredAppSize);
         if (config.cacheType() != Configuration.CacheType.NONE) {
-            Logger.global().info("  Image size: $(bold,bright,green %s) (JDK: %s, application: %s, %s: %s)",
+            LOGGER.info("  Image size: $(bold,bright,green %s) (JDK: %s, application: %s, %s: %s)",
                     Strings.padded(" ", measuredInitialSize.length(), measuredSize(imageSize)),
                     Strings.padded(" ", measuredJdkSize.length(), measuredSize(jriSize)),
                     Strings.padded(" ", measuredAppSize.length(), measuredSize(jriAppSize)),
                     config.cacheType(),
                     measuredSize(cdsSize));
         } else {
-            Logger.global().info("  Image size: $(bold,bright,green %s) (JDK: %s, application: %s)",
+            LOGGER.info("  Image size: $(bold,bright,green %s) (JDK: %s, application: %s)",
                     Strings.padded(" ", measuredInitialSize.length(), measuredSize(imageSize)),
                     Strings.padded(" ", measuredJdkSize.length(), measuredSize(jriSize)),
                     Strings.padded(" ", measuredAppSize.length(), measuredSize(jriAppSize)));
         }
-        Logger.global().info("   Reduction: $(bold,bright,green %5.1f%%)", reduction);
-        Logger.global().info();
+        LOGGER.info("   Reduction: $(bold,bright,green %5.1f%%)", reduction);
+        LOGGER.info();
     }
 
     private Path jriDirectory() {

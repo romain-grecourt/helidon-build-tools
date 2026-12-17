@@ -65,6 +65,7 @@ public abstract class InputResolver implements Node.Visitor {
         AUTO_CREATED
     }
 
+    private static final Logger LOGGER = Logger.global();
     private static final Value<String> EMPTY_LIST = Value.dynamic("none");
     private static final Value<String> FALSE = Value.dynamic("false");
 
@@ -524,7 +525,7 @@ public abstract class InputResolver implements Node.Visitor {
                             value = Value.of(parseBoolean(response));
                         } catch (Exception e) {
                             console.err().render("$(bold,red Invalid response: %s)%n", response);
-                            Logger.global().debug(e.getMessage());
+                            LOGGER.debug(e.getMessage());
                             continue;
                         }
                     }
@@ -610,7 +611,7 @@ public abstract class InputResolver implements Node.Visitor {
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
                     console.err().renderLine("$(bold,red Invalid response: %s)", response);
-                    Logger.global().debug(e.getMessage());
+                    LOGGER.debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
                 }
@@ -648,7 +649,7 @@ public abstract class InputResolver implements Node.Visitor {
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
                     console.err().render("$(bold,red Invalid response: %s)%n", response);
-                    Logger.global().debug(e.getMessage());
+                    LOGGER.debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
                 }

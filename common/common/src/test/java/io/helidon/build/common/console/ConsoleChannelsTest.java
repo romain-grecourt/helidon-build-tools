@@ -15,21 +15,20 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 
-import io.helidon.build.common.InputStreams;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
@@ -39,10 +38,12 @@ import static org.hamcrest.Matchers.sameInstance;
  */
 class ConsoleChannelsTest {
 
+    private static final Logger LOGGER = Logger.global();
+
     @AfterEach
     void resetConfiguration() {
         AnsiState.reset();
-        Logger.global().level(Level.INFO);
+        LOGGER.level(Level.INFO);
     }
 
     @Test
@@ -74,7 +75,7 @@ class ConsoleChannelsTest {
 
         assertThat(fixture.outBuffer.text(),
                    is("\033[1;31mstyled\033[m" + System.lineSeparator() + "literal $(bold text)"));
-        assertThat(fixture.console.render("$(blue value)"), is("\033[34mvalue\033[m"));
+        assertThat(fixture.console.out().renderText("$(blue value)"), is("\033[34mvalue\033[m"));
     }
 
     @Test
@@ -90,28 +91,25 @@ class ConsoleChannelsTest {
     }
 
     @Test
-    void testConstructionSnapshotsAnsiMode() {
+    void testDerivedProcessOutputFollowsAnsiStateAtRenderTime() {
         AnsiState.enable();
-        Fixture enabled = fixtureFromGlobal();
+        Fixture fixture = fixtureFromGlobal();
         AnsiState.disable();
-        enabled.console.out().render("$(red enabled)");
-
-        Fixture disabled = fixtureFromGlobal();
+        fixture.console.out().render("$(red plain)");
         AnsiState.enable();
-        disabled.console.out().render("$(red disabled)");
+        fixture.console.out().render("$(red styled)");
 
-        assertThat(enabled.outBuffer.text(), is("\033[31menabled\033[m"));
-        assertThat(disabled.outBuffer.text(), is("disabled"));
+        assertThat(fixture.outBuffer.text(), is("plain\033[31mstyled\033[m"));
     }
 
     @Test
     void testScopedLogSnapshotsRendererAndLevel() {
         Fixture fixture = fixture(true, "");
         Logger log = Logger.create(fixture.console.out().printStream(), fixture.console.err().printStream(),
-                Level.WARN, fixture.console.ansi());
+                Level.WARN, Logger.Formatter.ansi());
 
         AnsiState.disable();
-        Logger.global().level(Level.DEBUG);
+        LOGGER.level(Level.DEBUG);
         log.debug("$(red hidden)");
         log.warn("$(blue visible)");
 
@@ -127,7 +125,7 @@ class ConsoleChannelsTest {
     void testEachLogEntryUsesOneWrite() {
         Fixture fixture = fixture(false, "");
         Logger logger = Logger.create(fixture.console.out().printStream(), fixture.console.err().printStream(),
-                Level.INFO, fixture.console.ansi());
+                Level.INFO);
 
         logger.info("information");
         logger.warn("warning");
@@ -142,20 +140,6 @@ class ConsoleChannelsTest {
         assertThat(fixture.errBuffer.flushes(), is(2));
     }
 
-    @Test
-    void testGlobalLogFollowsAnsiMutationsAndRecordsHiddenEntries() {
-        Logger.global().level(Level.ERROR);
-        Recorder recorder = Logger.recorder(Level.DEBUG);
-        recorder.start();
-        try (recorder) {
-            AnsiState.disable();
-            Logger.global().info("$(red plain)");
-            AnsiState.enable();
-            Logger.global().info("$(red ansi)");
-        }
-
-        assertThat(recorder.entries().toString(), is("[plain, \033[31mansi\033[m]"));
-    }
 
     @Test
     void testFlushFlushesBothChannels() {
@@ -190,7 +174,7 @@ class ConsoleChannelsTest {
         assertConsole(TerminalControl::showCursor, "\033[?25h");
 
         Fixture fixture = fixture(true, "");
-        new TerminalControl(fixture.console).reset();
+        terminal(fixture.console).reset();
         assertThat(fixture.outBuffer.text(), is("\033[m" + System.lineSeparator()));
         assertThat(fixture.outBuffer.flushes(), is(1));
     }
@@ -198,27 +182,57 @@ class ConsoleChannelsTest {
     @Test
     void testDisabledOperationsDoNotWriteOrFlush() {
         Fixture fixture = fixture(false, "");
-        Console console = fixture.console;
+        AnsiState.disable();
+        TerminalControl terminal = terminal(fixture.console);
 
-        assertThat(new TerminalControl(console).clearScreen(), is(false));
-        assertThat(new TerminalControl(console).clearScreen(7), is(false));
-        assertThat(new TerminalControl(console).rewriteLine("word"), is(false));
-        assertThat(new TerminalControl(console).rewriteLine(-2, "word"), is(false));
-        assertThat(new TerminalControl(console).hideCursor(), is(false));
-        assertThat(new TerminalControl(console).showCursor(), is(false));
-        new TerminalControl(console).reset();
+        assertThat(terminal.clearScreen(), is(false));
+        assertThat(terminal.clearScreen(7), is(false));
+        assertThat(terminal.rewriteLine("word"), is(false));
+        assertThat(terminal.rewriteLine(-2, "word"), is(false));
+        assertThat(terminal.hideCursor(), is(false));
+        assertThat(terminal.showCursor(), is(false));
+        terminal.reset();
 
         assertThat(fixture.outBuffer.text(), is(""));
         assertThat(fixture.outBuffer.flushes(), is(0));
     }
 
+    @Test
+    void testTerminalRetainsOutputAndFollowsAnsiState() {
+        Fixture first = fixture(true, "");
+        Fixture second = fixture(true, "");
+        AnsiState.disable();
+        TerminalControl terminal = terminal(first.console);
+
+        Console.runWith(second.console, () -> {
+            AnsiState.enable();
+            assertThat(terminal.hideCursor(), is(true));
+            AnsiState.disable();
+            assertThat(terminal.showCursor(), is(false));
+            AnsiState.enable();
+            assertThat(terminal.showCursor(), is(true));
+        });
+
+        assertThat(first.outBuffer.text(), is("\033[?25l\033[?25h"));
+        assertThat(first.outBuffer.flushes(), is(2));
+        assertThat(second.outBuffer.text(), is(""));
+        assertThat(second.outBuffer.flushes(), is(0));
+    }
+
     private static void assertConsole(ConsoleOperation operation, String expected) {
         Fixture fixture = fixture(true, "");
+        AnsiState.enable();
 
-        assertThat(operation.run(new TerminalControl(fixture.console)), is(true));
+        assertThat(operation.run(terminal(fixture.console)), is(true));
         assertThat(fixture.outBuffer.text(), is(expected));
         assertThat(fixture.outBuffer.flushes(), is(1));
         assertThat(fixture.errBuffer.text(), is(""));
+    }
+
+    private static TerminalControl terminal(Console console) {
+        try (Console.Binding ignored = Console.bind(console)) {
+            return new TerminalControl();
+        }
     }
 
     private static Fixture fixtureFromGlobal() {
@@ -237,10 +251,9 @@ class ConsoleChannelsTest {
         TrackingOutputStream outBuffer = new TrackingOutputStream();
         TrackingOutputStream errBuffer = new TrackingOutputStream();
         Console console = Console.builder()
-                .input(ConsoleInput.create(InputStreams.utf8(new BufferedReader(new StringReader(input)))))
-                .output(outBuffer)
-                .error(errBuffer)
-                .ansi(enabled)
+                .input(ConsoleInput.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
+                .output(ConsoleOutput.create(outBuffer, enabled ? Ansi.ansi() : Ansi.plain()))
+                .error(ConsoleOutput.create(errBuffer, enabled ? Ansi.ansi() : Ansi.plain()))
                 .build();
         return new Fixture(console, outBuffer, errBuffer);
     }

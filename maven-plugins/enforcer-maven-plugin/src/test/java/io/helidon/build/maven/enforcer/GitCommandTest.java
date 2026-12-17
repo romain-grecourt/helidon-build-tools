@@ -24,8 +24,8 @@ import java.util.Map;
 
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 import io.helidon.build.common.test.utils.LogRecordExtension;
+import io.helidon.build.common.test.utils.RecordingLogger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,9 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @ExtendWith(LogRecordExtension.class)
 class GitCommandTest {
 
-    private final Recorder recorder;
+    private final RecordingLogger recorder;
 
-    GitCommandTest(Recorder recorder) {
+    GitCommandTest(RecordingLogger recorder) {
         this.recorder = recorder;
     }
 
@@ -78,10 +78,8 @@ class GitCommandTest {
         String content = "2000-01-01" + System.lineSeparator() + "X\tfoo";
         RecordingWriter writer = new RecordingWriter();
 
-        Map<String, Integer> files;
-        try (Logger.Binding logging = Logger.bind(writer)) {
-            files = gitLog(Path.of("/root"), new ByteArrayInputStream(content.getBytes()));
-        }
+        Map<String, Integer> files = Logger.callWith(writer,
+                () -> gitLog(Path.of("/root"), new ByteArrayInputStream(content.getBytes())));
 
         assertThat(files, is(Map.of()));
         assertThat(writer.level, is(Level.WARN));

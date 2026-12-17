@@ -83,7 +83,7 @@ class ConsoleIoTest {
 
     @Test
     void loggerAdapterUsesLiteralContentAndOneLoggerTerminator() throws Exception {
-        Console recorded = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder().from(quiet()).build());
         Logger logger = Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO);
         try (OutputStream stream = OutputStreams.lines((line, terminator) -> logger.info("%s", line))) {
             stream.write("100% %s é\r".getBytes(UTF_8));
@@ -91,84 +91,76 @@ class ConsoleIoTest {
             stream.write("\n\nlast".getBytes(UTF_8));
         }
         String eol = System.lineSeparator();
-        assertEquals("100% %s é" + eol + eol + "last" + eol, recorded.recorder().output());
+        assertEquals("100% %s é" + eol + eol + "last" + eol, recorded.output());
     }
 
     @Test
     void passiveRecordingIsNonDrainingAndIncludesOnlyEmittedLogs() throws Exception {
-        Console recorded = Console.builder()
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
-        assertEquals("", quiet().recorder().output());
-        try (Logger.Recorder logs = Logger.recorder(Level.DEBUG).start()) {
-            recorded.out().render("$(red output)");
-            recorded.err().print("error");
-            Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.WARN, recorded.ansi()).info("hidden");
-            Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO, recorded.ansi())
-                    .warn("visible");
-            assertEquals(List.of("hidden", "WARNING: visible"), logs.entries());
-            assertEquals(List.of(), logs.entries());
-        }
-        assertEquals("output", recorded.recorder().stdOut());
-        assertEquals("errorWARNING: visible" + System.lineSeparator(), recorded.recorder().stdErr());
+                .build());
+        recorded.out().render("$(red output)");
+        recorded.err().print("error");
+        Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.WARN).info("hidden");
+        Logger.create(recorded.out().printStream(), recorded.err().printStream(), Level.INFO)
+                .warn("visible");
+        assertEquals("output", recorded.stdOut());
+        assertEquals("errorWARNING: visible" + System.lineSeparator(), recorded.stdErr());
         String combined = "outputerrorWARNING: visible" + System.lineSeparator();
-        assertEquals(combined, recorded.recorder().output());
-        assertEquals(combined, recorded.recorder().output());
+        assertEquals(combined, recorded.output());
+        assertEquals(combined, recorded.output());
     }
 
     @Test
     void recordingCapturesEmittedTransformedLinesAndOmittedLinesStayAbsent() throws Exception {
-        Console recorded = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder().from(quiet()).build());
         try (OutputStream filtered = OutputStreams.lines(recorded.out().outputStream(),
                                                          line -> !line.equals("drop"), line -> "[" + line + "]")) {
             try (OutputStream producer = ConsoleOutput.create(filtered).outputStream()) {
                 producer.write("keep\r\ndrop\nlast".getBytes(UTF_8));
             }
-            assertEquals("[keep]\r\n", recorded.recorder().stdOut());
+            assertEquals("[keep]\r\n", recorded.stdOut());
         }
-        assertEquals("[keep]\r\n[last]", recorded.recorder().stdOut());
+        assertEquals("[keep]\r\n[last]", recorded.stdOut());
     }
 
     @Test
-    void derivedRecordingCoversReplacementDestinationsWithoutDuplicatingExistingTees() throws Exception {
-        Console recorded = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
+    void derivedConsoleKeepsRecordingOnChannelsThatStillWriteToTheDecorator() throws Exception {
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder().from(quiet()).build());
         ByteArrayOutputStream replacement = new ByteArrayOutputStream();
         Console derived = Console.builder().from(recorded).output(replacement).build();
-        assertSame(recorded.recorder(), derived.recorder());
+        assertSame(recorded.err(), derived.err());
         derived.out().println("replaced");
         try (OutputStream filter = OutputStreams.lines(recorded.err().outputStream(), line -> true, line -> "[" + line + "]")) {
-            Console transformed = Console.builder().from(recorded).recorder(ConsoleRecorder.empty()).error(filter).build();
+            Console transformed = Console.builder().from(recorded).error(filter).build();
             transformed.err().println("error");
         }
         assertEquals("replaced" + System.lineSeparator(), replacement.toString(UTF_8));
-        assertEquals("replaced" + System.lineSeparator() + "[error]" + System.lineSeparator(), recorded.recorder().output());
+        assertEquals("[error]" + System.lineSeparator(), recorded.output());
     }
 
     @Test
     void recordingDecodesSplitUtf8PerProducerBeforeCombiningChannels() throws Exception {
-        Console recorded = Console.builder()
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         byte[] emoji = "🙂".getBytes(UTF_8);
         try (OutputStream first = recorded.out().outputStream()) {
             first.write(emoji, 0, 2);
             first.flush();
-            assertEquals("", recorded.recorder().stdOut());
+            assertEquals("", recorded.stdOut());
             recorded.err().render("error");
             first.write(emoji, 2, 2);
         }
-        assertEquals("🙂", recorded.recorder().stdOut());
-        assertEquals("error🙂", recorded.recorder().output());
+        assertEquals("🙂", recorded.stdOut());
+        assertEquals("error🙂", recorded.output());
     }
 
     @Test
     void recordingIsThreadSafeAndPreservesObservedChannelOrdering() throws Exception {
-        Console recorded = Console.builder()
+        ConsoleRecorder recorded = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         CompletableFuture<Void> first = CompletableFuture.runAsync(() -> {
             for (int i = 0; i < 100; i++) {
                 recorded.out().print("A");
@@ -177,13 +169,13 @@ class ConsoleIoTest {
         CompletableFuture<Void> second = CompletableFuture.runAsync(() -> {
             for (int i = 0; i < 100; i++) {
                 recorded.err().print("B");
-                recorded.recorder().output();
+                recorded.output();
             }
         });
         CompletableFuture.allOf(first, second).get(5, TimeUnit.SECONDS);
-        assertEquals("A".repeat(100), recorded.recorder().stdOut());
-        assertEquals("B".repeat(100), recorded.recorder().stdErr());
-        assertEquals(200, recorded.recorder().output().length());
+        assertEquals("A".repeat(100), recorded.stdOut());
+        assertEquals("B".repeat(100), recorded.stdErr());
+        assertEquals(200, recorded.output().length());
     }
 
     @Test
@@ -275,7 +267,6 @@ class ConsoleIoTest {
                 .input(ConsoleInput.empty())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
-                .ansi(false)
                 .build();
     }
 

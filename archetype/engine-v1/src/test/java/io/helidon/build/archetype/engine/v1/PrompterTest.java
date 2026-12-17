@@ -15,21 +15,19 @@
  */
 package io.helidon.build.archetype.engine.v1;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.io.StringReader;
 import java.util.List;
 import java.util.function.Predicate;
 
-import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
 
 import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.hamcrest.MatcherAssert.*;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 
@@ -77,10 +75,9 @@ class PrompterTest {
     private static Prompter prompter(String input, ByteArrayOutputStream output) {
         PrintStream stream = new PrintStream(output, false, UTF_8);
         return new Prompter(Console.builder()
-                .input(ConsoleInput.create(InputStreams.utf8(new BufferedReader(new StringReader(input)))))
+                .input(ConsoleInput.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
                 .output(stream)
                 .error(stream)
-                .ansi(false)
                 .build());
     }
 }

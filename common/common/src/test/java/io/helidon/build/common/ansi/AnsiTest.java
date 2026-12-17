@@ -15,11 +15,13 @@
  */
 package io.helidon.build.common.ansi;
 
+import java.io.OutputStream;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +34,7 @@ import static org.hamcrest.Matchers.is;
 @SuppressWarnings("SpellCheckingInspection")
 class AnsiTest {
 
-    private final Ansi ansi = Ansi.get();
+    private final Ansi ansi = Ansi.ansi();
 
     @Test
     void testIndividualCodes() {
@@ -78,7 +80,8 @@ class AnsiTest {
 
         for (boolean enabled : new boolean[]{true, false}) {
             try (Console.Binding ignored = Console.bind(Console.builder()
-                    .ansi(enabled)
+                    .output(ConsoleOutput.create(OutputStream.nullOutputStream(), enabled ? Ansi.ansi() : Ansi.plain()))
+                    .error(ConsoleOutput.create(OutputStream.nullOutputStream(), enabled ? Ansi.ansi() : Ansi.plain()))
                     .build())) {
                 assertThat(ansi.render("$(RED example)"), is("\033[1;31mexample\033[m"));
             }

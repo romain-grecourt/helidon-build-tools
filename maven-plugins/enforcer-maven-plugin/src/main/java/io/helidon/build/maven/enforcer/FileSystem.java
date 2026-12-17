@@ -25,7 +25,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.ansi.PlainText;
+import io.helidon.build.common.ansi.Ansi;
 
 /**
  * File system utilities that only throw runtime exceptions.
@@ -92,6 +92,6 @@ public final class FileSystem {
 
     private static String toFileLine(RuleFailure failure) {
         return "[ERROR] " + failure.fr().relativePath() + ":" + failure.line() + ": "
-               + PlainText.get().render(failure.message());
+               + Ansi.plain().render(failure.message());
     }
 }

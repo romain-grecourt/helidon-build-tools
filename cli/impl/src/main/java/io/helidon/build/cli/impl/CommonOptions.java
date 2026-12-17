@@ -101,15 +101,15 @@ final class CommonOptions {
             UserConfig config = UserConfig.current();
             if (resetCache) {
                 try {
-                    Logger.global().debug("clearing plugins and metadata cache");
+                    LOGGER.debug("clearing plugins and metadata cache");
                     config.clearCache();
                     config.clearPlugins();
                 } catch (Exception e) {
-                    Logger.global().warn("reset failed: ", e);
+                    LOGGER.warn("reset failed: ", e);
                 }
             }
             if (!metadataUrl.equals(Metadata.DEFAULT_URL)) {
-                Logger.global().debug("using metadata url %s", metadataUrl);
+                LOGGER.debug("using metadata url %s", metadataUrl);
             }
             metadata = Metadata.builder()
                                .url(metadataUrl)
@@ -149,12 +149,12 @@ final class CommonOptions {
                 output.append(String.format("Please see $(blue %s) to update.%n%n", UPDATE_URL));
                 context.console().out().render(output.toString());
             } else {
-                Logger.global().debug("no update available");
+                LOGGER.debug("no update available");
             }
         } catch (Plugins.PluginFailedUnchecked ignore) {
             // debug message has already been logged
         } catch (Exception e) {
-            Logger.global().debug("check for updates failed: %s", e.toString());
+            LOGGER.debug("check for updates failed: %s", e.toString());
         }
     }
 
@@ -164,9 +164,9 @@ final class CommonOptions {
             metadata().cliReleaseNotesOf(helidonVersion, sinceCliVersion).forEach((v, m) -> notes.put("    " + v, m));
             return notes;
         } catch (Plugins.PluginFailedUnchecked e) {
-            Logger.global().debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
+            LOGGER.debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
         } catch (Exception e) {
-            Logger.global().debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
+            LOGGER.debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
         }
         return Collections.emptyMap();
     }

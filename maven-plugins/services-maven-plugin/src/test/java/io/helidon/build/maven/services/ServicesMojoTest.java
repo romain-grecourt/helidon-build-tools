@@ -33,7 +33,7 @@ import javax.tools.ToolProvider;
 
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
+import io.helidon.build.common.test.utils.RecordingLogger;
 
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
@@ -249,10 +249,10 @@ class ServicesMojoTest {
 
     private void execute(String mode, String packaging, String diagnostic) throws Exception {
         ServicesMojo mojo = configuration.mojo(directory, mode, packaging);
-        try (Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
-            mojo.execute();
-            assertThat("Services diagnostic", recorder.output(), containsString(diagnostic));
-        }
+        RecordingLogger recorder = new RecordingLogger(Logger.create(Level.ERROR), Logger.Formatter.global(), Level.DEBUG);
+        configuration.logger(mojo, recorder);
+        mojo.execute();
+        assertThat("Services diagnostic", recorder.output(), containsString(diagnostic));
     }
 
     private void verifyFailure(String mode, String diagnostic) throws Exception {
@@ -285,6 +285,10 @@ class ServicesMojoTest {
     private static final class MojoConfiguration extends AbstractMojoTestCase implements AutoCloseable {
         void initialize() throws Exception {
             super.setUp();
+        }
+
+        void logger(ServicesMojo mojo, Logger logger) throws Exception {
+            setVariableValueToObject(mojo, "logger", logger);
         }
 
         ServicesMojo mojo(Path directory, String mode, String packaging) throws Exception {

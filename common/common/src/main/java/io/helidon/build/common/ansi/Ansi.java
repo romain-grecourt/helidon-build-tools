@@ -16,27 +16,47 @@
 package io.helidon.build.common.ansi;
 
 /**
- * ANSI rich-text renderer.
+ * Renderer for the rich-text substitution syntax. Styles are applied to
+ * spans such as {@code "$(red styled text)"}. Spans can be nested and can
+ * use comma-separated styles. A backslash escapes a closing parenthesis.
  */
-public final class Ansi extends RichText {
+@FunctionalInterface
+public interface Ansi {
 
-    private static final Ansi INSTANCE = new Ansi();
-
-    private Ansi() {
-    }
-
-    @Override
-    protected String render(String text, int tokenStart) {
-        return new AnsiRenderer(text, tokenStart).render();
+    /**
+     * Get the renderer that emits ANSI styles.
+     *
+     * @return ANSI renderer
+     */
+    static Ansi ansi() {
+        return AnsiRenderer.ANSI;
     }
 
     /**
-     * Get the instance.
+     * Get the renderer that renders markup as plain text.
      *
-     * @return Ansi
+     * @return plain renderer
      */
-    public static Ansi get() {
-        return INSTANCE;
+    static Ansi plain() {
+        return AnsiRenderer.PLAIN;
+    }
+
+    /**
+     * Select a renderer using the current process ANSI mode.
+     *
+     * @return selected renderer
+     */
+    static Ansi current() {
+        return AnsiState.enabled() ? ansi() : plain();
+    }
+
+    /**
+     * Get the process renderer, which selects the ANSI mode on each call.
+     *
+     * @return process renderer
+     */
+    static Ansi global() {
+        return GlobalAnsi.INSTANCE;
     }
 
     /**
@@ -45,7 +65,15 @@ public final class Ansi extends RichText {
      * @param text text to test
      * @return {@code true} if styled
      */
-    public static boolean isStyled(String text) {
+    static boolean isStyled(String text) {
         return text != null && text.contains(AnsiEscapes.ANSI_ESCAPE_BEGIN);
     }
+
+    /**
+     * Render text.
+     *
+     * @param text text to render
+     * @return rendered text
+     */
+    String render(String text);
 }

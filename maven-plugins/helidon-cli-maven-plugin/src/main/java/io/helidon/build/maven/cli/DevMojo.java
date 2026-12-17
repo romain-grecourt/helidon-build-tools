@@ -58,6 +58,8 @@ import static java.util.Collections.emptyList;
         requiresDependencyResolution = ResolutionScope.COMPILE_PLUS_RUNTIME)
 public class DevMojo extends AbstractMojo {
 
+    private static final Logger LOGGER = Logger.global();
+
     /**
      * The Maven project this mojo executes on.
      */
@@ -166,34 +168,35 @@ public class DevMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        try (Logger.Binding logging = Logger.bind(logger);
-             Console.Binding channels = Console.bind(console)) {
-            if (skip) {
-                Logger.global().info("Skipping execution.");
-                return;
-            }
-            try {
-                MavenProjectConfigCollector.assertSupportedProject(session);
+        Logger.runWith(logger, () -> Console.runWith(console, this::doExecute));
+    }
 
-                final DevLoopBuildConfig configuration = buildConfig(true);
-                final ProjectSupplier projectSupplier = new MavenProjectSupplier(configuration);
-                final List<String> jvmArgs = toList(appJvmArgs);
-                final List<String> args = toList(appArgs);
-                final Path dir = devProjectDir.toPath();
-                final DevLoop loop = new DevLoop(dir,
-                                                 projectSupplier,
-                                                 clean,
-                                                 terminalMode,
-                                                 jvmArgs,
-                                                 args,
-                                                 configuration,
-                                                 console,
-                                                 true);
-                loop.start(Integer.MAX_VALUE);
-            } catch (Exception e) {
-                throw new MojoExecutionException("Error", e);
-            }
-            }
+    private void doExecute() throws MojoExecutionException {
+        if (skip) {
+            LOGGER.info("Skipping execution.");
+            return;
+        }
+        try {
+            MavenProjectConfigCollector.assertSupportedProject(session);
+
+            final DevLoopBuildConfig configuration = buildConfig(true);
+            final ProjectSupplier projectSupplier = new MavenProjectSupplier(configuration);
+            final List<String> jvmArgs = toList(appJvmArgs);
+            final List<String> args = toList(appArgs);
+            final Path dir = devProjectDir.toPath();
+            final DevLoop loop = new DevLoop(dir,
+                                             projectSupplier,
+                                             clean,
+                                             terminalMode,
+                                             jvmArgs,
+                                             args,
+                                             configuration,
+                                             console,
+                                             true);
+            loop.start(Integer.MAX_VALUE);
+        } catch (Exception e) {
+            throw new MojoExecutionException("Error", e);
+        }
     }
 
     DevLoopBuildConfig buildConfig(boolean resolve) throws Exception {

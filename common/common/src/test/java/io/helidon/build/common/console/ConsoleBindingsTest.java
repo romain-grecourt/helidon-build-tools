@@ -24,6 +24,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -36,9 +37,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleBindingsTest {
+    private static final Logger LOGGER = Logger.global();
+
     @AfterEach
     void resetConfiguration() {
         AnsiState.reset();
@@ -48,49 +52,41 @@ class ConsoleBindingsTest {
     void bindingGlobalAtTheRootRetainsDynamicAnsiAndRestoresTheSystemConsole() {
         Console global = Console.global();
         for (int iteration = 0; iteration < 3; iteration++) {
-            Console system = GlobalConsole.current();
-            assertSame(system, system.detach());
+            Console system = Console.current();
             AnsiState.enable();
             try (Console.Binding outer = Console.bind(global)) {
-                assertSame(system, GlobalConsole.current());
+                assertSame(system, Console.current());
                 AnsiState.disable();
-                assertFalse(global.ansi());
+                assertFalse(rendersAnsi(global.out()));
                 try (Console.Binding inner = Console.bind(console(true))) {
-                    assertTrue(global.ansi());
+                    assertTrue(rendersAnsi(global.out()));
                 }
-                assertSame(system, GlobalConsole.current());
-                assertFalse(global.ansi());
+                assertSame(system, Console.current());
+                assertFalse(rendersAnsi(global.out()));
                 AnsiState.enable();
-                assertTrue(global.ansi());
+                assertTrue(rendersAnsi(global.out()));
             }
-            Console restored = GlobalConsole.current();
-            assertSame(restored, restored.detach());
+            Console restored = Console.current();
             assertSame(system, restored);
             assertSame(system.in(), restored.in());
             AnsiState.disable();
-            assertFalse(global.ansi());
+            assertFalse(rendersAnsi(global.out()));
         }
     }
 
     @Test
     void threadsShareProcessInput() throws Exception {
-        Console system = GlobalConsole.current();
-        Console other = CompletableFuture.supplyAsync(GlobalConsole::current).get();
-        assertSame(other, other.detach());
+        Console system = Console.current();
+        Console other = CompletableFuture.supplyAsync(Console::current).get();
         assertSame(system, other);
         assertSame(system.in(), other.in());
     }
 
     @Test
     void bindingGlobalCapturesTheCurrentSelectionWithoutRecursing() {
-        Console first = Console.builder()
-                .from(console(false))
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console second = Console.builder()
-                .from(console(true))
-                .recorder(ConsoleRecorder.create())
-                .build();
+        Console root = Console.current();
+        ConsoleRecorder first = ConsoleRecorder.create(console(false));
+        ConsoleRecorder second = ConsoleRecorder.create(console(true));
         try (Console.Binding outer = Console.bind(first)) {
             try (Console.Binding captured = Console.bind(Console.global())) {
                 Console.global().out().print("first");
@@ -98,36 +94,32 @@ class ConsoleBindingsTest {
                     Console.global().out().print("second");
                 }
                 Console.global().out().print(" restored");
-                assertSame(first.recorder(), Console.global().recorder());
+                assertSame(first, Console.current());
             }
         }
-        assertEquals("first restored", first.recorder().output());
-        assertEquals("second", second.recorder().output());
-        assertSame(GlobalConsole.current(), Console.global().detach());
+        assertEquals("first restored", first.output());
+        assertEquals("second", second.output());
+        assertSame(root, Console.current());
     }
 
     @Test
     void bindingARecordedSnapshotKeepsFixedAnsiAndIndependentSettings() {
         Console selected = console(true);
-        Console recording;
+        ConsoleRecorder recording;
         try (Console.Binding ignored = Console.bind(selected)) {
-            recording = Console.builder()
+            recording = ConsoleRecorder.create(Console.builder()
                     .from(Console.global())
-                    .recorder(ConsoleRecorder.create())
-                    .build();
+                    .build());
         }
         try (Console.Binding ignored = Console.bind(recording);
              Logger.Binding logging = Logger.bind(
                      Logger.create(recording.out().printStream(), recording.err().printStream(),
-                                   Level.ERROR, recording.ansi()))) {
+                                   Level.ERROR, Logger.Formatter.ansi()))) {
             AnsiState.disable();
-            assertTrue(Console.global().ansi());
-            assertSame(recording, Console.global().detach());
-            try (Logger.Recorder hidden = Logger.recorder(Level.DEBUG).start()) {
-                Logger.global().info("$(red styled) 100%%");
-                assertEquals("\033[31mstyled\033[m 100%" + System.lineSeparator(), hidden.output());
-            }
-            assertEquals("", recording.recorder().output());
+            assertTrue(rendersAnsi(Console.global().out()));
+            assertSame(recording, Console.current());
+            LOGGER.info("$(red styled) 100%%");
+            assertEquals("", recording.output());
         }
     }
 
@@ -138,89 +130,66 @@ class ConsoleBindingsTest {
                 .from(first)
                 .output(lineOutput(first.out(), line -> true, line -> "[" + line + "]"))
                 .build());
-        Console recording;
+        ConsoleRecorder recording;
         try (Console.Binding ignored = Console.bind(custom)) {
-            recording = Console.builder()
+            recording = ConsoleRecorder.create(Console.builder()
                     .from(Console.global())
-                    .recorder(ConsoleRecorder.create())
-                    .build();
+                    .build());
             recording.out().print("part");
         }
         try (Console.Binding ignored = Console.bind(console(true))) {
             recording.out().println("ial");
         }
-        assertEquals("partial" + System.lineSeparator(), recording.recorder().output());
+        assertEquals("partial" + System.lineSeparator(), recording.output());
     }
 
     @Test
     void builderRecordingCapturesCustomChannelsInputAndAnsi() throws Exception {
-        Console first = Console.builder()
+        ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
                 .from(console(true))
                 .input(ConsoleInput.create(new ByteArrayInputStream("first\n".getBytes(UTF_8))))
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console second = Console.builder()
-                .from(console(false))
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
+        ConsoleRecorder second = ConsoleRecorder.create(console(false));
         CustomConsole custom = new CustomConsole(first);
-        Console recording = Console.builder()
+        ConsoleRecorder recording = ConsoleRecorder.create(Console.builder()
                 .from(custom)
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         custom.console = second;
-        assertTrue(recording.ansi());
+        assertTrue(rendersAnsi(recording.out()));
         assertSame(first.in(), recording.in());
         assertEquals("first", recording.in().readLine());
         recording.out().renderLine("$(red captured)");
-        assertEquals("\033[31mcaptured\033[m" + System.lineSeparator(), first.recorder().output());
-        assertEquals(first.recorder().output(), recording.recorder().output());
-        assertEquals("", second.recorder().output());
+        assertEquals("\033[31mcaptured\033[m" + System.lineSeparator(), first.output());
+        assertEquals(first.output(), recording.output());
+        assertEquals("", second.output());
     }
 
     @Test
-    void customConsolesBindDirectlyWithoutDetachment() {
+    void currentReturnsTheBoundCustomConsole() {
         Console first = console(true);
         Console second = console(false);
-        CustomConsole custom = new CustomConsole(first) {
-            @Override
-            public Console detach() {
-                throw new AssertionError("binding must not detach");
-            }
-        };
+        CustomConsole custom = new CustomConsole(first);
         try (Console.Binding outer = Console.bind(custom)) {
-            assertSame(custom, GlobalConsole.current());
-            assertTrue(Console.global().ansi());
+            assertSame(custom, Console.current());
+            assertTrue(rendersAnsi(Console.global().out()));
             custom.console = second;
             try (Console.Binding inner = Console.bind(Console.global())) {
-                assertSame(custom, GlobalConsole.current());
-                assertFalse(Console.global().ansi());
+                assertSame(custom, Console.current());
+                assertFalse(rendersAnsi(Console.global().out()));
             }
         }
     }
 
     @Test
-    void forwardingDetachmentHonorsCustomOverrides() {
-        Console captured = Console.builder()
-                .from(console(false))
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console custom = new CustomConsole(console(true)) {
-            @Override
-            public Console detach() {
-                return captured;
-            }
-        };
-        try (Console.Binding ignored = Console.bind(custom)) {
-            assertSame(custom, GlobalConsole.current());
-            assertSame(captured, Console.global().detach());
-            Console snapshot = Console.builder()
-                    .from(Console.global())
-                    .build();
-            assertFalse(snapshot.ansi());
-            assertSame(captured.in(), snapshot.in());
-            assertSame(captured.recorder(), snapshot.recorder());
+    void detachResolvesTheGlobalConsoleAndRetainsExplicitConsoles() {
+        Console scoped = console(true);
+        Console explicit = console(false);
+        try (Console.Binding ignored = Console.bind(scoped)) {
+            assertSame(scoped, Console.detach(Console.global()));
+            assertSame(explicit, Console.detach(explicit));
         }
+        assertSame(Console.current(), Console.detach(Console.global()));
+        assertThrows(NullPointerException.class, () -> Console.detach(null));
     }
 
     @Test
@@ -237,39 +206,31 @@ class ConsoleBindingsTest {
                 .build());
         assertEquals(first, second);
         assertNotSame(first, second);
-        ConsoleRecorder recorder = ConsoleRecorder.create();
-        Console firstSnapshot;
-        Console secondSnapshot;
+        ConsoleRecorder firstSnapshot;
+        ConsoleRecorder secondSnapshot;
         try (Console.Binding ignored = Console.bind(first)) {
-            firstSnapshot = Console.builder()
-                    .from(Console.global())
-                    .recorder(recorder)
-                    .build();
+            firstSnapshot = ConsoleRecorder.create(Console.global());
             firstSnapshot.out().print("part");
         }
         try (Console.Binding ignored = Console.bind(second)) {
-            secondSnapshot = Console.builder()
-                    .from(Console.global())
-                    .recorder(recorder)
-                    .build();
+            secondSnapshot = ConsoleRecorder.create(Console.global());
             secondSnapshot.out().println("second");
         }
         firstSnapshot.out().println("ial");
-        assertEquals("partsecond" + System.lineSeparator() + "ial" + System.lineSeparator(), recorder.output());
+        assertEquals("partial" + System.lineSeparator(), firstSnapshot.output());
+        assertEquals("second" + System.lineSeparator(), secondSnapshot.output());
     }
 
     @Test
     void cachedChannelsAndBorrowedStreamsKeepTheirSelection() throws Exception {
-        Console first = Console.builder()
+        ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
                 .from(console(false))
                 .input(ConsoleInput.create(new ByteArrayInputStream("ab".getBytes(UTF_8))))
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console second = Console.builder()
+                .build());
+        ConsoleRecorder second = ConsoleRecorder.create(Console.builder()
                 .from(console(true))
                 .input(ConsoleInput.create(new ByteArrayInputStream("cd".getBytes(UTF_8))))
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         Console global = Console.global();
         ConsoleInput input = first.in();
         ConsoleOutput output = first.out();
@@ -277,7 +238,7 @@ class ConsoleBindingsTest {
         Logger logger = Logger.global();
         try (Console.Binding outer = Console.bind(first);
              Logger.Binding logging = Logger.bind(
-                     Logger.create(first.out().printStream(), first.err().printStream(), Level.INFO, first.ansi()));
+                     Logger.create(first.out().printStream(), first.err().printStream(), Level.INFO));
              InputStream consumer = input.stream();
              OutputStream producer = output.outputStream();
              OutputStream errorProducer = error.outputStream()) {
@@ -285,7 +246,8 @@ class ConsoleBindingsTest {
             output.print("first");
             try (Console.Binding inner = Console.bind(second);
                  Logger.Binding nested = Logger.bind(
-                         Logger.create(second.out().printStream(), second.err().printStream(), Level.INFO, second.ansi()))) {
+                         Logger.create(second.out().printStream(), second.err().printStream(), Level.INFO,
+                                       Logger.Formatter.ansi()))) {
                 assertSame(second.in(), global.in());
                 assertSame(second.out(), global.out());
                 assertSame(second.err(), global.err());
@@ -304,18 +266,17 @@ class ConsoleBindingsTest {
             output.print(" restored");
             logger.info("log");
         }
-        assertEquals("first captured restoredlog" + System.lineSeparator(), first.recorder().stdOut());
-        assertEquals("captured error", first.recorder().stdErr());
-        assertEquals("\033[31msecond\033[m", second.recorder().stdOut());
-        assertEquals("second error\033[1;33mwarning: \033[mwarning" + System.lineSeparator(), second.recorder().stdErr());
+        assertEquals("first captured restoredlog" + System.lineSeparator(), first.stdOut());
+        assertEquals("captured error", first.stdErr());
+        assertEquals("\033[31msecond\033[m", second.stdOut());
+        assertEquals("second error\033[1;33mwarning: \033[mwarning" + System.lineSeparator(), second.stdErr());
     }
 
     private static Console console(boolean ansi) {
         return Console.builder()
                 .input(ConsoleInput.empty())
-                .output(new ByteArrayOutputStream())
-                .error(OutputStream.nullOutputStream())
-                .ansi(ansi)
+                .output(ConsoleOutput.create(new ByteArrayOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
     }
 
@@ -356,20 +317,12 @@ class ConsoleBindingsTest {
         public ConsoleOutput err() {
             return console.err();
         }
-
-        @Override
-        public boolean ansi() {
-            return console.ansi();
-        }
-
-        @Override
-        public ConsoleRecorder recorder() {
-            return console.recorder();
-        }
     }
 
     private static ConsoleOutput lineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
-        return ConsoleOutput.rendering(ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform)),
-                source::ansi);
+        return ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform), source.renderer());
+    }
+    private static boolean rendersAnsi(ConsoleOutput output) {
+        return output.renderText("$(red text)").startsWith("\033[");
     }
 }

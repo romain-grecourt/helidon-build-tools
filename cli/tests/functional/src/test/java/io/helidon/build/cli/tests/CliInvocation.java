@@ -25,15 +25,15 @@ import java.util.List;
 
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.unique;
 
 final class CliInvocation extends ProcessInvocation {
+
+    private static final Logger LOGGER = Logger.global();
 
     private Path bin;
     private Path inputFile;
@@ -73,14 +73,10 @@ final class CliInvocation extends ProcessInvocation {
                     .console(Console.builder()
                             .output(PrintStreams.accept(printStream, recorder::record))
                             .error(PrintStreams.accept(printStream, recorder::record))
-                            .recorder(ConsoleRecorder.create())
                             .build())
                     .build();
-            Logger.global().debug("Executing: " + String.join(" ", cmd));
-            try (Logger.Binding logging = Logger.bind(
-                    Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.Level.INFO, AnsiState.enabled()))) {
-                return new Monitor(processMonitor.start(), recorder, cwd);
-            }
+            LOGGER.debug("Executing: " + String.join(" ", cmd));
+            return Logger.callWith(Logger.create(Logger.Level.INFO), () -> new Monitor(processMonitor.start(), recorder, cwd));
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         } catch (Exception ex) {

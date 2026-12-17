@@ -20,6 +20,7 @@ import java.io.PrintStream;
 
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
+import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.Test;
 
@@ -47,9 +48,8 @@ class AnsiDemoTest {
         PrintStream stream = new PrintStream(bytes, false, UTF_8);
         Console console = Console.builder()
                 .input(ConsoleInput.empty())
-                .output(stream)
-                .error(stream)
-                .ansi(ansi)
+                .output(ConsoleOutput.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(ConsoleOutput.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
         AnsiDemo.run(console);
         return bytes.toString(UTF_8);

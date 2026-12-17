@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -40,53 +41,46 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProcessMonitorTest {
+    private static final Logger LOGGER = Logger.global();
+
     @Test
     void alreadyExitedFailureStillDrainsLargeOutputAndChecksExitStatus() throws Exception {
-        ProcessMonitor monitor = monitor(Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build(), "fail").start();
+        ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+        ProcessMonitor monitor = monitor(capture, "fail").start();
         while (monitor.isAlive()) {
             Thread.sleep(5);
         }
         ProcessMonitor.ProcessFailedException failure = assertThrows(ProcessMonitor.ProcessFailedException.class,
                 () -> monitor.waitForCompletion(10, TimeUnit.SECONDS));
         assertTrue(failure.getMessage().contains("exit code 17"));
-        assertEquals("x".repeat(131_071) + "é🙂", monitor.stdOut());
-        assertEquals("final error", monitor.stdErr());
+        assertEquals("x".repeat(131_071) + "é🙂", capture.stdOut());
+        assertEquals("final error", capture.stdErr());
     }
 
     @Test
     void pumpsPartialOutputBeforeExitAndFinalizesTheOwnedAdapterAtEof() throws Exception {
-        Console destination = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder destination = ConsoleRecorder.create(quiet());
         OutputStream err = OutputStreams.lines(destination.err().outputStream(), line -> true, line -> "[" + line + "]");
-        Console adapted = Console.builder().from(destination).recorder(ConsoleRecorder.empty()).error(err).build();
+        Console adapted = Console.builder().from(destination).error(err).build();
         ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(child("partial")).console(adapted)
                 .closeAfterOutput(err).build().start();
-        awaitOutputForRecorder(destination.recorder());
-        assertEquals("partial", destination.recorder().stdOut());
+        awaitOutput(destination, "partial");
+        assertEquals("partial", destination.stdOut());
         assertTrue(monitor.isAlive());
         monitor.waitForCompletion(10, TimeUnit.SECONDS);
-        assertEquals("partial complete", destination.recorder().stdOut());
-        assertEquals("[é🙂]\r\n[]\n[last]", destination.recorder().stdErr());
+        assertEquals("partial complete", destination.stdOut());
+        assertEquals("[é🙂]\r\n[]\n[last]", destination.stdErr());
         destination.err().print(" open");
-        assertEquals("[é🙂]\r\n[]\n[last] open", destination.recorder().stdErr());
-    }
-
-    private static void awaitOutputForRecorder(ConsoleRecorder recorder) throws InterruptedException {
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!recorder.stdOut().contains("partial") && System.nanoTime() < end) {
-            Thread.sleep(5);
-        }
+        assertEquals("[é🙂]\r\n[]\n[last] open", destination.stdErr());
     }
 
     @Test
-    void startDetachesBindingAndMonitorCallbacksUseTheOriginalContext() throws Exception {
-        Console original = Console.builder()
+    void startCapturesTheCurrentConsoleForMonitorCallbacks() throws Exception {
+        ConsoleRecorder original = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .ansi(true)
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .output(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
+                .build());
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);
         OutputStream out = OutputStreams.lines(original.out().outputStream(), line -> {
@@ -97,44 +91,39 @@ class ProcessMonitorTest {
                 } catch (InterruptedException e) {
                     throw new IllegalStateException(e);
                 }
-                Logger.global().debug("callback");
+                LOGGER.debug("callback");
             }
             return true;
         }, line -> line);
-        Console adapted = Console.builder().from(original).recorder(ConsoleRecorder.empty()).output(out).build();
+        Console adapted = Console.builder().from(original).output(out).build();
         ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(child("line")).console(Console.global())
                 .closeAfterOutput(out).build();
-        Logger logger = Logger.create(original.out().printStream(), original.err().printStream(), Level.INFO, original.ansi());
+        Logger logger = Logger.create(original.out().printStream(), original.err().printStream(), Level.INFO,
+                Logger.Formatter.ansi());
         try (Console.Binding ignored = Console.bind(adapted);
              Logger.Binding logging = Logger.bind(logger)) {
             monitor.start();
         }
-        Console other = Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+        ConsoleRecorder other = ConsoleRecorder.create(quiet());
         try {
             assertTrue(entered.await(5, TimeUnit.SECONDS));
             logger.level(Level.DEBUG);
             try (Console.Binding ignored = Console.bind(other)) {
-                assertTrue(monitor.console().ansi());
+                assertTrue(rendersAnsi(monitor.console().out()));
                 resume.countDown();
                 monitor.waitForCompletion(10, TimeUnit.SECONDS);
             }
         } finally {
             resume.countDown();
         }
-        assertTrue(original.recorder().stdOut().contains("callback"));
-        assertTrue(original.recorder().stdOut().contains("done"));
-        assertEquals("", other.recorder().output());
+        assertTrue(original.stdOut().contains("callback"));
+        assertTrue(original.stdOut().contains("done"));
+        assertEquals("", other.output());
     }
 
     @Test
     void concurrentMonitorsShareTheOutputThread() throws Exception {
-        Console console = Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+        ConsoleRecorder console = ConsoleRecorder.create(quiet());
         List<ProcessMonitor> monitors = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             monitors.add(monitor(console, "short").start());
@@ -142,34 +131,29 @@ class ProcessMonitorTest {
         for (ProcessMonitor monitor : monitors) {
             monitor.waitForCompletion(10, TimeUnit.SECONDS);
         }
-        assertEquals("done".repeat(8), console.recorder().stdOut());
+        assertEquals("done".repeat(8), console.stdOut());
     }
 
     @Test
     void cancellationDrainsOutputFromChildShutdownHooks() throws Exception {
-        ProcessMonitor monitor = monitor(Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build(), "shutdown-output").start();
+        ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+        ProcessMonitor monitor = monitor(capture, "shutdown-output").start();
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!monitor.stdOut().contains("ready") && System.nanoTime() < end) {
+        while (!capture.stdOut().contains("ready") && System.nanoTime() < end) {
             Thread.sleep(5);
         }
-        assertEquals("ready", monitor.stdOut());
+        assertEquals("ready", capture.stdOut());
         monitor.stop();
         if (!System.getProperty("os.name").startsWith("Windows")) {
-            assertEquals("shutdown é🙂", monitor.stdErr());
+            assertEquals("shutdown é🙂", capture.stdErr());
         }
     }
 
     @Test
     void aChildCanCloseStdinBeforeExitingWithoutBeingCancelled() throws Exception {
-        Console console = Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
-        ProcessMonitor monitor = monitor(console, "close-input").execute(10, TimeUnit.SECONDS);
-        assertEquals("closed", monitor.stdOut());
+        ConsoleRecorder console = ConsoleRecorder.create(quiet());
+        monitor(console, "close-input").execute(10, TimeUnit.SECONDS);
+        assertEquals("closed", console.stdOut());
     }
 
     @Test
@@ -192,11 +176,9 @@ class ProcessMonitorTest {
     @Test
     void rapidChildrenWakeAnOtherwiseIdleWorker() throws Exception {
         for (int i = 0; i < 20; i++) {
-            ProcessMonitor monitor = monitor(Console.builder()
-                    .from(quiet())
-                    .recorder(ConsoleRecorder.create())
-                    .build(), "short").execute(5, TimeUnit.SECONDS);
-            assertEquals("done", monitor.stdOut());
+            ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+            monitor(capture, "short").execute(5, TimeUnit.SECONDS);
+            assertEquals("done", capture.stdOut());
         }
     }
 
@@ -206,11 +188,9 @@ class ProcessMonitorTest {
         ProcessMonitor quiet = monitor(quiet(), "wait").start();
         try {
             for (int i = 0; i < 4; i++) {
-                ProcessMonitor shortChild = monitor(Console.builder()
-                        .from(quiet())
-                        .recorder(ConsoleRecorder.create())
-                        .build(), "short").execute(5, TimeUnit.SECONDS);
-                assertEquals("done", shortChild.stdOut());
+                ConsoleRecorder capture = ConsoleRecorder.create(quiet());
+                monitor(capture, "short").execute(5, TimeUnit.SECONDS);
+                assertEquals("done", capture.stdOut());
             }
             assertTrue(busy.isAlive());
             assertTrue(quiet.isAlive());
@@ -222,24 +202,20 @@ class ProcessMonitorTest {
 
     @Test
     void inheritedDescendantHandlesDoNotDelayEitherChildsCompletion() throws Exception {
-        ProcessMonitor parent = monitor(Console.builder()
-                .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build(), "spawn").start();
+        ConsoleRecorder parentOutput = ConsoleRecorder.create(quiet());
+        ProcessMonitor parent = monitor(parentOutput, "spawn").start();
         ProcessHandle descendant = null;
         try {
-            awaitOutput(parent, "\n");
-            descendant = ProcessHandle.of(Long.parseLong(parent.stdOut().split("\n")[0])).orElseThrow();
-            ProcessMonitor other = monitor(Console.builder()
-                    .from(quiet())
-                    .recorder(ConsoleRecorder.create())
-                    .build(), "short").start();
+            awaitOutput(parentOutput, "\n");
+            descendant = ProcessHandle.of(Long.parseLong(parentOutput.stdOut().split("\n")[0])).orElseThrow();
+            ConsoleRecorder otherOutput = ConsoleRecorder.create(quiet());
+            ProcessMonitor other = monitor(otherOutput, "short").start();
             parent.waitForCompletion(5, TimeUnit.SECONDS);
             other.waitForCompletion(5, TimeUnit.SECONDS);
             assertTrue(descendant.isAlive());
-            assertTrue(parent.stdOut().endsWith("final é🙂"));
-            assertEquals("final error", parent.stdErr());
-            assertEquals("done", other.stdOut());
+            assertTrue(parentOutput.stdOut().endsWith("final é🙂"));
+            assertEquals("final error", parentOutput.stdErr());
+            assertEquals("done", otherOutput.stdOut());
         } finally {
             if (descendant != null) {
                 descendant.destroyForcibly();
@@ -255,23 +231,17 @@ class ProcessMonitorTest {
         Path file = Files.createTempFile("process-input", ".txt");
         try {
             Files.writeString(file, "file é🙂", UTF_8);
-            Console console = Console.builder()
+            ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
                     .from(quiet())
                     .input(unusedInput())
-                    .recorder(ConsoleRecorder.create())
-                    .build();
-            ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(child("echo").redirectInput(file.toFile()))
+                    .build());
+            ProcessMonitor.builder().processBuilder(child("echo").redirectInput(file.toFile()))
                     .console(console).build().execute(5, TimeUnit.SECONDS);
-            assertEquals("file é🙂", monitor.stdOut());
-            assertEquals("eof", monitor.stdErr());
-            ProcessMonitor inherited = ProcessMonitor.builder()
-                    .processBuilder(child("short").redirectInput(ProcessBuilder.Redirect.INHERIT))
-                    .console(Console.builder()
-                            .from(quiet())
-                            .input(console.in())
-                            .recorder(ConsoleRecorder.create())
-                            .build())
-                    .build().execute(5, TimeUnit.SECONDS);
+            assertEquals("file é🙂", console.stdOut());
+            assertEquals("eof", console.stdErr());
+            ConsoleRecorder inherited = ConsoleRecorder.create(Console.builder().from(quiet()).input(console.in()).build());
+            ProcessMonitor.builder().processBuilder(child("short").redirectInput(ProcessBuilder.Redirect.INHERIT))
+                    .console(inherited).build().execute(5, TimeUnit.SECONDS);
             assertEquals("done", inherited.stdOut());
         } finally {
             Files.delete(file);
@@ -281,12 +251,12 @@ class ProcessMonitorTest {
     @Test
     void defaultAndExplicitInputRedirectsUseNoJavaHelpers() throws Exception {
         for (ProcessBuilder.Redirect redirect : List.of(ProcessBuilder.Redirect.PIPE, ProcessBuilder.Redirect.INHERIT)) {
-            Console console = Console.builder().from(quiet()).input(unusedInput()).recorder(ConsoleRecorder.create()).build();
+            ConsoleRecorder console = ConsoleRecorder.create(Console.builder().from(quiet()).input(unusedInput()).build());
             ProcessBuilder builder = child("pid-wait").redirectInput(redirect);
             ProcessMonitor monitor = ProcessMonitor.builder().processBuilder(builder).console(console).build().start();
             try {
-                awaitOutput(monitor, "\n");
-                long pid = Long.parseLong(monitor.stdOut().strip());
+                awaitOutput(console, "\n");
+                long pid = Long.parseLong(console.stdOut().strip());
                 assertFalse(Thread.getAllStackTraces().keySet().stream()
                         .anyMatch(thread -> thread.getName().equals("process-input-" + pid)));
                 assertEquals(redirect == ProcessBuilder.Redirect.PIPE ? ProcessBuilder.Redirect.Type.READ : redirect.type(),
@@ -295,8 +265,8 @@ class ProcessMonitorTest {
                 monitor.stop();
             }
         }
-        ProcessMonitor eof = monitor(Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build(), "echo")
-                .execute(5, TimeUnit.SECONDS);
+        ConsoleRecorder eof = ConsoleRecorder.create(quiet());
+        monitor(eof, "echo").execute(5, TimeUnit.SECONDS);
         assertEquals("", eof.stdOut());
         assertEquals("eof", eof.stdErr());
     }
@@ -306,14 +276,14 @@ class ProcessMonitorTest {
         Path file = Files.createTempFile("process-input", ".txt");
         try {
             Files.writeString(file, "answer\r\né🙂\nremaining", UTF_8);
-            Console console = Console.builder().from(quiet()).recorder(ConsoleRecorder.create()).build();
-            ProcessMonitor monitor = ProcessMonitor.builder()
+            ConsoleRecorder console = ConsoleRecorder.create(quiet());
+            ProcessMonitor.builder()
                     .processBuilder(child("prompt-handoff").redirectInput(file.toFile()))
                     .console(console)
                     .build()
                     .execute(10, TimeUnit.SECONDS);
-            assertEquals("answer\né🙂\nremaining", monitor.stdOut().replace("\r\n", "\n"));
-            assertEquals("eof", monitor.stdErr());
+            assertEquals("answer\né🙂\nremaining", console.stdOut().replace("\r\n", "\n"));
+            assertEquals("eof", console.stdErr());
         } finally {
             Files.delete(file);
         }
@@ -369,21 +339,6 @@ class ProcessMonitorTest {
             public ConsoleOutput err() {
                 return error;
             }
-
-            @Override
-            public ConsoleRecorder recorder() {
-                return context.recorder();
-            }
-
-            @Override
-            public boolean ansi() {
-                return false;
-            }
-
-            @Override
-            public Console detach() {
-                return this;
-            }
         };
         ProcessMonitor monitor = monitor(console, "wait");
         assertEquals("producer failed", assertThrows(IllegalStateException.class, monitor::start).getMessage());
@@ -395,17 +350,17 @@ class ProcessMonitorTest {
         assertFalse(monitor.isAlive());
     }
 
-    private static void awaitOutput(ProcessMonitor monitor, String text) throws InterruptedException {
+    private static void awaitOutput(ConsoleRecorder recorder, String text) throws InterruptedException {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!monitor.stdOut().contains(text) && System.nanoTime() < end) {
+        while (!recorder.stdOut().contains(text) && System.nanoTime() < end) {
             Thread.sleep(5);
         }
-        assertTrue(monitor.stdOut().contains(text), monitor::stdOut);
+        assertTrue(recorder.stdOut().contains(text), recorder::stdOut);
     }
 
     private abstract static class ProducerOutput extends ConsoleOutput {
         ProducerOutput() {
-            super(OutputStream.nullOutputStream(), null, ConsoleRecorder.empty());
+            super(OutputStream.nullOutputStream(), Ansi.plain());
         }
 
         @Override
@@ -448,7 +403,6 @@ class ProcessMonitorTest {
                 .input(ConsoleInput.empty())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
-                .ansi(false)
                 .build();
     }
 
@@ -525,5 +479,8 @@ class ProcessMonitorTest {
                     throw new IllegalArgumentException(args[0]);
             }
         }
+    }
+    private static boolean rendersAnsi(ConsoleOutput output) {
+        return output.renderText("$(red text)").startsWith("\033[");
     }
 }

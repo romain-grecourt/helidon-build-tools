@@ -78,18 +78,17 @@ class PrintStreamsTest {
     @Test
     void printStreamClosureRetainsSharedIncompleteUtf8AndFinalizesItsEncoder() {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        Console console = Console.builder()
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
                 .output(bytes)
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         try (PrintStream adapter = console.out().printStream()) {
             adapter.write(0xf0);
         }
-        assertEquals("", console.recorder().output());
+        assertEquals("", console.output());
         try (PrintStream adapter = console.out().printStream()) {
             adapter.print("\uD83D");
         }
-        assertEquals("�?", console.recorder().output());
+        assertEquals("�?", console.output());
     }
 
     @Test
@@ -211,8 +210,8 @@ class PrintStreamsTest {
 
     @Test
     void printStreamsBorrowDestinationsSelectedFromEachBinding() {
-        Console first = Console.builder().recorder(ConsoleRecorder.create()).build();
-        Console second = Console.builder().recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder first = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder second = ConsoleRecorder.create(Console.builder().build());
         PrintStream held;
         try (Console.Binding ignored = Console.bind(first)) {
             held = Console.global().out().printStream();
@@ -223,8 +222,8 @@ class PrintStreamsTest {
             other.println("second");
         }
         held.close();
-        assertEquals("first held" + System.lineSeparator(), first.recorder().output());
-        assertEquals("second" + System.lineSeparator(), second.recorder().output());
+        assertEquals("first held" + System.lineSeparator(), first.output());
+        assertEquals("second" + System.lineSeparator(), second.output());
     }
 
     private static final class TrackingDestination extends ByteArrayOutputStream {

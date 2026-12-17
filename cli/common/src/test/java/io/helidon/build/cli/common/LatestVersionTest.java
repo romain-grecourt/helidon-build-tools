@@ -38,16 +38,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Unit test for class {@link LatestVersion}.
  */
 class LatestVersionTest {
+    private static final Logger LOGGER = Logger.global();
     private static final String RULE_HELIDON_2 = "cli.[2-alpha,3-alpha).latest=[2-alpha,3-alpha)";
     private static final String RULE_HELIDON_3 = "cli.[3-alpha,).latest=[3-alpha,)";
 
     private static Path latestFile(String fileName) {
         Path file = resourceAsPath("/latest-files/" + fileName, LatestVersionTest.class);
-        Logger.global().info("%n----- Testing latest file '" + fileName + "' -----%n");
+        LOGGER.info("%n----- Testing latest file '" + fileName + "' -----%n");
         try {
             Files.readAllLines(file, StandardCharsets.UTF_8)
-                 .forEach(line -> Logger.global().info("    " + line));
-            Logger.global().info("%n-------------------------------------------");
+                 .forEach(line -> LOGGER.info("    " + line));
+            LOGGER.info("%n-------------------------------------------");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

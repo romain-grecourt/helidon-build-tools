@@ -25,6 +25,7 @@ import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.FileRequest;
 
 class ValidatorJava extends ValidatorBase {
+    private static final Logger LOGGER = Logger.global();
     private static final Optional<String> BLOCK_COMMENT_PREFIX = Optional.of("*");
 
     protected ValidatorJava(ValidatorConfig validatorConfig, List<TemplateLine> templateLines) {
@@ -78,6 +79,6 @@ class ValidatorJava extends ValidatorBase {
 
     @Override
     protected void containsTrailingEmptyLine(FileRequest file) {
-        Logger.global().warn("File " + file.relativePath() + " contains trailing empty line in copyright comment.");
+        LOGGER.warn("File " + file.relativePath() + " contains trailing empty line in copyright comment.");
     }
 }

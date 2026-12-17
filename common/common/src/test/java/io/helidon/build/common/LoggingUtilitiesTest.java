@@ -30,18 +30,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import static io.helidon.build.common.ansi.AnsiEscapes.strip;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,16 +51,14 @@ class LoggingUtilitiesTest {
     void testStaticDiagnosticsUseAmbientConsole() throws Exception {
         Files.createFile(directory.resolve("logging-test-command"));
         Files.createFile(directory.resolve("logging-test-command.exe"));
-        Console console = Console.builder()
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
                 .input(ConsoleInput.empty())
                 .output(PrintStreams.DEVNULL)
                 .error(PrintStreams.DEVNULL)
-                .ansi(false)
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         try (Console.Binding ignored = Console.bind(console);
              Logger.Binding logging = Logger.bind(
-                     Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG, console.ansi()))) {
+                     Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG))) {
             assertTrue(PathFinder.find("logging-test-command", List.of(directory)).isPresent());
             assertTrue(PathFinder.find("logging-test-command", List.of(Optional.of(directory)), List.of()).isPresent());
             Properties properties = new Properties();
@@ -73,21 +68,19 @@ class LoggingUtilitiesTest {
             assertEquals("8080", properties.getProperty("http.proxyPort"));
             assertEquals("*.example.com", properties.getProperty("https.nonProxyHosts"));
         }
-        assertTrue(console.recorder().output().contains("Searching for cmd: logging-test-command in " + directory));
-        assertTrue(console.recorder().output().contains("Already set to \"existing\""));
+        assertTrue(console.output().contains("Searching for cmd: logging-test-command in " + directory));
+        assertTrue(console.output().contains("Already set to \"existing\""));
     }
 
     @Test
     void testProcessMonitorUsesConsoleForDiagnostics() throws Exception {
-        Console console = Console.builder()
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
                 .input(ConsoleInput.empty())
                 .output(PrintStreams.DEVNULL)
                 .error(PrintStreams.DEVNULL)
-                .ansi(false)
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         try (Logger.Binding logging = Logger.bind(
-                Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG, console.ansi()))) {
+                Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG))) {
             ProcessMonitor.builder()
                 .processBuilder(new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-version"))
@@ -95,16 +88,16 @@ class LoggingUtilitiesTest {
                 .build()
                 .execute(30, TimeUnit.SECONDS);
         }
-        assertTrue(console.recorder().output().contains("Executing command: "));
-        assertTrue(console.recorder().output().contains("Process ID: "));
+        assertTrue(console.output().contains("Executing command: "));
+        assertTrue(console.output().contains("Process ID: "));
     }
 
     @Test
     void testBuiltInRetriesUseScopedLoggerForProgressAndVerbosity() throws Exception {
-        Logger scoped = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
+        ConsoleRecorder capture = ConsoleRecorder.create(Console.builder().build());
+        Logger scoped = Logger.create(capture.out().printStream(), capture.err().printStream(), Level.INFO);
         AtomicInteger attempts = new AtomicInteger();
-        try (Logger.Binding logging = Logger.bind(scoped);
-             Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
+        try (Logger.Binding logging = Logger.bind(scoped)) {
             try (InputStream input = NetworkConnection.builder()
                     .url(new URL("http://localhost/scoped-test"))
                     .connector((url, connectTimeout, readTimeout) -> {
@@ -117,10 +110,8 @@ class LoggingUtilitiesTest {
                     .open()) {
                 assertEquals(42, input.read());
             }
-            assertEquals(List.of("attempting to open http://localhost/scoped-test", "  retry 1 of 5",
-                    "opened http://localhost/scoped-test"),
-                    recorder.entries().stream().map(s -> strip(s)).collect(Collectors.toList()));
-            scoped.level(Level.VERBOSE);
+            assertEquals(List.of("  retry 1 of 5"), capture.output().lines().collect(Collectors.toList()));
+            scoped.level(Level.DEBUG);
             attempts.set(0);
             try (InputStream ignored = NetworkConnection.builder()
                     .url("http://localhost/scoped-test")
@@ -132,7 +123,7 @@ class LoggingUtilitiesTest {
                     })
                     .retryDelay(new NetworkConnection.LinearRetryDelay(0, 0))
                     .open()) {
-                assertTrue(recorder.entries().stream().map(s -> strip(s))
+                assertTrue(capture.output().lines()
                         .anyMatch(s -> s.contains("sleeping for 0.0 seconds")));
             }
         }

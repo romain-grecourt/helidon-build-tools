@@ -56,6 +56,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Command(name = "info", description = "Print project information")
 public final class InfoCommand extends BaseCommand {
+    private static final Logger LOGGER = Logger.global();
     private static final int MIN_WIDTH = "plugin.build.revision".length();
     private static final String EOL = System.lineSeparator();
     private static final int DEFAULT_BUILDER_SIZE = 2048;
@@ -185,7 +186,7 @@ public final class InfoCommand extends BaseCommand {
                     .output(stdOut)
                     .build().out());
         } catch (Plugins.PluginFailed e) {
-            Logger.global().error(e, "Unable to get system info");
+            LOGGER.error(e, "Unable to get system info");
         } finally {
             builder.append(stdOut.toString(UTF_8).replace(EOL_MARKER, EOL));
         }

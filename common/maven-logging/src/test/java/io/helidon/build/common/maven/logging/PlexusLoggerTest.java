@@ -15,21 +15,15 @@
  */
 package io.helidon.build.common.maven.logging;
 
-import java.util.List;
-
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 
 import org.codehaus.plexus.logging.console.ConsoleLogger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static io.helidon.build.common.ansi.AnsiEscapes.strip;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -40,18 +34,14 @@ import static org.mockito.Mockito.when;
 
 class PlexusLoggerTest {
 
-    private Console.Binding binding;
-
     @BeforeEach
-    void bindPlainConsole() {
-        binding = Console.bind(Console.builder()
-                .ansi(false)
-                .build());
+    void disableAnsi() {
+        AnsiState.disable();
     }
 
     @AfterEach
-    void closeBinding() {
-        binding.close();
+    void restoreAnsiPolicy() {
+        AnsiState.reset();
     }
 
     @Test
@@ -63,6 +53,7 @@ class PlexusLoggerTest {
 
         org.codehaus.plexus.logging.Logger secondPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
         when(secondPlexusLogger.isDebugEnabled()).thenReturn(true);
+        AnsiState.enable();
         Logger secondLogger = new PlexusLoggerProvider(secondPlexusLogger).get();
         when(firstPlexusLogger.isDebugEnabled()).thenReturn(true);
         when(firstPlexusLogger.isInfoEnabled()).thenReturn(true);
@@ -74,11 +65,11 @@ class PlexusLoggerTest {
         verify(firstPlexusLogger).info("visible");
         verify(firstPlexusLogger).warn("WARNING: scoped");
         verify(secondPlexusLogger, never()).warn(anyString());
-        verify(secondPlexusLogger).debug("independent");
+        verify(secondPlexusLogger).debug("\033[3m\033[34mindependent\033[m\033[m");
     }
 
     @Test
-    void testNativeThresholdMappingAndRecordingAcrossLoggers() {
+    void testNativeThresholdMapping() {
         ConsoleLogger nativeLogger = new ConsoleLogger(org.codehaus.plexus.logging.Logger.LEVEL_WARN, "test");
         PlexusLoggerProvider provider = new PlexusLoggerProvider(nativeLogger);
         Logger logger = provider.get();
@@ -88,18 +79,6 @@ class PlexusLoggerTest {
         assertEquals(org.codehaus.plexus.logging.Logger.LEVEL_DEBUG, nativeLogger.getThreshold());
         org.junit.jupiter.api.Assertions.assertTrue(nativeLogger.isDebugEnabled());
         logger.level(Level.WARN);
-        Logger common = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
-        try (Recorder outer = Logger.recorder(Level.DEBUG).start()) {
-            logger.debug("maven hidden by native threshold");
-            common.info("common hidden");
-            try (Recorder inner = Logger.recorder(Level.DEBUG).start()) {
-                logger.info("inner Maven entry");
-                common.debug("inner common entry");
-                assertEquals(List.of("inner Maven entry", "inner common entry"),
-                        inner.entries().stream().map(s -> strip(s)).collect(java.util.stream.Collectors.toList()));
-            }
-            assertEquals(List.of("maven hidden by native threshold", "common hidden"), outer.entries());
-        }
         for (Level level : Level.values()) {
             logger.level(level);
             int expected = level == Level.DEBUG || level == Level.VERBOSE ? org.codehaus.plexus.logging.Logger.LEVEL_DEBUG
@@ -111,16 +90,12 @@ class PlexusLoggerTest {
     }
 
     @Test
-    void testRecorderReceivesHiddenEntriesAndThrowableIsPassedToPlexus() {
+    void testSuppressedEntriesAndThrowablePropagation() {
         org.codehaus.plexus.logging.Logger plexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
         Logger logger = new PlexusLoggerProvider(plexusLogger).get().level(Level.WARN);
         IllegalStateException thrown = new IllegalStateException("failure");
 
-        try (Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
-            logger.debug("$(blue hidden) %s", "entry");
-            assertEquals(("hidden entry")
-                    + System.lineSeparator(), recorder.output());
-        }
+        logger.debug("$(blue hidden) %s", "entry");
         logger.error(thrown, "$(red failed) %s", "operation");
 
         verify(plexusLogger, never()).debug(anyString());

@@ -37,19 +37,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BuildLoopConsoleTest {
+    private static final Logger LOGGER = Logger.global();
+
     @TempDir
     Path directory;
 
     @Test
-    void startDetachesAmbientConsoleAcrossAsyncOperationsAndFailureCallbacks() throws Exception {
-        Console captured = Console.builder()
+    void startCapturesTheCurrentConsoleForAsyncCallbacks() throws Exception {
+        ConsoleRecorder captured = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console receiving = Console.builder()
+                .build());
+        ConsoleRecorder receiving = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         BuildMonitor monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
@@ -74,30 +74,30 @@ class BuildLoopConsoleTest {
             assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
         }
         assertEquals("started" + System.lineSeparator() + "failed" + System.lineSeparator()
-                + "stopped" + System.lineSeparator(), captured.recorder().output());
-        assertEquals("", receiving.recorder().output());
+                + "stopped" + System.lineSeparator(), captured.output());
+        assertEquals("", receiving.output());
     }
 
     @Test
     void explicitLoggerSurvivesWorkerFailureAndStopCallbacks() throws Exception {
-        Console channels = Console.builder().recorder(ConsoleRecorder.create()).build();
-        Console diagnostics = Console.builder().recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder channels = ConsoleRecorder.create(Console.builder().build());
+        ConsoleRecorder diagnostics = ConsoleRecorder.create(Console.builder().build());
         Logger backend = Logger.create(diagnostics.out().printStream(), diagnostics.err().printStream(),
-                Level.DEBUG, diagnostics.ansi());
+                Level.DEBUG);
         BuildMonitor monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
-                Logger.global().info("started");
+                LOGGER.info("started");
             }
 
             @Override
             public void onLoopFail(int cycle, Throwable error) {
-                Logger.global().warn("failed");
+                LOGGER.warn("failed");
             }
 
             @Override
             public void onStopped() {
-                Logger.global().info("stopped");
+                LOGGER.info("stopped");
             }
         };
         BuildLoop loop = loop(monitor);
@@ -107,13 +107,13 @@ class BuildLoopConsoleTest {
         }
         assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
         assertEquals("started" + System.lineSeparator() + "WARNING: failed" + System.lineSeparator()
-                + "stopped" + System.lineSeparator(), diagnostics.recorder().output());
-        assertEquals("", channels.recorder().output());
+                + "stopped" + System.lineSeparator(), diagnostics.output());
+        assertEquals("", channels.output());
     }
 
     @Test
     void unboundWorkerSeesChangesToTheSharedDefaultLevel() throws Exception {
-        Level saved = Logger.global().level();
+        Level saved = LOGGER.level();
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);
         AtomicReference<Level> observed = new AtomicReference<>();
@@ -123,8 +123,8 @@ class BuildLoopConsoleTest {
                 entered.countDown();
                 try {
                     assertTrue(resume.await(5, TimeUnit.SECONDS));
-                    observed.set(Logger.global().level());
-                    Logger.global().level(Level.ERROR);
+                    observed.set(LOGGER.level());
+                    LOGGER.level(Level.ERROR);
                 } catch (InterruptedException e) {
                     throw new IllegalStateException(e);
                 }
@@ -132,26 +132,25 @@ class BuildLoopConsoleTest {
         };
         BuildLoop loop = loop(monitor);
         try {
-            Logger.global().level(Level.DEBUG);
+            LOGGER.level(Level.DEBUG);
             loop.start();
             assertTrue(entered.await(5, TimeUnit.SECONDS));
-            Logger.global().level(Level.WARN);
+            LOGGER.level(Level.WARN);
             resume.countDown();
             assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
             assertEquals(Level.WARN, observed.get());
-            assertEquals(Level.ERROR, Logger.global().level());
+            assertEquals(Level.ERROR, LOGGER.level());
         } finally {
             resume.countDown();
-            Logger.global().level(saved);
+            LOGGER.level(saved);
         }
     }
 
     @Test
     void executorCleanupUsesCapturedConsoleBeforeStopNotificationEvenWhenCleanupFails() throws Exception {
-        Console captured = Console.builder()
+        ConsoleRecorder captured = ConsoleRecorder.create(Console.builder()
                 .from(quiet())
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         AtomicInteger closes = new AtomicInteger();
         AtomicInteger closesAtStop = new AtomicInteger();
         AtomicReference<Throwable> cleanupFailure = new AtomicReference<>();
@@ -182,7 +181,7 @@ class BuildLoopConsoleTest {
         assertEquals(1, closes.get());
         assertEquals(1, closesAtStop.get());
         assertEquals("cleanup failed", cleanupFailure.get().getMessage());
-        assertEquals("closed" + System.lineSeparator(), captured.recorder().output());
+        assertEquals("closed" + System.lineSeparator(), captured.output());
     }
 
     private BuildLoop loop(BuildMonitor monitor) throws Exception {
@@ -234,7 +233,6 @@ class BuildLoopConsoleTest {
                 .input(ConsoleInput.empty())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
-                .ansi(false)
                 .build();
     }
 }

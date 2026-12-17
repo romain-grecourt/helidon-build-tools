@@ -40,25 +40,32 @@ class LoggerRenderingTest {
 
     @Test
     void testGlobalFormatterIsStable() {
-        assertThat(Logger.global(), sameInstance(Logger.global()));
+        assertThat(Logger.Formatter.global(), sameInstance(Logger.Formatter.global()));
     }
 
     @Test
     void testPrefixesFollowStateTransitions() {
         AnsiState.disable();
-        Logger formatter = Logger.global();
-        assertThat(entry(formatter, Level.WARN, null, "message"), is("WARNING: message"));
-        assertThat(entry(formatter, Level.ERROR, null, "message"), is("ERROR: message"));
+        Logger.Formatter formatter = Logger.Formatter.global();
+        Logger.Formatter plain = Logger.Formatter.current();
+        assertThat(plain, sameInstance(Logger.Formatter.plain()));
+        assertThat(Logger.Formatter.ansi().format(Level.WARN, null, "message"), is("\033[1;33mwarning: \033[mmessage"));
+        assertThat(formatter.format(Level.WARN, null, "message"), is("WARNING: message"));
+        assertThat(formatter.format(Level.ERROR, null, "message"), is("ERROR: message"));
 
         AnsiState.enable();
-        assertThat(entry(formatter, Level.WARN, null, "message"),
+        Logger.Formatter ansi = Logger.Formatter.current();
+        assertThat(ansi, sameInstance(Logger.Formatter.ansi()));
+        assertThat(plain.format(Level.WARN, null, "message"), is("WARNING: message"));
+        assertThat(formatter.format(Level.WARN, null, "message"),
                    is("\033[1;33mwarning: \033[mmessage"));
-        assertThat(entry(formatter, Level.ERROR, null, "message"),
+        assertThat(formatter.format(Level.ERROR, null, "message"),
                    is("\033[31merror: \033[m\033[3;31mmessage\033[m"));
 
         AnsiState.disable();
-        assertThat(entry(formatter, Level.WARN, null, "message"), is("WARNING: message"));
-        assertThat(entry(formatter, Level.ERROR, null, "message"), is("ERROR: message"));
+        assertThat(ansi.format(Level.WARN, null, "message"), is("\033[1;33mwarning: \033[mmessage"));
+        assertThat(formatter.format(Level.WARN, null, "message"), is("WARNING: message"));
+        assertThat(formatter.format(Level.ERROR, null, "message"), is("ERROR: message"));
     }
 
     @Test
@@ -67,24 +74,18 @@ class LoggerRenderingTest {
         String tracePrefix = "message" + System.lineSeparator() + "java.lang.RuntimeException: failure";
 
         AnsiState.disable();
-        Logger formatter = Logger.global();
-        String plain = entry(formatter, Level.DEBUG, failure, "message");
+        Logger.Formatter formatter = Logger.Formatter.global();
+        String plain = formatter.format(Level.DEBUG, failure, "message");
         assertThat(plain.startsWith(tracePrefix), is(true));
         assertThat(Ansi.isStyled(plain), is(false));
-        assertThat(entry(formatter, Level.VERBOSE, failure, "message"),
+        assertThat(formatter.format(Level.VERBOSE, failure, "message"),
                    is("message" + System.lineSeparator() + failure));
 
         AnsiState.enable();
-        String ansi = entry(formatter, Level.DEBUG, failure, "message");
+        String ansi = formatter.format(Level.DEBUG, failure, "message");
         assertThat(ansi.startsWith("\033[3m" + tracePrefix), is(true));
         assertThat(ansi.endsWith("\033[m"), is(true));
-        assertThat(entry(formatter, Level.VERBOSE, failure, "message"),
+        assertThat(formatter.format(Level.VERBOSE, failure, "message"),
                    is("\033[3mmessage" + System.lineSeparator() + failure + "\033[m"));
-    }
-    private static String entry(Logger logger, Level level, Throwable thrown, String message) {
-        try (Logger.Recorder recorder = Logger.recorder(Level.DEBUG).start()) {
-            logger.log(level, thrown, message);
-            return recorder.entries().get(0);
-        }
     }
 }

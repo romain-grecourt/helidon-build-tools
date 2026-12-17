@@ -46,6 +46,8 @@ import org.apache.maven.project.MavenProject;
         requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class JLinkImageMojo extends AbstractMojo {
 
+    private static final Logger LOGGER = Logger.global();
+
     @Component
     private Console console;
 
@@ -141,7 +143,7 @@ public class JLinkImageMojo extends AbstractMojo {
         try (Logger.Binding logging = Logger.bind(logger);
              Console.Binding channels = Console.bind(console)) {
             if (skipJavaImage) {
-                Logger.global().info("Skipping execution.");
+                LOGGER.info("Skipping execution.");
                 return;
             }
             final Path buildDir = buildDirectory.toPath();

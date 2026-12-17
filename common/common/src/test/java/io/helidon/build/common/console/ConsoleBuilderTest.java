@@ -25,6 +25,8 @@ import java.net.URLClassLoader;
 import java.time.Duration;
 import java.util.Properties;
 
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -32,11 +34,9 @@ import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleBuilderTest {
     @Test
@@ -45,7 +45,7 @@ class ConsoleBuilderTest {
         Properties guarded = new Properties(original) {
             @Override
             public String getProperty(String key) {
-                if (key.equals(Console.ANSI_PROPERTY) || key.equals("jansi.force") || key.equals(Logger.LEVEL_PROPERTY)) {
+                if (key.equals(AnsiState.PROPERTY) || key.equals("jansi.force") || key.equals(Logger.LEVEL_PROPERTY)) {
                     throw new AssertionError("standalone construction read " + key);
                 }
                 return super.getProperty(key);
@@ -56,7 +56,7 @@ class ConsoleBuilderTest {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
                 if (name.startsWith("io.helidon.build.common.console.GlobalConsole")
-                        || name.equals("io.helidon.build.common.console.AnsiState")) {
+                        || name.equals("io.helidon.build.common.ansi.AnsiState")) {
                     throw new AssertionError("standalone construction loaded " + name);
                 }
                 return super.loadClass(name, resolve);
@@ -66,7 +66,8 @@ class ConsoleBuilderTest {
             Class<?> consoleType = loader.loadClass(Console.class.getName());
             Object builder = consoleType.getMethod("builder").invoke(null);
             Object console = loader.loadClass(Console.Builder.class.getName()).getMethod("build").invoke(builder);
-            assertEquals(false, consoleType.getMethod("ansi").invoke(console));
+            Object output = consoleType.getMethod("out").invoke(console);
+            assertEquals("plain", output.getClass().getMethod("renderText", String.class).invoke(output, "$(red plain)"));
         } finally {
             System.setProperties(original);
         }
@@ -78,7 +79,7 @@ class ConsoleBuilderTest {
         Properties guarded = new Properties(original) {
             @Override
             public String getProperty(String key) {
-                if (key.equals(Console.ANSI_PROPERTY) || key.equals("jansi.force") || key.equals(Logger.LEVEL_PROPERTY)) {
+                if (key.equals(AnsiState.PROPERTY) || key.equals("jansi.force") || key.equals(Logger.LEVEL_PROPERTY)) {
                     throw new AssertionError("standalone logging read " + key);
                 }
                 return super.getProperty(key);
@@ -102,222 +103,81 @@ class ConsoleBuilderTest {
     }
 
     @Test
-    void defaultChannelsAreIndependentForEveryBuild() throws Exception {
+    void defaultChannelsAreIndependentOfTheAmbientConsole() throws Exception {
         Console.Builder builder = Console.builder();
         Console first = builder.build();
         Console second;
-        try (Console.Binding ignored = Console.bind(source(true, "bound", ConsoleRecorder.create()))) {
+        try (Console.Binding ignored = Console.bind(source(true, "bound"))) {
             second = builder.build();
-            assertFalse(second.ansi());
-            assertEquals("", second.recorder().output());
+            assertEquals("plain", second.out().renderText("$(red plain)"));
         }
         assertSame(first.in(), second.in());
-        assertNotSame(first.out(), second.out());
-        assertNotSame(first.err(), second.err());
         assertNotSame(first.out(), first.err());
         try (InputStream held = first.in().stream()) {
             assertTimeoutPreemptively(Duration.ofSeconds(1), () -> assertEquals(-1, second.in().read()));
             assertEquals(-1, held.read());
         }
-        first.out().print("discarded");
-        second.err().print("discarded");
-        assertEquals("", first.recorder().output());
-        assertEquals("", second.recorder().output());
     }
 
     @Test
-    void mutatingTheBuilderKeepsEarlierChannelsRecorderAnsiAndLevel() throws Exception {
+    void mutatingTheBuilderKeepsEarlierChannelsAndRenderers() throws Exception {
         ByteArrayOutputStream firstOutput = new ByteArrayOutputStream();
         ByteArrayOutputStream firstError = new ByteArrayOutputStream();
-        ConsoleRecorder recorder = ConsoleRecorder.create();
         Console.Builder builder = Console.builder()
                 .input(ConsoleInput.create(new ByteArrayInputStream("first".getBytes(UTF_8))))
-                .output(firstOutput)
-                .error(firstError)
-                .ansi(true)
-                .recorder(recorder);
+                .output(ConsoleOutput.create(firstOutput, Ansi.ansi()))
+                .error(ConsoleOutput.create(firstError, Ansi.ansi()));
         Console first = builder.build();
         Console second = builder.input(ConsoleInput.empty())
-                .output(new ByteArrayOutputStream())
-                .error(new ByteArrayOutputStream())
-                .ansi(false)
-                .recorder(ConsoleRecorder.empty())
+                .output(ConsoleOutput.create(OutputStream.nullOutputStream()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream()))
                 .build();
         assertEquals("first", first.in().readLine());
         assertEquals(-1, second.in().read());
         first.out().render("$(red out)");
         first.err().print("err");
-        second.out().print("second");
         assertEquals("\033[31mout\033[m", firstOutput.toString(UTF_8));
         assertEquals("err", firstError.toString(UTF_8));
-        assertEquals("\033[31mout\033[merr", recorder.output());
-        assertSame(first, first.detach());
-        assertSame(second, second.detach());
+        assertEquals("plain", second.out().renderText("$(red plain)"));
     }
 
     @Test
-    void initialLevelRejectsNull() {
-        Console.Builder builder = Console.builder();
-    }
-
-    @Test
-    void fromReplacesAllPriorConfigurationImmediately() throws Exception {
-        ConsoleRecorder inherited = ConsoleRecorder.create();
-        Console source = source(true, "source", inherited);
-        Console other = source(false, "other", ConsoleRecorder.create());
-        Console.Builder builder = Console.builder()
-                .from(other)
-                .ansi(false)
-                .input(ConsoleInput.empty())
-                .output(new ByteArrayOutputStream())
-                .error(new ByteArrayOutputStream())
-                .recorder(ConsoleRecorder.empty())
-                .from(source);
-        Console captured = builder.build();
-        Console repeated = builder.build();
-        assertTrue(captured.ansi());
-        assertSame(source.in(), captured.in());
-        assertSame(inherited, captured.recorder());
-        assertEquals("source", captured.in().readLine());
-        captured.out().print("out");
-        captured.err().print("err");
-        assertEquals("outerr", inherited.output());
-        assertEquals("", other.recorder().output());
-
-        Console replacement = builder.from(other)
-                .build();
-        assertFalse(replacement.ansi());
-        assertSame(other.in(), replacement.in());
-        assertSame(other.recorder(), replacement.recorder());
-        replacement.out().print("other");
-        assertEquals("other", other.recorder().output());
-        assertEquals("outerr", inherited.output());
-    }
-
-    @Test
-    void settersAfterFromOverrideEachCapturedValue() throws Exception {
-        Console source = source(true, "source", ConsoleRecorder.create());
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        ConsoleRecorder recorder = ConsoleRecorder.create();
-        Console console = Console.builder()
-                .from(source)
-                .input(ConsoleInput.create(new ByteArrayInputStream("replacement".getBytes(UTF_8))))
-                .output(out)
-                .error(err)
-                .ansi(false)
-                .recorder(recorder)
-                .build();
-        assertEquals("replacement", console.in().readLine());
-        assertFalse(console.ansi());
-        assertSame(recorder, console.recorder());
-        console.out().render("$(red out)");
-        console.err().print("err");
-        assertEquals("out", out.toString(UTF_8));
-        assertEquals("err", err.toString(UTF_8));
-        assertEquals("outerr", recorder.output());
-        assertEquals("", source.recorder().output());
-    }
-
-    @Test
-    void fromCapturesTheBindingAtTheCallInsteadOfAtBuildTime() {
-        Console first = source(true, "first", ConsoleRecorder.create());
-        Console second = source(false, "second", ConsoleRecorder.create());
-        Console.Builder builder = Console.builder();
+    void fromCapturesTheBindingAtTheCallInsteadOfAtBuildTime() throws Exception {
+        ConsoleRecorder first = source(true, "first");
+        ConsoleRecorder second = source(false, "second");
+        Console.Builder builder;
         try (Console.Binding ignored = Console.bind(first)) {
-            builder.from(Console.global());
+            builder = Console.builder().from(Console.global());
         }
         try (Console.Binding ignored = Console.bind(second)) {
             Console captured = builder.build();
-            assertTrue(captured.ansi());
-            assertSame(first.in(), captured.in());
+            assertSame(first.out(), captured.out());
+            assertSame(first.err(), captured.err());
+            assertEquals("first", captured.in().readLine());
             captured.out().render("$(red first)");
-            builder.from(Console.global());
+            Console replacement = builder.from(Console.global()).build();
+            assertEquals("second", replacement.in().readLine());
+            replacement.out().render("$(red second)");
         }
-        Console captured = builder.build();
-        assertFalse(captured.ansi());
-        assertSame(second.in(), captured.in());
-        captured.out().print("second");
-        assertEquals("\033[31mfirst\033[m", first.recorder().output());
-        assertEquals("second", second.recorder().output());
+        assertEquals("\033[31mfirst\033[m", first.output());
+        assertEquals("second", second.output());
     }
 
     @Test
-    void recorderSelectionIsAppliedAtBuildTimeAndTheLastSetterWins() {
-        ConsoleRecorder first = ConsoleRecorder.create();
-        ConsoleRecorder second = ConsoleRecorder.create();
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Console.Builder builder = Console.builder()
-                .recorder(first)
-                .output(out)
-                .error(err)
-                .recorder(second);
-        Console console = builder.build();
-        console.out().print("out");
-        console.err().print("err");
-        assertEquals("", first.output());
-        assertEquals("outerr", second.output());
-        builder.recorder(ConsoleRecorder.empty())
-                .build().out().print("unrecorded");
-        builder.recorder(first)
-                .build().err().print("new");
-        assertEquals("new", first.output());
-        assertEquals("outerr", second.output());
-        assertEquals("outunrecorded", out.toString(UTF_8));
-        assertEquals("errnew", err.toString(UTF_8));
+    void borrowedDestinationOverrideRetainsTheRenderer() {
+        ConsoleRecorder source = source(true, "source");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Console console = Console.builder().from(source).output(output).build();
+        console.out().render("$(red styled)");
+        assertEquals("\033[31mstyled\033[m", output.toString(UTF_8));
+        assertEquals("", source.output());
+        assertSame(source.err(), console.err());
     }
 
-    @Test
-    void repeatedBuildsShareTheRecorderAndRestoringItRetainsCollectedText() {
-        ConsoleRecorder recorder = ConsoleRecorder.create();
-        Console.Builder builder = Console.builder()
-                .recorder(recorder);
-        Console first = builder.build();
-        Console second = builder.build();
-        assertSame(recorder, first.recorder());
-        assertSame(recorder, second.recorder());
-        first.out().print("first");
-        second.err().print("second");
-        builder.recorder(ConsoleRecorder.empty())
-                .build().out().print("omitted");
-        builder.recorder(recorder)
-                .build().out().print("restored");
-        assertEquals("firstsecondrestored", recorder.output());
-    }
-
-    @Test
-    void emptyAndReplacementRecordersPreserveDownstreamRecording() {
-        ConsoleRecorder inherited = ConsoleRecorder.create();
-        Console source = source(false, "", inherited);
-        source.out().print("before");
-        Console empty = Console.builder()
-                .from(source)
-                .recorder(ConsoleRecorder.empty())
-                .build();
-        empty.out().print("borrowed");
-        assertEquals("", empty.recorder().output());
-        ConsoleRecorder replacement = ConsoleRecorder.create();
-        Console replaced = Console.builder()
-                .from(empty)
-                .recorder(replacement)
-                .build();
-        replaced.out().print("new");
-        Console restored = Console.builder()
-                .from(source)
-                .recorder(inherited)
-                .build();
-        restored.out().print("restored");
-        assertEquals("beforeborrowednewrestored", inherited.output());
-        assertEquals("new", replacement.output());
-        assertSame(inherited, restored.recorder());
-    }
-
-    private static Console source(boolean ansi, String input, ConsoleRecorder recorder) {
-        return Console.builder()
+    private static ConsoleRecorder source(boolean ansi, String input) {
+        return ConsoleRecorder.create(Console.builder()
                 .input(ConsoleInput.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
-                .ansi(ansi)
-                .recorder(recorder)
-                .build();
+                .output(ConsoleOutput.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
+                .build());
     }
 }

@@ -31,12 +31,11 @@ import io.helidon.build.cli.impl.TestMetadata.TestVersion;
 import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 import io.helidon.build.common.maven.MavenVersion;
+import io.helidon.build.common.test.utils.RecordingLogger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +84,8 @@ class MetadataTest {
     static final String RC2_LAST_UPDATE = VERSION_RC2 + File.separator + LAST_UPDATE_FILE_NAME;
     static final String RC2_ZIP = VERSION_RC2 + File.separator + CLI_DATA_FILE_NAME;
     static final String RC2_ZIP_URI = VERSION_RC2 + "/" + CLI_DATA_FILE_NAME;
+
+    private static final Logger LOGGER = Logger.global();
 
     @BeforeEach
     void beforeEach() {
@@ -439,7 +440,7 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Wait 1.25 seconds and check version. Should perform update.
-            ctx.log.info("sleeping 1.25 seconds before recheck");
+            LOGGER.info("sleeping 1.25 seconds before recheck");
             Thread.sleep(1250);
             assertThat(meta.defaultVersion(), is(defaultVersion));
 
@@ -483,7 +484,7 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Wait 1.25 seconds and check properties. Should perform update.
-            ctx.log.info("sleeping 1.25 seconds before recheck");
+            LOGGER.info("sleeping 1.25 seconds before recheck");
             Thread.sleep(1250);
 
             ConfigProperties props = meta.propertiesOf(defaultVersion);
@@ -530,7 +531,7 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Wait 1.25 seconds and check catalog. Should perform update.
-            ctx.log.info("sleeping 1.25 seconds before recheck");
+            LOGGER.info("sleeping 1.25 seconds before recheck");
             Thread.sleep(1250);
 
             ArchetypeCatalog catalog = meta.catalogOf(defaultVersion);
@@ -719,16 +720,14 @@ class MetadataTest {
 
         static final ThreadLocal<Deque<UserConfig>> THREAD_LOCAL = ThreadLocal.withInitial(ArrayDeque::new);
 
-        final Recorder recorder;
-        final Logger log;
+        final RecordingLogger recorder;
         Logger.Binding logging;
         final MetadataServer server;
         final UserConfig userConfig;
 
         TestContext(TestVersion version) {
             THREAD_LOCAL.get().push(Config.userConfig());
-            recorder = Logger.recorder(Level.DEBUG);
-            log = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.DEBUG, AnsiState.enabled());
+            recorder = new RecordingLogger(Logger.create(Level.DEBUG), Logger.Formatter.global(), Level.DEBUG);
             userConfig = UserConfig.create(ensureDirectory(unique(CWD, "config")));
             server = new MetadataServer(version, false);
             Config.setUserHome(userConfig.homeDir());
@@ -736,8 +735,7 @@ class MetadataTest {
         }
 
         TestContext start() {
-            logging = Logger.bind(log);
-            recorder.start();
+            logging = Logger.bind(recorder);
             server.start();
             return this;
         }
@@ -758,7 +756,6 @@ class MetadataTest {
         @Override
         public void close() {
             server.stop();
-            recorder.close();
             logging.close();
             UserConfig config = THREAD_LOCAL.get().pop();
             Config.setUserConfig(config);

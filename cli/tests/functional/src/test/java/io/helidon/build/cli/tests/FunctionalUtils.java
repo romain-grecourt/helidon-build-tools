@@ -46,6 +46,8 @@ class FunctionalUtils {
     static final LazyValue<Path> CLI_BIN_DIR = new LazyValue<>(FunctionalUtils::cliBinDir);
     static final LazyValue<Path> CLI_EXE = new LazyValue<>(FunctionalUtils::cliExe);
 
+    private static final Logger LOGGER = Logger.global();
+
     static String requiredProperty(String key) {
         String value = System.getProperty(key);
         if (value == null) {
@@ -56,7 +58,7 @@ class FunctionalUtils {
 
     static Path cliInstallDir() {
         Path installDir = unique(location(FunctionalUtils.class).resolve("../install"), "helidon-cli");
-        Logger.global().debug("Unzipping " + CLI_ZIP.get());
+        LOGGER.debug("Unzipping " + CLI_ZIP.get());
         unzip(CLI_ZIP.get(), installDir);
         return installDir;
     }

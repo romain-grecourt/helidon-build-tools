@@ -55,6 +55,8 @@ import static org.hamcrest.Matchers.lessThan;
 @EnabledIfSystemProperty(named = JUnitLauncher.IDENTITY_PROP, matches = "true")
 class LinkerTestIT {
 
+    private static final Logger LOGGER = Logger.global();
+
     @Tag("se")
     @Order(1)
     @ParameterizedTest
@@ -69,16 +71,16 @@ class LinkerTestIT {
                                             .verbose(true)
                                             .cacheType(Configuration.CacheType.NONE)
                                             .build();
-        Console console = Console.builder().recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder().build());
         Linker linker = Linker.linker(config, console);
-        Path jri;
-        try (Logger.Binding logging = Logger.bind(
-                Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO, console.ansi()))) {
-            jri = linker.link();
-            assertThat(console.recorder().stdOut(), containsString("Creating base image:"));
-            assertThat(Logger.global().level(), is(Level.INFO));
-            assertThat(console.recorder().stdOut().contains("Application classpath:"), is(false));
-        }
+        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO);
+        Path jri = Logger.callWith(logger, () -> {
+            Path image = linker.link();
+            assertThat(console.stdOut(), containsString("Creating base image:"));
+            assertThat(LOGGER.level(), is(Level.INFO));
+            assertThat(console.stdOut().contains("Application classpath:"), is(false));
+            return image;
+        });
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -103,16 +105,17 @@ class LinkerTestIT {
                                             .cacheType(Configuration.CacheType.NONE)
                                             .stripDebug(true)
                                             .build();
-        Console caller = Console.builder().recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder caller = ConsoleRecorder.create(Console.builder().build());
         Path jri;
-        try (Console.Binding ignored = Console.bind(caller);
-             Logger.Binding logging = Logger.bind(
-                     Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR, caller.ansi()))) {
-            Linker linker = Linker.linker(config);
-            jri = linker.link();
-            assertThat(Logger.global().level(), is(Level.ERROR));
+        try (Console.Binding ignored = Console.bind(caller)) {
+            Logger logger = Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR);
+            jri = Logger.callWith(logger, () -> {
+                Path image = Linker.linker(config).link();
+                assertThat(LOGGER.level(), is(Level.ERROR));
+                return image;
+            });
         }
-        assertThat(caller.recorder().stdOut(), containsString("Application classpath:"));
+        assertThat(caller.stdOut(), containsString("Application classpath:"));
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());

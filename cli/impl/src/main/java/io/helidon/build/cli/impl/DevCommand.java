@@ -27,9 +27,9 @@ import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleOutput;
-import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
@@ -46,6 +46,8 @@ import static java.lang.System.currentTimeMillis;
 @Command(name = "dev", description = "Continuous application development")
 public final class DevCommand extends BaseCommand {
 
+    private static final Logger LOGGER = Logger.global();
+
     private final CommonOptions commonOptions;
     private final boolean clean;
     private final boolean fork;
@@ -53,7 +55,7 @@ public final class DevCommand extends BaseCommand {
     private final String appArgs;
     private final String pluginVersion;
     private final boolean useCurrentPluginVersion;
-    private TerminalModeOutput terminalModeOutput;
+    private final TerminalControl terminal = new TerminalControl();
 
     /**
      * Constructor for {@link InitCommand}.
@@ -127,7 +129,7 @@ public final class DevCommand extends BaseCommand {
         String defaultPluginVersion = defaultHelidonPluginVersion(pluginVersion, useCurrentPluginVersion);
         String cliPluginVersion = cliPluginVersion(defaultPluginVersion);
         if (cliPluginVersion != null) {
-            Logger.global().verbose("Using CLI plugin version %s", cliPluginVersion);
+            LOGGER.verbose("Using CLI plugin version %s", cliPluginVersion);
             devGoal += ":" + cliPluginVersion;
             // Pass along the version so that the loop can specify it when doing full builds
             cliPluginVersionProperty = String.format("-D%s=%s", HELIDON_CLI_PLUGIN_VERSION_PROPERTY, cliPluginVersion);
@@ -143,34 +145,30 @@ public final class DevCommand extends BaseCommand {
 
         Verbosity verbosity = context.verbosity();
         boolean terminalMode = verbosity == NORMAL;
-        Console console = context.console();
+        Console console = Console.detach(context.console());
+        ConsoleOutput terminalOutput = console.out();
+        OutputStream stdOut;
+        Predicate<String> filter;
         if (terminalMode) {
-            new TerminalControl(console).clearScreen();
-            printState("starting", false);
-            terminalModeOutput = new TerminalModeOutput(console);
+            terminal.clearScreen();
+            printState(terminalOutput, "starting", false);
+            TerminalModeOutput terminalModeOutput = new TerminalModeOutput(terminalOutput, terminal);
+            stdOut = OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { });
+            filter = terminalModeOutput;
+        } else {
+            stdOut = terminalOutput.outputStream();
+            filter = DevCommand::printAllLines;
         }
 
         // Execute helidon-maven-cli-plugin to enter dev loop
 
-        ConsoleOutput stdOut = terminalMode
-                ? Console.builder()
-                        .from(console)
-                        .output(OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { }))
-                        .build().out()
-                : console.out();
-
-        Predicate<String> filter = terminalMode
-                ? terminalModeOutput
-                : DevCommand::printAllLines;
-
-        try (OutputStream output = OutputStreams.lines(stdOut.outputStream(), filter, line -> line);
+        try (OutputStream output = OutputStreams.lines(stdOut, filter, line -> line);
              OutputStream error = OutputStreams.lines(console.err().outputStream(), filter, line -> line)) {
             MavenCommand.builder()
                     .inheritInput()
-                    .beforeShutdown(this::exiting)
+                    .beforeShutdown(() -> exiting(terminalOutput))
                     .console(Console.builder()
                             .from(console)
-                            .recorder(ConsoleRecorder.empty())
                             .output(output)
                             .error(error)
                             .build())
@@ -188,18 +186,18 @@ public final class DevCommand extends BaseCommand {
         }
     }
 
-    private void exiting() {
-        new TerminalControl(context().console()).showCursor();
-        printState("exiting", true);
+    private void exiting(ConsoleOutput output) {
+        terminal.showCursor();
+        printState(output, "exiting", true);
     }
 
-    private void printState(String state, boolean newline) {
+    private static void printState(ConsoleOutput output, String state, boolean newline) {
         String message = String.format("%n$(bold helidon dev) $(bold,bright,green %s)", state);
         if (newline) {
             message += System.lineSeparator();
         }
-        console().out().render(message);
-        console().out().flush();
+        output.render(message);
+        output.flush();
     }
 
     private static boolean printAllLines(String line) {
@@ -219,6 +217,8 @@ public final class DevCommand extends BaseCommand {
                 "  . "
         };
 
+        private final ConsoleOutput output;
+        private final TerminalControl terminal;
         private boolean debugger;
         private long lastProgressMillis;
         private int progressIndex;
@@ -233,10 +233,10 @@ public final class DevCommand extends BaseCommand {
         private boolean insertLine;
         private boolean appendLine;
         private boolean insertLineIfError;
-        private final Console console;
 
-        private TerminalModeOutput(Console console) {
-            this.console = console;
+        private TerminalModeOutput(ConsoleOutput output, TerminalControl terminal) {
+            this.output = output;
+            this.terminal = terminal;
         }
 
         @Override
@@ -246,11 +246,11 @@ public final class DevCommand extends BaseCommand {
                     clearProgressIndicator();
                     if (skipHeader) {
                         skipHeader = false;
-                        console.out().println();
+                        output.println();
                     } else {
                         header(line);
                     }
-                    console.out().flush();
+                    output.flush();
                     return false;
                 } else if (line.startsWith("|")) {
                     if (line.contains("building")) {
@@ -291,7 +291,7 @@ public final class DevCommand extends BaseCommand {
                 }
             } else if (line.endsWith("loop started")) {
                 devLoopStarted = true;
-                insertLine = !console.ansi();
+                insertLine = !AnsiState.enabled();
                 return false;
             } else if (line.startsWith("Listening for transport")) {
                 debugger = true;
@@ -315,7 +315,7 @@ public final class DevCommand extends BaseCommand {
                     }
                 }
                 insertLine = true;
-                insertLineIfError = console.ansi();
+                insertLineIfError = AnsiState.enabled();
                 return true;
             } else {
                 return false;
@@ -333,18 +333,18 @@ public final class DevCommand extends BaseCommand {
         private void updateProgress(String line) {
             if (!progressCompleted) {
                 if (debugger) {
-                    console.out().println();
+                    output.println();
                     progressCompleted = true;
                 } else if (!skipHeader) {
                     if (line.contains("Downloading from")) {
                         header("$(bold helidon dev)");
-                        console.out().render("$(bold |) $(bold,blue  downloading artifacts ");
-                        console.out().flush();
+                        output.render("$(bold |) $(bold,blue  downloading artifacts ");
+                        output.flush();
                         skipHeader = true;
                         progressStarted = false;
                     }
                 }
-                if (console.ansi()) {
+                if (AnsiState.enabled()) {
                     updateProgressIndicator();
                 }
             }
@@ -355,12 +355,12 @@ public final class DevCommand extends BaseCommand {
             if (progressStarted) {
                 final long elapsedMillis = currentMillis - lastProgressMillis;
                 if (elapsedMillis >= 100L) {
-                    new TerminalControl(console).rewriteLine(SPINNER[progressIndex++]);
+                    terminal.rewriteLine(SPINNER[progressIndex++]);
                 }
             } else {
-                new TerminalControl(console).hideCursor();
-                console.out().render(SPINNER[progressIndex++]);
-                console.out().flush();
+                terminal.hideCursor();
+                output.render(SPINNER[progressIndex++]);
+                output.flush();
                 progressStarted = true;
             }
             if (progressIndex == SPINNER.length) {
@@ -373,21 +373,21 @@ public final class DevCommand extends BaseCommand {
             if (progressStarted) {
                 final int charsToClear = SPINNER[0].length();
                 final String blank = " ".repeat(charsToClear);
-                new TerminalControl(console).rewriteLine(charsToClear, blank);
-                new TerminalControl(console).showCursor();
+                terminal.rewriteLine(charsToClear, blank);
+                terminal.showCursor();
                 progressCompleted = true;
             }
         }
 
         private void header(String line) {
-            StringBuilder output = new StringBuilder();
-            if (new TerminalControl(console).clearScreen()) {
-                output.append(System.lineSeparator())
+            StringBuilder header = new StringBuilder();
+            if (terminal.clearScreen()) {
+                header.append(System.lineSeparator())
                         .append(line)
                         .append(System.lineSeparator());
             }
-            output.append(System.lineSeparator());
-            console.out().render(output.toString());
+            header.append(System.lineSeparator());
+            output.render(header.toString());
         }
 
         private static String errorMessage(String line) {
@@ -410,30 +410,30 @@ public final class DevCommand extends BaseCommand {
             }
             if (!line.isBlank()) {
                 if (insertLine) {
-                    console.out().println();
+                    output.println();
                     insertLine = false;
                 }
                 if (line.startsWith("[")) {
                     String errorMessage = errorMessage(line);
                     if (Strings.isValid(errorMessage)) {
                         if (insertLineIfError) {
-                            console.out().println();
+                            output.println();
                             insertLineIfError = false;
                         }
-                        console.out().println(errorMessage);
+                        output.println(errorMessage);
                     }
                 } else {
-                    console.out().print(line);
+                    output.print(line);
                 }
                 if (appendLine) {
-                    console.out().println();
+                    output.println();
                     appendLine = false;
                 }
             }
         }
 
         private void flush() {
-            console.out().flush();
+            output.flush();
         }
     }
 }

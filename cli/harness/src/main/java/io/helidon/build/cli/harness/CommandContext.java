@@ -19,6 +19,7 @@ package io.helidon.build.cli.harness;
 import java.io.PrintStream;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
@@ -27,9 +28,11 @@ import java.util.stream.Collectors;
 
 import io.helidon.build.cli.harness.CommandModel.CommandInfo;
 import io.helidon.build.common.Requirements;
-import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.ansi.PlainText;
+import io.helidon.build.common.Unchecked.CheckedRunnable;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -41,12 +44,6 @@ import static io.helidon.build.common.logging.Logger.Level.VERBOSE;
  * The command context.
  */
 public final class CommandContext {
-
-    private enum ExitMessageType {
-        REQUIREMENT,
-        WARNING,
-        ERROR
-    }
 
     /**
      * Verbosity levels.
@@ -103,6 +100,8 @@ public final class CommandContext {
             return !Boolean.parseBoolean(lookup.apply(RICH_TEXT_KEY, RICH_TEXT_DEFAULT_VALUE));
         }
     }
+
+    private static final Logger LOGGER = Logger.global();
 
     private final CommandRegistry registry;
     private final Properties properties;
@@ -224,75 +223,54 @@ public final class CommandContext {
          */
         @SuppressFBWarnings
         public void runExitAction() {
-            try (Console.Binding ignored = Console.bind(console);
-                 Logger.Binding logging = Logger.bind(logger)) {
-                switch (exitAction.status) {
+            runWithOutput(() -> {
+                switch (status) {
                     case FAILURE:
                         if (failure != null) {
                             Requirements.toFailure(failure).ifPresentOrElse(
-                                    ce -> exit(ce.getMessage(), null, ExitMessageType.REQUIREMENT, 1),
-                                    () -> exit(failure.getMessage(), failure, ExitMessageType.ERROR, 1));
+                                    ce -> exit(ce.getMessage(), null, Level.INFO, 1),
+                                    () -> exit(failure.getMessage(), failure, Level.ERROR, 1));
                         } else {
-                            exit(message, null, ExitMessageType.ERROR, 1);
+                            exit(message, null, Level.ERROR, 1);
                         }
                         break;
                     case WARNING:
-                        exit(message, null, ExitMessageType.WARNING, 0);
+                        exit(message, null, Level.WARN, 0);
                         break;
                     default:
-                        exit(null, null, ExitMessageType.REQUIREMENT, 0);
+                        exit(null, null, Level.INFO, 0);
                 }
-            }
+            });
         }
 
-        private void exit(String message, Throwable thrown, ExitMessageType type, int statusCode) {
+        private void exit(String message, Throwable thrown, Level level, int statusCode) {
             String errorMessage = errorMessage(message, thrown);
             if (errorMessage != null) {
                 if (verbosity != Verbosity.NORMAL) {
-                    console.err().println();
+                    LOGGER.info();
                 }
-                if (thrown != null && parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO)) {
-                    try (PrintStream error = console.err().printStream()) {
+                if (level == Level.INFO) {
+                    String requirement = errorMessage.contains("$(") ? errorMessage
+                            : "$(red " + errorMessage.replace(")", "\\)") + ")";
+                    Console.global().out().renderLine(requirement);
+                } else if (thrown != null && parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO)) {
+                    try (PrintStream error = Console.global().err().printStream()) {
                         thrown.printStackTrace(error);
                     }
                 } else {
-                    console.err().renderLine(formatExitMessage(errorMessage, type));
+                    LOGGER.log(level, thrown, "%s", errorMessage);
                 }
                 if (verbosity != Verbosity.NORMAL) {
-                    console.err().println();
+                    LOGGER.info();
                 }
             }
             if (embedded) {
                 if (statusCode != 0) {
-                    throw new Error(PlainText.get().render(errorMessage), thrown);
+                    throw new Error(AnsiEscapes.strip(Ansi.plain().render(errorMessage)), thrown);
                 }
             } else {
                 System.exit(statusCode);
             }
-        }
-
-        private String formatExitMessage(String message, ExitMessageType type) {
-            switch (type) {
-                case REQUIREMENT:
-                    return message.contains("$(") ? message : "$(red " + escapeRichText(message) + ")";
-                case WARNING:
-                    return console.ansi() ? "$(bold,yellow warning: )" + message : "WARNING: " + message;
-                case ERROR:
-                    if (console.ansi()) {
-                        return "$(red error: )$(italic,red " + richTextContent(message) + ")";
-                    }
-                    return "ERROR: " + message;
-                default:
-                    throw new IllegalStateException("unknown exit message type: " + type);
-            }
-        }
-
-        private String richTextContent(String message) {
-            return message.contains("$(") ? message : escapeRichText(message);
-        }
-
-        private String escapeRichText(String message) {
-            return message.replace(")", "\\)");
         }
 
         private String errorMessage(String message, Throwable error) {
@@ -301,7 +279,7 @@ public final class CommandContext {
                     if (error.getMessage() != null) {
                         message = error.getMessage();
                     } else if (error.getCause() != null) {
-                        message = error.getCause().getMessage();
+                        message = Objects.requireNonNullElse(error.getCause().getMessage(), "Unknown error");
                     } else {
                         message = "Unknown error";
                     }
@@ -362,67 +340,55 @@ public final class CommandContext {
         return console;
     }
 
-    /**
-     * Get the scoped command log.
-     *
-     * @return scoped log
-     * @throws IllegalStateException if command output is not initialized
-     */
-    public Logger logger() {
-        if (!outputInitialized) {
-            throw new IllegalStateException("log is not initialized");
-        }
-        return logger;
+    boolean outputInitialized() {
+        return outputInitialized;
     }
 
-    void initializeOutput() {
+    <E extends Exception> void runWithOutput(CheckedRunnable<E> action) throws E {
+        Console.runWith(console(), () -> Logger.runWith(logger, action));
+    }
+
+    void initializeOutput(boolean plain) {
         if (outputInitialized) {
             return;
         }
-        applyProperties();
         CommandParser.Resolver resolver = parser.globalResolver();
         if (resolver.resolve(GlobalOptions.VERBOSE_FLAG_INFO)) {
-            verbosity(Verbosity.VERBOSE);
+            verbosity = Verbosity.VERBOSE;
         } else if (resolver.resolve(GlobalOptions.DEBUG_FLAG_INFO)) {
-            verbosity(Verbosity.DEBUG);
+            verbosity = Verbosity.DEBUG;
         } else {
-            verbosity(Verbosity.NORMAL);
-        }
-        Console source = (console == null ? Console.global() : console).detach();
-        boolean ansi = source.ansi();
-        String configured = properties.getProperty(Console.ANSI_PROPERTY);
-        String legacy = properties.getProperty("jansi.force");
-        if ("true".equalsIgnoreCase(legacy) || "true".equalsIgnoreCase(configured)) {
-            ansi = true;
-        } else if ("false".equalsIgnoreCase(configured)) {
-            ansi = false;
+            verbosity = Verbosity.NORMAL;
         }
         Level level = logLevel(verbosity);
         if (verbosity == Verbosity.NORMAL && properties.containsKey(Logger.LEVEL_PROPERTY)) {
-            level = Level.valueOf(properties.getProperty(Logger.LEVEL_PROPERTY).toUpperCase(java.util.Locale.ROOT));
+            level = Level.valueOf(properties.getProperty(Logger.LEVEL_PROPERTY).toUpperCase(Locale.ROOT));
         }
-        ansi = ansi && !richTextDisabled();
         if (!embedded && console == null) {
-            if (ansi) {
-                AnsiState.enable();
-            } else {
-                AnsiState.disable();
-            }
             console = Console.global();
-            logger = Logger.global().level(level);
+            logger = Logger.current().level(level);
         } else {
-            console = Console.builder().from(source).ansi(ansi).build();
-            logger = Logger.create(console.out().printStream(), console.err().printStream(), level, ansi);
+            Console source = console == null ? Console.current() : Console.detach(console);
+            console = plain ? Console.builder()
+                    .from(source)
+                    .output(ConsoleOutput.create(source.out().outputStream(), Ansi.plain()))
+                    .error(ConsoleOutput.create(source.err().outputStream(), Ansi.plain()))
+                    .build() : source;
+            logger = Logger.create(console.out().printStream(), console.err().printStream(), level, Logger.Formatter.global());
         }
         outputInitialized = true;
     }
 
-    void applyProperties() {
-        properties.forEach((key, value) -> {
-            if (!Logger.LEVEL_PROPERTY.equals(key) && !Console.ANSI_PROPERTY.equals(key) && !"jansi.force".equals(key)) {
-                System.setProperty((String) key, (String) value);
+    boolean applyProperties() {
+        boolean configured = false;
+        for (String key : properties.stringPropertyNames()) {
+            if (!Logger.LEVEL_PROPERTY.equals(key)) {
+                String value = properties.getProperty(key);
+                System.setProperty(key, value);
+                configured = true;
             }
-        });
+        }
+        return configured;
     }
 
     /**
@@ -563,19 +529,6 @@ public final class CommandContext {
         return verbosity;
     }
 
-    /**
-     * Enable verbose mode.
-     *
-     * @param verbosity verbosity value
-     */
-    void verbosity(Verbosity verbosity) {
-        this.verbosity = verbosity;
-        Level level = logLevel(verbosity);
-        if (outputInitialized) {
-            logger.level(level);
-        }
-    }
-
     private static Level logLevel(Verbosity verbosity) {
         Level level;
         switch (verbosity) {
@@ -586,7 +539,7 @@ public final class CommandContext {
                 level = VERBOSE;
                 break;
             case NORMAL:
-                level = Level.INFO;
+                level = Level.initial();
                 break;
             default:
                 throw new RuntimeException("unknown verbosity: " + verbosity);

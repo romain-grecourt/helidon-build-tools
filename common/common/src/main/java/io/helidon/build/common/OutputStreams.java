@@ -180,22 +180,6 @@ public final class OutputStreams {
         return new UncheckedOutputStream(Objects.requireNonNull(destination));
     }
 
-    /**
-     * A byte-range output callback.
-     */
-    @FunctionalInterface
-    public interface ByteWriter {
-        /**
-         * Write a byte range.
-         *
-         * @param bytes source bytes
-         * @param offset range offset
-         * @param length range length
-         * @throws IOException if writing fails
-         */
-        void write(byte[] bytes, int offset, int length) throws IOException;
-    }
-
     private static void checkError(PrintStream stream) throws IOException {
         if (stream.checkError()) {
             throw new IOException("Print stream destination failed");
@@ -224,6 +208,22 @@ public final class OutputStreams {
         } else if (failure instanceof Error) {
             throw (Error) failure;
         }
+    }
+
+    /**
+     * A byte-range output callback.
+     */
+    @FunctionalInterface
+    public interface ByteWriter {
+        /**
+         * Write a byte range.
+         *
+         * @param bytes source bytes
+         * @param offset range offset
+         * @param length range length
+         * @throws IOException if writing fails
+         */
+        void write(byte[] bytes, int offset, int length) throws IOException;
     }
 
     private abstract static class OutputStreamAdapter extends OutputStream {

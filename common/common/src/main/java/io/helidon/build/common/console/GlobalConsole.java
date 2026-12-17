@@ -19,40 +19,36 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Objects;
 
+import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.ansi.Ansi;
 
 final class GlobalConsole implements Console {
-    private static final FallbackConsole PROCESS = new FallbackConsole();
+    static final Console INSTANCE = new GlobalConsole();
+
+    private static final LazyValue<Console> FALLBACK = new LazyValue<>(() -> Console.builder()
+            .input(ConsoleInput.create(new FileInputStream(FileDescriptor.in)))
+            .output(ConsoleOutput.create(PrintStreams.STDOUT, Ansi.global()))
+            .error(ConsoleOutput.create(PrintStreams.STDERR, Ansi.global()))
+            .build());
     private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
         Deque<Scope> stack = new ArrayDeque<>();
-        stack.push(new Scope(PROCESS));
+        stack.push(new Scope(FALLBACK.get()));
         return stack;
     });
-    static final Console INSTANCE = new GlobalConsole();
 
     private GlobalConsole() {
     }
 
     static Console.Binding bind(Console console) {
-        Objects.requireNonNull(console);
-        if (console == INSTANCE) {
-            console = current();
-        }
-        Scope scope = new Scope(console);
+        Scope scope = new Scope(Console.detach(console));
         BINDINGS.get().push(scope);
         return scope::close;
     }
 
     static Console current() {
         return BINDINGS.get().getFirst().console;
-    }
-
-    @Override
-    public Console detach() {
-        return current().detach();
     }
 
     @Override
@@ -68,42 +64,6 @@ final class GlobalConsole implements Console {
     @Override
     public ConsoleOutput err() {
         return current().err();
-    }
-
-    @Override
-    public boolean ansi() {
-        return current().ansi();
-    }
-
-    @Override
-    public ConsoleRecorder recorder() {
-        return current().recorder();
-    }
-
-    private static final class FallbackConsole implements Console {
-        private final ConsoleInput input = ConsoleInput.create(new FileInputStream(FileDescriptor.in));
-        private final ConsoleOutput output = ConsoleOutput.rendering(ConsoleOutput.create(PrintStreams.STDOUT), this::ansi);
-        private final ConsoleOutput error = ConsoleOutput.rendering(ConsoleOutput.create(PrintStreams.STDERR), this::ansi);
-
-        @Override
-        public ConsoleInput in() {
-            return input;
-        }
-
-        @Override
-        public ConsoleOutput out() {
-            return output;
-        }
-
-        @Override
-        public ConsoleOutput err() {
-            return error;
-        }
-
-        @Override
-        public boolean ansi() {
-            return AnsiState.enabled();
-        }
     }
 
     private static final class Scope {

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,27 +15,14 @@
  */
 package io.helidon.build.common.ansi;
 
-/**
- * Plain-text rich-text renderer.
- */
-public final class PlainText extends RichText {
+final class GlobalAnsi implements Ansi {
+    static final Ansi INSTANCE = new GlobalAnsi();
 
-    private static final PlainText INSTANCE = new PlainText();
-
-    private PlainText() {
+    private GlobalAnsi() {
     }
 
     @Override
-    protected String render(String text, int tokenStart) {
-        return new RichTextRenderer(text, tokenStart).render();
-    }
-
-    /**
-     * Get the instance.
-     *
-     * @return PlainText
-     */
-    public static PlainText get() {
-        return INSTANCE;
+    public String render(String text) {
+        return Ansi.current().render(text);
     }
 }

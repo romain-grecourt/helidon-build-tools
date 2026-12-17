@@ -58,7 +58,6 @@ public final class ProcessMonitorDiagnostic {
                 .from(Console.global())
                 .output(OutputStream.nullOutputStream())
                 .error(OutputStream.nullOutputStream())
-                .ansi(false)
                 .build();
         Path file = Files.createTempFile("process-monitor-input", ".txt");
         try {

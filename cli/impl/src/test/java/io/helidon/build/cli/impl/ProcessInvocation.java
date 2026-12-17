@@ -31,10 +31,8 @@ import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ansi.AnsiEscapes;
-import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -101,14 +99,10 @@ class ProcessInvocation {
                             .input(ConsoleInput.empty())
                             .output(PrintStreams.accept(printStream, recorder::record))
                             .error(PrintStreams.accept(printStream, recorder::record))
-                            .recorder(ConsoleRecorder.create())
                             .build())
                     .build();
             LOGGER.debug("Executing: " + String.join(" ", cmd));
-            try (Logger.Binding logging = Logger.bind(
-                    Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.Level.INFO, AnsiState.enabled()))) {
-                return new Monitor(processMonitor.start(), recorder, cwd);
-            }
+            return Logger.callWith(Logger.create(Logger.Level.INFO), () -> new Monitor(processMonitor.start(), recorder, cwd));
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         } catch (Exception ex) {

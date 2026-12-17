@@ -20,12 +20,11 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.function.BooleanSupplier;
+import java.util.Objects;
 
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.Ansi;
-import io.helidon.build.common.ansi.PlainText;
 
 /**
  * Borrowed UTF-8 output with literal printing and explicit rich-text rendering.
@@ -34,13 +33,32 @@ import io.helidon.build.common.ansi.PlainText;
  */
 public class ConsoleOutput {
     private final OutputStream destination;
-    private final ConsoleOutput source;
-    private final ConsoleRecorder recorder;
+    private final Ansi renderer;
 
-    ConsoleOutput(OutputStream destination, ConsoleOutput source, ConsoleRecorder recorder) {
-        this.destination = destination;
-        this.source = source;
-        this.recorder = recorder;
+    ConsoleOutput(OutputStream destination, Ansi renderer) {
+        this.destination = OutputStreams.borrowed(destination);
+        this.renderer = Objects.requireNonNull(renderer);
+    }
+
+    /**
+     * Create output that borrows a destination and renders markup as plain text.
+     *
+     * @param destination borrowed destination
+     * @return console output
+     */
+    public static ConsoleOutput create(OutputStream destination) {
+        return create(destination, Ansi.plain());
+    }
+
+    /**
+     * Create output with a borrowed destination and a renderer.
+     *
+     * @param destination borrowed destination
+     * @param renderer rich-text renderer
+     * @return console output
+     */
+    public static ConsoleOutput create(OutputStream destination, Ansi renderer) {
+        return new ConsoleOutput(destination, renderer);
     }
 
     /**
@@ -159,101 +177,16 @@ public class ConsoleOutput {
     }
 
     /**
-     * Test whether this output renders ANSI styles.
+     * Render text for this output without writing it.
      *
-     * @return ANSI mode
+     * @param text text to render
+     * @return rendered text
      */
-    public boolean ansi() {
-        return source != null && source.ansi();
+    public String renderText(String text) {
+        return renderer.render(text);
     }
 
-    final ConsoleOutput source() {
-        return source;
-    }
-
-    final ConsoleRecorder recorder() {
-        return recorder;
-    }
-
-    String renderText(String text) {
-        return source == null ? PlainText.get().render(text) : source.renderText(text);
-    }
-
-    final ConsoleOutput recording(ConsoleRecorder recorder, boolean error) {
-        for (ConsoleOutput channel = this; channel != null; channel = channel.source()) {
-            if (channel.recorder() == recorder) {
-                return this;
-            }
-        }
-        return recorded(recorder, error);
-    }
-
-    ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
-        return new RecordedOutput(this, recorder, error);
-    }
-
-    /**
-     * Create output that borrows a destination and renders markup as plain text.
-     *
-     * @param destination borrowed destination
-     * @return console output
-     */
-    public static ConsoleOutput create(OutputStream destination) {
-        return new ConsoleOutput(OutputStreams.borrowed(destination), null, ConsoleRecorder.empty());
-    }
-
-    static ConsoleOutput rendering(ConsoleOutput output, BooleanSupplier ansi) {
-        return new RenderingOutput(output, ansi);
-    }
-
-    private static final class RenderingOutput extends ConsoleOutput {
-        private final BooleanSupplier ansi;
-
-        RenderingOutput(ConsoleOutput source, BooleanSupplier ansi) {
-            super(source.outputStream(), source, ConsoleRecorder.empty());
-            this.ansi = ansi;
-        }
-
-        @Override
-        public boolean ansi() {
-            return ansi.getAsBoolean();
-        }
-
-        @Override
-        String renderText(String text) {
-            return (ansi() ? Ansi.get() : PlainText.get()).render(text);
-        }
-
-        @Override
-        ConsoleOutput recorded(ConsoleRecorder recorder, boolean error) {
-            return rendering(source().recording(recorder, error), ansi);
-        }
-    }
-
-    private static final class RecordedOutput extends ConsoleOutput {
-        RecordedOutput(ConsoleOutput source, ConsoleRecorder recorder, boolean error) {
-            super(stream(source, recorder, error), source, recorder);
-        }
-
-        private static OutputStream stream(ConsoleOutput source, ConsoleRecorder recorder, boolean error) {
-            OutputStream destination = source.outputStream();
-            OutputStream capture = OutputStreams.text(text -> recorder.capture(text, error));
-            return OutputStreams.delegate((bytes, offset, length) -> {
-                synchronized (recorder) {
-                    destination.write(bytes, offset, length);
-                    capture.write(bytes, offset, length);
-                }
-            }, () -> {
-                synchronized (recorder) {
-                    destination.flush();
-                }
-            }, () -> {
-                synchronized (recorder) {
-                    try (OutputStream ignored = destination) {
-                        capture.close();
-                    }
-                }
-            });
-        }
+    Ansi renderer() {
+        return renderer;
     }
 }

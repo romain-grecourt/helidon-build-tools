@@ -16,20 +16,14 @@
 package io.helidon.build.common.console;
 
 import java.io.OutputStream;
+import java.util.Objects;
 
-import io.helidon.build.common.ansi.Ansi;
-import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.ansi.PlainText;
+import io.helidon.build.common.Unchecked.CheckedRunnable;
 
 /**
  * Input, output, and rendering for one execution context.
  */
 public interface Console {
-
-    /**
-     * System property configuring process ANSI output.
-     */
-    String ANSI_PROPERTY = AnsiState.PROPERTY;
 
     /**
      * Get the stable, dynamically forwarding process console.
@@ -38,6 +32,28 @@ public interface Console {
      */
     static Console global() {
         return GlobalConsole.INSTANCE;
+    }
+
+    /**
+     * Get the console bound to the calling thread, or the process console when no binding is active.
+     * The returned console retains its own rendering policy.
+     *
+     * @return current console
+     */
+    static Console current() {
+        return GlobalConsole.current();
+    }
+
+    /**
+     * Resolve the global console to the calling thread's current console.
+     * Explicit consoles are returned as supplied.
+     *
+     * @param console console to resolve
+     * @return resolved console
+     * @throws NullPointerException if the console is null
+     */
+    static Console detach(Console console) {
+        return console == global() ? current() : Objects.requireNonNull(console);
     }
 
     /**
@@ -51,13 +67,26 @@ public interface Console {
     }
 
     /**
-     * Create an independent builder with exhausted input, discarded output, ANSI disabled,
-     * and an empty recorder. No global configuration is consulted.
+     * Run an action with the selected console bound to this thread.
+     *
+     * @param console console
+     * @param action action
+     * @param <E> checked exception type
+     * @throws E if the action fails
+     */
+    static <E extends Exception> void runWith(Console console, CheckedRunnable<E> action) throws E {
+        try (Binding ignored = bind(console)) {
+            action.run();
+        }
+    }
+
+    /**
+     * Create an independent builder with exhausted input and discarded plain-text output.
      *
      * @return builder
      */
     static Builder builder() {
-        return DefaultConsole.builder();
+        return new Builder();
     }
 
     /**
@@ -82,45 +111,6 @@ public interface Console {
     ConsoleOutput err();
 
     /**
-     * Test whether ANSI rendering is enabled.
-     *
-     * @return ANSI mode
-     */
-    boolean ansi();
-
-    /**
-     * Resolve the console for use independently of later bindings.
-     * The process console retains its live ANSI policy.
-     *
-     * @return detached console
-     */
-    default Console detach() {
-        return this;
-    }
-
-    /**
-     * Get the passive recorder, or a no-op recorder for ordinary consoles.
-     *
-     * @return recorder
-     */
-    default ConsoleRecorder recorder() {
-        return ConsoleRecorder.empty();
-    }
-
-    /**
-     * Render using this console's ANSI mode.
-     *
-     * @param text text
-     * @return rendered text
-     */
-    default String render(String text) {
-        if (ansi()) {
-            return Ansi.get().render(text);
-        }
-        return PlainText.get().render(text);
-    }
-
-    /**
      * Flush both output channels.
      */
     default void flush() {
@@ -139,17 +129,30 @@ public interface Console {
     /**
      * Console builder.
      */
-    interface Builder {
+    final class Builder {
+        private ConsoleInput input = ConsoleInput.empty();
+        private ConsoleOutput output = ConsoleOutput.create(OutputStream.nullOutputStream());
+        private ConsoleOutput error = ConsoleOutput.create(OutputStream.nullOutputStream());
+
+        private Builder() {
+        }
+
         /**
-         * Replace this builder's configuration with a detached capture of the source console.
-         * Capture input, destinations, ANSI mode, and recorder immediately.
-         * Built consoles share input, destinations, and recording.
+         * Copy the channels of the source console into this builder.
+         * A global source resolves to the current console at the time of this call.
+         * Built consoles share the selected input and output channels.
          * Subsequent setters override individual captured values.
          *
          * @param source source console
          * @return this builder
          */
-        Builder from(Console source);
+        public Builder from(Console source) {
+            Console console = Console.detach(source);
+            input = console.in();
+            output = console.out();
+            error = console.err();
+            return this;
+        }
 
         /**
          * Set console input.
@@ -157,15 +160,20 @@ public interface Console {
          * @param value input
          * @return this builder
          */
-        Builder input(ConsoleInput value);
+        public Builder input(ConsoleInput value) {
+            input = Objects.requireNonNull(value);
+            return this;
+        }
 
         /**
-         * Set borrowed standard output.
+         * Set borrowed standard output, retaining the current channel renderer.
          *
          * @param value destination
          * @return this builder
          */
-        Builder output(OutputStream value);
+        public Builder output(OutputStream value) {
+            return output(ConsoleOutput.create(value, output.renderer()));
+        }
 
         /**
          * Set standard output.
@@ -173,15 +181,20 @@ public interface Console {
          * @param value destination
          * @return this builder
          */
-        Builder output(ConsoleOutput value);
+        public Builder output(ConsoleOutput value) {
+            output = Objects.requireNonNull(value);
+            return this;
+        }
 
         /**
-         * Set borrowed standard error.
+         * Set borrowed standard error, retaining the current channel renderer.
          *
          * @param value destination
          * @return this builder
          */
-        Builder error(OutputStream value);
+        public Builder error(OutputStream value) {
+            return error(ConsoleOutput.create(value, error.renderer()));
+        }
 
         /**
          * Set standard error.
@@ -189,31 +202,18 @@ public interface Console {
          * @param value destination
          * @return this builder
          */
-        Builder error(ConsoleOutput value);
-
-        /**
-         * Set ANSI mode.
-         *
-         * @param value ANSI mode
-         * @return this builder
-         */
-        Builder ansi(boolean value);
-
-        /**
-         * Select the recorder shared by subsequent builds, replacing any prior selection.
-         * A new recorder starts a new capture; reusing a recorder retains its collected text.
-         * An empty recorder adds no capture to borrowed destinations.
-         *
-         * @param value recorder
-         * @return this builder
-         */
-        Builder recorder(ConsoleRecorder value);
+        public Builder error(ConsoleOutput value) {
+            error = Objects.requireNonNull(value);
+            return this;
+        }
 
         /**
          * Build a console.
          *
          * @return console
          */
-        Console build();
+        public Console build() {
+            return new DefaultConsole(input, output, error);
+        }
     }
 }

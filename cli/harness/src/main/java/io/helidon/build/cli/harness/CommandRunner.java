@@ -20,8 +20,7 @@ import java.util.Objects;
 import io.helidon.build.cli.harness.CommandContext.ExitAction;
 import io.helidon.build.cli.harness.CommandParser.CommandParserException;
 import io.helidon.build.common.Proxies;
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.ansi.AnsiState;
 
 /**
  * Command runner.
@@ -54,10 +53,7 @@ public final class CommandRunner {
      */
     public CommandRunner initProxy() {
         initializeOutput();
-        try (Console.Binding ignored = Console.bind(context.console());
-             Logger.Binding logging = Logger.bind(context.logger())) {
-            Proxies.setProxyPropertiesFromEnv();
-        }
+        context.runWithOutput(Proxies::setProxyPropertiesFromEnv);
         return this;
     }
 
@@ -68,10 +64,7 @@ public final class CommandRunner {
      */
     public ExitAction execute() {
         initializeOutput();
-        try (Console.Binding ignored = Console.bind(context.console());
-             Logger.Binding logging = Logger.bind(context.logger())) {
-            parser.error().ifPresentOrElse(context::error, this::doExecute);
-        }
+        context.runWithOutput(() -> parser.error().ifPresentOrElse(context::error, this::doExecute));
         return context.exitAction();
     }
 
@@ -88,7 +81,14 @@ public final class CommandRunner {
                     commandError = e;
                 }
             }
-            context.initializeOutput();
+            if (context.applyProperties() && !context.outputInitialized()) {
+                AnsiState.reset();
+            }
+            boolean plain = context.richTextDisabled();
+            if (plain) {
+                AnsiState.disable();
+            }
+            context.initializeOutput(plain);
         }
     }
 
@@ -110,7 +110,6 @@ public final class CommandRunner {
             if (commandError != null) {
                 throw commandError;
             }
-            context.applyProperties();
             command.createExecution(commandResolver).execute(context);
         } catch (CommandParserException ex) {
             context.error("%s%nSee '%s %s --help'", ex.getMessage(), context.cliName(), command.command().name());

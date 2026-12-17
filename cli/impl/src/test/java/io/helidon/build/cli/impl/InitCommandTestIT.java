@@ -337,6 +337,7 @@ class InitCommandTestIT extends MetadataAccess {
             monitor.await();
             assertThat(monitor.rawOutput(), containsString("maven-stdin=direct-dev"));
             assertThat(monitor.rawOutput(), containsString("-Dio.helidon.build.ansi=false"));
+            assertThat(monitor.rawOutput(), containsString("-Djansi.force=false"));
             assertThat(monitor.rawOutput(), not(containsString("\033[")));
         }
     }

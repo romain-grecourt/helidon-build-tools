@@ -29,7 +29,6 @@ import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleOutput;
-import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.devloop.Project;
 
@@ -46,6 +45,7 @@ public class ProjectExecutor {
             "--enable-preview"
     );
     private final Console console;
+    private final TerminalControl terminal;
     private final Project project;
     private final String logPrefix;
     private final String name;
@@ -71,6 +71,9 @@ public class ProjectExecutor {
         this.appJvmArgs = appJvmArgs;
         this.appArgs = appArgs;
         this.console = Objects.requireNonNull(console, "console is null");
+        try (Console.Binding ignored = Console.bind(console)) {
+            terminal = new TerminalControl();
+        }
     }
 
     /**
@@ -183,7 +186,6 @@ public class ProjectExecutor {
             stateChanged("bold,bright,green", "starting");
             console.out().println();
             console.out().flush();
-            TerminalControl terminalControl = new TerminalControl(console);
             ConsoleOutput destination = console.err();
             OutputStream error = OutputStreams.lines((line, terminator) -> {
                 observeStdErr(line);
@@ -191,12 +193,11 @@ public class ProjectExecutor {
             }, destination::flush, () -> { });
             processMonitor = ProcessMonitor.builder()
                     .processBuilder(processBuilder)
-                    .afterShutdown(terminalControl::reset)
+                    .afterShutdown(terminal::reset)
                     .closeAfterOutput(error)
                     .console(Console.builder()
                             .from(console)
                             .error(error)
-                            .recorder(ConsoleRecorder.create())
                             .build())
                     .build()
                     .start();

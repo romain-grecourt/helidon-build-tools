@@ -22,7 +22,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.Reader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -131,7 +130,6 @@ public final class InputStreams {
         };
     }
 
-
     /**
      * Read one UTF-8 line without reading beyond its LF terminator.
      * A CR immediately before LF is removed.
@@ -154,16 +152,6 @@ public final class InputStreams {
             line.write(previous);
         }
         return value == -1 && previous == -1 ? null : line.toString(UTF_8);
-    }
-
-    /**
-     * Encode characters from a borrowed reader as UTF-8 bytes.
-     *
-     * @param reader borrowed reader
-     * @return UTF-8 input stream
-     */
-    public static InputStream utf8(Reader reader) {
-        return new ReaderStream(Objects.requireNonNull(reader));
     }
 
     /**
@@ -222,54 +210,6 @@ public final class InputStreams {
         @Override
         public boolean markSupported() {
             return in.markSupported();
-        }
-    }
-
-    private static final class ReaderStream extends InputStream {
-        private final Reader reader;
-        private byte[] bytes = new byte[0];
-        private int offset;
-        private int pending = -1;
-
-        ReaderStream(Reader reader) {
-            this.reader = reader;
-        }
-
-        @Override
-        public int read() throws IOException {
-            if (offset == bytes.length) {
-                int ch = pending < 0 ? reader.read() : pending;
-                pending = -1;
-                if (ch < 0) {
-                    return -1;
-                }
-                String text = String.valueOf((char) ch);
-                if (Character.isHighSurrogate((char) ch)) {
-                    int next = reader.read();
-                    if (next >= 0 && Character.isLowSurrogate((char) next)) {
-                        text += (char) next;
-                    } else {
-                        pending = next;
-                    }
-                }
-                bytes = text.getBytes(UTF_8);
-                offset = 0;
-            }
-            return bytes[offset++] & 0xff;
-        }
-
-        @Override
-        public int read(byte[] target, int start, int length) throws IOException {
-            Objects.checkFromIndexSize(start, length, target.length);
-            if (length == 0) {
-                return 0;
-            }
-            int value = read();
-            if (value < 0) {
-                return -1;
-            }
-            target[start] = (byte) value;
-            return 1;
         }
     }
 }

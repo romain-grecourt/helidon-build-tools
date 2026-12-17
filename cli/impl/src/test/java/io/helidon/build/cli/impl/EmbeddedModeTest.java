@@ -21,9 +21,13 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import io.helidon.build.cli.harness.CommandRunner;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
+import io.helidon.build.common.console.ConsoleOutput;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static io.helidon.build.cli.impl.TestUtils.equalToIgnoringStyle;
@@ -69,7 +73,8 @@ class EmbeddedModeTest {
     void testPlainOptionOverridesInjectedConsoleForThisInvocation() {
         TestConsole output = execute(true, "version", "--plain");
         assertThat(output.out(), isNotStyled());
-        assertThat(output.console.ansi(), is(true));
+        assertThat(output.console.out().renderText("$(red fixed)"), isStyled());
+        assertThat(AnsiState.enabled(), is(false));
     }
 
     @Test
@@ -102,7 +107,7 @@ class EmbeddedModeTest {
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        List<String> errorLines = output.errLines();
+        List<String> errorLines = output.outLines();
         assertThat(errorLines, is(not(empty())));
         assertThat(errorLines.get(errorLines.size() - 1),
                 allOf(isStyled(), equalToIgnoringStyle("Helidon version 99.99 not found.")));
@@ -134,6 +139,11 @@ class EmbeddedModeTest {
         }
     }
 
+    @AfterEach
+    void restoreAnsiPolicy() {
+        AnsiState.reset();
+    }
+
     private static TestConsole execute(boolean ansi, String... args) {
         TestConsole output = new TestConsole(ansi);
         execute(output, args);
@@ -160,11 +170,15 @@ class EmbeddedModeTest {
         private final Console console;
 
         private TestConsole(boolean ansi) {
+            if (ansi) {
+                AnsiState.enable();
+            } else {
+                AnsiState.disable();
+            }
             console = Console.builder()
                     .input(ConsoleInput.empty())
-                    .output(new PrintStream(stdout, false, UTF_8))
-                    .error(new PrintStream(stderr, false, UTF_8))
-                    .ansi(ansi)
+                    .output(ConsoleOutput.create(new PrintStream(stdout, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
+                    .error(ConsoleOutput.create(new PrintStream(stderr, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
                     .build();
         }
 

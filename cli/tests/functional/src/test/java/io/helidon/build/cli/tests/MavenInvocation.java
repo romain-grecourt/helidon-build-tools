@@ -32,7 +32,6 @@ import io.helidon.build.common.NetworkConnection;
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Proxies;
-import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.logging.Logger;
@@ -70,24 +69,26 @@ class MavenInvocation extends ProcessInvocation {
         Recorder recorder = new Recorder();
         Path distDir = downloadMaven(mavenVersion);
         Path logFile = unique(logDir != null ? logDir : cwd, "maven", ".log");
-        try (Logger.Binding logging = Logger.bind(
-                Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, AnsiState.enabled()))) {
-            PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-            MavenCommand cmd = MavenCommand.builder()
-                    .executable(mavenBin(distDir.resolve("bin")))
-                    .directory(cwd)
-                    .console(Console.builder()
-                            .from(Console.global())
-                            .input(ConsoleInput.empty())
-                            .output(PrintStreams.accept(printStream, recorder::record))
-                            .error(PrintStreams.accept(printStream, recorder::record))
-                            .build())
-                    .addOptionalArgument(LOCAL_REPO_ARG)
-                    .addArguments(args)
-                    .build();
+        try {
+            Logger logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, Logger.Formatter.current());
+            return Logger.callWith(logger, () -> {
+                PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
+                MavenCommand cmd = MavenCommand.builder()
+                        .executable(mavenBin(distDir.resolve("bin")))
+                        .directory(cwd)
+                        .console(Console.builder()
+                                .from(Console.global())
+                                .input(ConsoleInput.empty())
+                                .output(PrintStreams.accept(printStream, recorder::record))
+                                .error(PrintStreams.accept(printStream, recorder::record))
+                                .build())
+                        .addOptionalArgument(LOCAL_REPO_ARG)
+                        .addArguments(args)
+                        .build();
 
-            LOGGER.info("Invoking maven, logs: %s", logFile);
-            return new Monitor(cmd.start(), recorder, cwd);
+                LOGGER.info("Invoking maven, logs: %s", logFile);
+                return new Monitor(cmd.start(), recorder, cwd);
+            });
         } catch (IllegalStateException ex) {
             throw ex;
         } catch (IOException ex) {

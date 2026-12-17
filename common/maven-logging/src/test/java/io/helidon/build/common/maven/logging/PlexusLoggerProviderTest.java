@@ -18,6 +18,7 @@ package io.helidon.build.common.maven.logging;
 import javax.inject.Inject;
 import javax.inject.Named;
 
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
@@ -40,18 +41,14 @@ import static org.mockito.Mockito.when;
 
 class PlexusLoggerProviderTest {
 
-    private Console.Binding binding;
-
     @BeforeEach
-    void bindPlainConsole() {
-        binding = Console.bind(Console.builder()
-                .ansi(false)
-                .build());
+    void disableAnsi() {
+        AnsiState.disable();
     }
 
     @AfterEach
-    void closeBinding() {
-        binding.close();
+    void restoreAnsiPolicy() {
+        AnsiState.reset();
     }
 
     @Test

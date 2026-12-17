@@ -15,19 +15,19 @@
  */
 package io.helidon.build.common.console;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -47,23 +47,27 @@ class ConsoleOutputTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         ConsoleOutput output = ConsoleOutput.create(bytes);
         output.renderLine("$(red plain) 100% %s");
-        Console console = Console.builder().output(output).ansi(true).recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
+                .output(ConsoleOutput.create(output.outputStream(), Ansi.ansi()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi())).build());
         console.out().renderLine("$(blue rich) 100% %s");
         console.out().print("$(blue literal)");
         String plain = "plain 100% %s" + System.lineSeparator();
         String rich = "\033[34mrich\033[m 100% %s" + System.lineSeparator() + "$(blue literal)";
         assertEquals(plain + rich, bytes.toString(UTF_8));
-        assertEquals(rich, console.recorder().stdOut());
-        assertFalse(output.ansi());
-        assertTrue(console.out().ansi());
+        assertEquals(rich, console.stdOut());
+        assertFalse(rendersAnsi(output));
+        assertTrue(rendersAnsi(console.out()));
     }
 
     @Test
     void nestedBindingsKeepTheChannelsSelectedByEachAccessor() throws Exception {
-        Console first = Console.builder().input(ConsoleInput.create(InputStreams.utf8(new StringReader("first\n"))))
-                .recorder(ConsoleRecorder.create()).build();
-        Console second = Console.builder().input(ConsoleInput.create(InputStreams.utf8(new StringReader("second\n"))))
-                .recorder(ConsoleRecorder.create()).build();
+        ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
+                .input(ConsoleInput.create(new ByteArrayInputStream("first\n".getBytes(UTF_8))))
+                .build());
+        ConsoleRecorder second = ConsoleRecorder.create(Console.builder()
+                .input(ConsoleInput.create(new ByteArrayInputStream("second\n".getBytes(UTF_8))))
+                .build());
         try (Console.Binding outer = Console.bind(first)) {
             ConsoleInput input = Console.global().in();
             ConsoleOutput output = Console.global().out();
@@ -77,17 +81,17 @@ class ConsoleOutputTest {
                 Console.global().err().print("second error");
             }
         }
-        assertEquals("first output", first.recorder().stdOut());
-        assertEquals("first error", first.recorder().stdErr());
-        assertEquals("second output", second.recorder().stdOut());
-        assertEquals("second error", second.recorder().stdErr());
+        assertEquals("first output", first.stdOut());
+        assertEquals("first error", first.stdErr());
+        assertEquals("second output", second.stdOut());
+        assertEquals("second error", second.stdErr());
     }
 
     @Test
     void addingRecordingRetainsCapturedStreamDestinationsAndLineTransformations() {
         for (boolean filter : new boolean[]{false, true}) {
-            Console first = Console.builder().recorder(ConsoleRecorder.create()).build();
-            Console second = Console.builder().recorder(ConsoleRecorder.create()).build();
+            ConsoleRecorder first = ConsoleRecorder.create(Console.builder().build());
+            ConsoleRecorder second = ConsoleRecorder.create(Console.builder().build());
             Console source;
             try (Console.Binding ignored = Console.bind(first)) {
                 ConsoleOutput output = streamAdapter(Console.global().out());
@@ -95,15 +99,15 @@ class ConsoleOutputTest {
                         .output(filter ? lineOutput(output, line -> true, line -> "[" + line + "]") : output)
                         .build();
             }
-            Console recorded;
+            ConsoleRecorder recorded;
             try (Console.Binding ignored = Console.bind(second)) {
-                recorded = Console.builder().from(source).recorder(ConsoleRecorder.create()).build();
+                recorded = ConsoleRecorder.create(Console.builder().from(source).build());
                 recorded.out().println("value");
             }
             String expected = (filter ? "[value]" : "value") + System.lineSeparator();
-            assertEquals(expected, first.recorder().output());
-            assertEquals("value" + System.lineSeparator(), recorded.recorder().output());
-            assertEquals("", second.recorder().output());
+            assertEquals(expected, first.output());
+            assertEquals("value" + System.lineSeparator(), recorded.output());
+            assertEquals("", second.output());
         }
     }
 
@@ -114,7 +118,7 @@ class ConsoleOutputTest {
                 OutputStreams.lines((line, terminator) -> lines.append(line).append(terminator)));
         Console.Builder builder = Console.builder().output(output);
         Console first = builder.build();
-        Console second = builder.ansi(true).build();
+        Console second = builder.output(ConsoleOutput.create(output.outputStream(), Ansi.ansi())).build();
         first.out().print("part");
         second.out().render("$(blue ial)");
         output.println();
@@ -139,8 +143,9 @@ class ConsoleOutputTest {
         assertEquals(ConsoleInput.class, ConsoleInput.class.getMethod("create", InputStream.class).getReturnType());
         assertEquals(ConsoleInput.class, ConsoleInput.class.getMethod("empty").getReturnType());
         assertEquals(ConsoleOutput.class, ConsoleOutput.class.getMethod("create", OutputStream.class).getReturnType());
-        assertEquals(ConsoleRecorder.class, ConsoleRecorder.class.getMethod("create").getReturnType());
-        assertEquals(ConsoleRecorder.class, ConsoleRecorder.class.getMethod("empty").getReturnType());
+        assertEquals(ConsoleOutput.class,
+                ConsoleOutput.class.getMethod("create", OutputStream.class, Ansi.class).getReturnType());
+        assertEquals(ConsoleRecorder.class, ConsoleRecorder.class.getMethod("create", Console.class).getReturnType());
         for (Class<?> type : new Class<?>[]{ConsoleInput.class, ConsoleOutput.class}) {
             assertFalse(AutoCloseable.class.isAssignableFrom(type));
             assertEquals(0, type.getConstructors().length);
@@ -181,8 +186,8 @@ class ConsoleOutputTest {
     void ordinaryPrintingIsLiteralAndUsesUtf8() {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         ConsoleOutput output = Console.builder()
-                .output(bytes)
-                .ansi(true)
+                .output(ConsoleOutput.create(bytes, Ansi.ansi()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
                 .build().out();
         output.print("$(red literal) 100% %s");
         output.println("$(bold line)");
@@ -197,8 +202,8 @@ class ConsoleOutputTest {
         for (boolean ansi : new boolean[]{false, true}) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             ConsoleOutput output = Console.builder()
-                    .output(bytes)
-                    .ansi(ansi)
+                    .output(ConsoleOutput.create(bytes, ansi ? Ansi.ansi() : Ansi.plain()))
+                    .error(ConsoleOutput.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
                     .build().out();
             output.render("$(red 100% %s)");
             output.renderLine("$(bold 50% %d)");
@@ -348,14 +353,12 @@ class ConsoleOutputTest {
 
     @Test
     void globalStreamsAndCachedChannelsKeepTheirSelectedDestinations() throws Exception {
-        Console first = Console.builder()
+        ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
                 .output(new ByteArrayOutputStream())
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console second = Console.builder()
+                .build());
+        ConsoleRecorder second = ConsoleRecorder.create(Console.builder()
                 .output(new ByteArrayOutputStream())
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         Console global = Console.global();
         ConsoleOutput cached;
         OutputStream producer;
@@ -369,20 +372,18 @@ class ConsoleOutputTest {
             global.out().print("second");
             selected.write(" selected".getBytes(UTF_8));
         }
-        assertEquals("first cached selected", first.recorder().output());
-        assertEquals("second", second.recorder().output());
+        assertEquals("first cached selected", first.output());
+        assertEquals("second", second.output());
     }
 
     @Test
     void loggerFormatsRichTextExactlyOnce() {
-        Console console = Console.builder()
+        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
                 .output(new ByteArrayOutputStream())
-                .ansi(false)
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO, console.ansi())
+                .build());
+        Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO)
                 .info("$(red %s) 100%%", "%s");
-        assertEquals("%s 100%" + System.lineSeparator(), console.recorder().output());
+        assertEquals("%s 100%" + System.lineSeparator(), console.output());
     }
 
     @Test
@@ -403,14 +404,12 @@ class ConsoleOutputTest {
 
     @Test
     void streamAdaptersCaptureGlobalDestinationsWhenAdapted() throws Exception {
-        Console first = Console.builder()
+        ConsoleRecorder first = ConsoleRecorder.create(Console.builder()
                 .output(new ByteArrayOutputStream())
-                .recorder(ConsoleRecorder.create())
-                .build();
-        Console second = Console.builder()
+                .build());
+        ConsoleRecorder second = ConsoleRecorder.create(Console.builder()
                 .output(new ByteArrayOutputStream())
-                .recorder(ConsoleRecorder.create())
-                .build();
+                .build());
         OutputStream producer;
         Console console;
         try (Console.Binding ignored = Console.bind(first)) {
@@ -426,8 +425,8 @@ class ConsoleOutputTest {
                 another.write(" another".getBytes(UTF_8));
             }
         }
-        assertEquals("first direct another", first.recorder().output());
-        assertEquals("", second.recorder().output());
+        assertEquals("first direct another", first.output());
+        assertEquals("", second.output());
     }
 
     private static ConsoleOutput streamAdapter(ConsoleOutput destination) {
@@ -435,7 +434,9 @@ class ConsoleOutputTest {
     }
 
     private static ConsoleOutput lineOutput(ConsoleOutput source, Predicate<String> filter, Function<String, String> transform) {
-        return ConsoleOutput.rendering(ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform)),
-                source::ansi);
+        return ConsoleOutput.create(OutputStreams.lines(source.outputStream(), filter, transform), source.renderer());
+    }
+    private static boolean rendersAnsi(ConsoleOutput output) {
+        return output.renderText("$(red text)").startsWith("\033[");
     }
 }

@@ -33,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import io.helidon.build.common.InputStreams;
@@ -55,6 +56,7 @@ import static java.util.Objects.requireNonNull;
  */
 public class StartScript {
 
+    private static final Logger LOGGER = Logger.global();
     private static final String SCRIPT_FILE_NAME = CURRENT_OS.withScriptExtension("start");
     private static final String EOL = System.lineSeparator();
 
@@ -131,21 +133,28 @@ public class StartScript {
         }
         command.add(scriptFile.toString());
         command.addAll(Arrays.asList(args));
-        Logger.global().debug("Commands: %s", command.toString());
+        LOGGER.debug("Commands: %s", command.toString());
         processBuilder.command(command);
         processBuilder.directory(root.toFile());
-        ConsoleRecorder recorder = ConsoleRecorder.create();
-        Console destination = Console.builder().from(console).recorder(recorder).build();
-        try (OutputStream out = OutputStreams.lines(destination.out().outputStream(), line -> true, transform);
-             OutputStream err = OutputStreams.lines(destination.err().outputStream(), line -> true, transform)) {
+        ConsoleRecorder recorder = ConsoleRecorder.create(console);
+        try (OutputStream out = OutputStreams.lines(recorder.out().outputStream(), line -> true, transform);
+             OutputStream err = OutputStreams.lines(recorder.err().outputStream(), line -> true, transform)) {
             ProcessMonitor.builder()
                     .processBuilder(processBuilder)
-                    .console(Console.builder().from(destination).recorder(ConsoleRecorder.empty()).output(out).error(err).build())
+                    .console(Console.builder().from(console).output(out).error(err).build())
                     .build()
                     .execute(maxAppStartSeconds, TimeUnit.SECONDS);
-        } catch (ProcessMonitor.ProcessFailedException e) {
-            checkWindowsExecutionPolicyError(recorder, true);
-            throw new RuntimeException(e);
+        } catch (ProcessMonitor.ProcessException e) {
+            if (e instanceof ProcessMonitor.ProcessFailedException) {
+                checkWindowsExecutionPolicyError(recorder, true);
+            }
+            String output = recorder.output();
+            if (output.isEmpty()) {
+                throw new RuntimeException(e);
+            }
+            String eol = System.lineSeparator();
+            String transcript = output.lines().map(line -> "    " + line).collect(Collectors.joining(eol, eol, eol));
+            throw new RuntimeException(e + transcript, e);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -166,7 +175,7 @@ public class StartScript {
                     && stdErr.contains("Execution")
                     && stdErr.contains("Policies")) {
 
-                    throw new RuntimeException(console.render(String.format(
+                    throw new RuntimeException(console.err().renderText(String.format(
                             "Generated %s script failed."
                             + "%n%n"
                             + "$(bold To enable script execution, run the following command: )"

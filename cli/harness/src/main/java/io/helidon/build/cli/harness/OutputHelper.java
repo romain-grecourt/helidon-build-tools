@@ -20,7 +20,7 @@ import java.util.Comparator;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.ansi.PlainText;
+import io.helidon.build.common.ansi.Ansi;
 
 /**
  * Utility class to help with output.
@@ -29,7 +29,7 @@ public final class OutputHelper {
 
     private static final String BEGIN_SPACING = "  ";
     private static final String COL_SPACING = "    ";
-    private static final PlainText PLAIN_TEXT = PlainText.get();
+    private static final Ansi PLAIN_TEXT = Ansi.plain();
 
     private OutputHelper() {
     }

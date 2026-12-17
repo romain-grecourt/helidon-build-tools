@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 @SuppressWarnings("SpellCheckingInspection")
 class MavenProjectSupplierTestIT {
 
+    private static final Logger LOGGER = Logger.global();
     private static final Predicate<Path> NOT_TEST_LOG = f -> !f.getFileName().toString().equals("test.log");
     private static final FileTime TIME_ZERO = FileTime.fromMillis(0);
 
@@ -62,7 +63,7 @@ class MavenProjectSupplierTestIT {
     }
 
     private static FileTime touchFile(Path file) {
-        Logger.global().info("sleeping 1.25 seconds before touching %s, mod time is %s",
+        LOGGER.info("sleeping 1.25 seconds before touching %s, mod time is %s",
                              file.getFileName(), lastModifiedTime(file));
         try {
             Thread.sleep(1250);
@@ -75,7 +76,7 @@ class MavenProjectSupplierTestIT {
 
     private static FileTime lastModified(Path file) {
         FileTime result = lastModifiedTime(file);
-        Logger.global().info("%s mod time is %s", file.getFileName(), result);
+        LOGGER.info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
 

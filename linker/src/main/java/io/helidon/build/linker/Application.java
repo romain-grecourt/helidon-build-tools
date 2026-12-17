@@ -47,6 +47,7 @@ public final class Application implements ResourceContainer {
      * The relative path of the application directory.
      */
     public static final Path APP_DIR = Paths.get("app");
+    private static final Logger LOGGER = Logger.global();
     private static final Path CACHE_PATH   = Paths.get("lib/start.aot");
     private static final Path ARCHIVE_PATH = Paths.get("lib/start.jsa");
 
@@ -231,10 +232,10 @@ public final class Application implements ResourceContainer {
                             }
                         }
                     } catch (Exception e) {
-                        Logger.global().warn("Could not open class path jar: " + path);
+                        LOGGER.warn("Could not open class path jar: " + path);
                     }
                 } else {
-                    Logger.global().debug("Ignoring class path entry: " + path);
+                    LOGGER.debug("Ignoring class path entry: " + path);
                 }
             } else if (Files.isDirectory(path)) {
                 List<Path> entries = list(path);
@@ -244,9 +245,9 @@ public final class Application implements ResourceContainer {
                 }
             }
         }
-        Logger.global().debug("Application classpath:");
+        LOGGER.debug("Application classpath:");
         for (Jar jar : classPath) {
-            Logger.global().debug("  %s", jar);
+            LOGGER.debug("  %s", jar);
         }
         return List.copyOf(classPath);
     }

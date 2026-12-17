@@ -19,7 +19,6 @@ import java.lang.reflect.Method;
 
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
@@ -30,7 +29,7 @@ import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 
 /**
- * JUnit extension that supports {@link io.helidon.build.common.logging.Logger.Recorder}.
+ * JUnit extension that supports {@link RecordingLogger}.
  */
 public class LogRecordExtension implements InvocationInterceptor, ParameterResolver {
 
@@ -47,7 +46,7 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
                                     ReflectiveInvocationContext<Method> invocationContext,
                                     ExtensionContext extensionContext) throws Throwable {
 
-        try (Recorder ignored = recorder(extensionContext).start()) {
+        try (Logger.Binding ignored = Logger.bind(recorder(extensionContext))) {
             invocation.proceed();
         }
     }
@@ -57,7 +56,7 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
             throws ParameterResolutionException {
 
         Class<?> paramType = parameterContext.getParameter().getType();
-        return Recorder.class.equals(paramType);
+        return RecordingLogger.class.equals(paramType);
     }
 
     @Override
@@ -67,8 +66,9 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
         return recorder(extensionContext);
     }
 
-    private static Recorder recorder(ExtensionContext ctx) {
+    private static RecordingLogger recorder(ExtensionContext ctx) {
         ExtensionContext.Store store = ctx.getStore(NAMESPACE);
-        return store.getOrComputeIfAbsent(Recorder.class, k -> Logger.recorder(Level.DEBUG), Recorder.class);
+        return store.getOrComputeIfAbsent(RecordingLogger.class,
+                k -> new RecordingLogger(Logger.current(), Logger.Formatter.global(), Level.DEBUG), RecordingLogger.class);
     }
 }

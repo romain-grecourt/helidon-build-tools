@@ -57,6 +57,7 @@ import static org.hamcrest.Matchers.nullValue;
 @SuppressWarnings({"SpellCheckingInspection", "ExtractMethodRecommender", "WriteOnlyObject"})
 class BuildLoopTestIT {
 
+    private static final Logger LOGGER = Logger.global();
     private static final String VALID_JAVA_PUBLIC_CLASS_PREFIX = "public class ";
     private static final String INVALID_JAVA_PUBLIC_CLASS_PREFIX = "not so much a class ";
 
@@ -68,7 +69,7 @@ class BuildLoopTestIT {
     private static void wait(Path file, String operation) {
         Path fileName = file.getFileName();
         FileTime lastMod = lastModifiedTime(file);
-        Logger.global().info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
+        LOGGER.info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
         try {
             Thread.sleep(1250);
         } catch (InterruptedException e) {
@@ -78,7 +79,7 @@ class BuildLoopTestIT {
 
     private static FileTime lastModified(Path file) {
         FileTime result = lastModifiedTime(file);
-        Logger.global().info("%s mod time is %s", file.getFileName(), result);
+        LOGGER.info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
 
@@ -464,22 +465,22 @@ class BuildLoopTestIT {
         TestUtils.run(loop);
         final Project project = loop.project();
 
-        Logger.global().info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
+        LOGGER.info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
         long startTime = System.currentTimeMillis();
         for (int i = 0; i < iterations; i++) {
             MavenProjectSupplier.changedSince(projectDir, timeZero, DetectionType.LATEST);
         }
         final long changedSinceTotal = System.currentTimeMillis() - startTime;
-        Logger.global().info("changedSince: %d ms", changedSinceTotal);
+        LOGGER.info("changedSince: %d ms", changedSinceTotal);
 
 
-        Logger.global().info("%d iterations of project.sourceChangesSince()", iterations);
+        LOGGER.info("%d iterations of project.sourceChangesSince()", iterations);
         startTime = System.currentTimeMillis();
         for (int i = 0; i < iterations; i++) {
             project.sourceChangesSince(timeZero);
         }
         final long sourceChangesSinceTotal = System.currentTimeMillis() - startTime;
-        Logger.global().info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
+        LOGGER.info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
 
         assertThat(sourceChangesSinceTotal, is(lessThan(changedSinceTotal)));
     }

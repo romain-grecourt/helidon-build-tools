@@ -22,11 +22,11 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
 
 /**
- * Tests {@link PlainText}.
+ * Tests plain rich-text rendering.
  */
-class PlainTextTest {
+class PlainRenderingTest {
 
-    private final PlainText rt = PlainText.get();
+    private final Ansi rt = Ansi.plain();
 
     @Test
     void testRendering() {
@@ -52,7 +52,7 @@ class PlainTextTest {
     void testUnstyledTextIsReturnedUnchanged() {
         String text = "plain";
         assertThat(rt.render(text), sameInstance(text));
-        assertThat(rt.render(text), sameInstance(text));
+        assertThat(Ansi.ansi().render(text), sameInstance(text));
     }
 
     @Test

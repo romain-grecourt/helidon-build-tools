@@ -16,8 +16,9 @@
 package io.helidon.build.common.logging;
 
 import java.io.PrintStream;
-import java.util.List;
 
+import io.helidon.build.common.Unchecked.CheckedRunnable;
+import io.helidon.build.common.Unchecked.CheckedSupplier;
 import io.helidon.build.common.ansi.AnsiState;
 
 /**
@@ -50,6 +51,36 @@ public interface Logger {
     }
 
     /**
+     * Run an action with the selected logger bound to this thread.
+     *
+     * @param logger logger
+     * @param action action
+     * @param <E> checked exception type
+     * @throws E if the action fails
+     */
+    static <E extends Exception> void runWith(Logger logger, CheckedRunnable<E> action) throws E {
+        try (Binding ignored = bind(logger)) {
+            action.run();
+        }
+    }
+
+    /**
+     * Run a task with the selected logger bound to this thread and return its result.
+     *
+     * @param logger logger
+     * @param task task
+     * @param <T> result type
+     * @param <E> checked exception type
+     * @return task result
+     * @throws E if the task fails
+     */
+    static <T, E extends Exception> T callWith(Logger logger, CheckedSupplier<T, E> task) throws E {
+        try (Binding ignored = bind(logger)) {
+            return task.get();
+        }
+    }
+
+    /**
      * Get the resolved backend for a thread handoff. The process backend retains its shared
      * level and live ANSI policy.
      *
@@ -60,11 +91,13 @@ public interface Logger {
     }
 
     /**
-     * Thread-confined logger scope.
+     * Create a logger with process-default destinations, live ANSI policy, and an independent level.
+     *
+     * @param level initial level
+     * @return logger
      */
-    interface Binding extends AutoCloseable {
-        @Override
-        void close();
+    static Logger create(Level level) {
+        return GlobalLogger.create(level);
     }
 
     /**
@@ -76,30 +109,20 @@ public interface Logger {
      * @return scoped logger
      */
     static Logger create(PrintStream out, PrintStream err, Level level) {
-        return create(out, err, level, false);
+        return create(out, err, level, Formatter.plain());
     }
 
     /**
-     * Create a logger with borrowed destinations, a fixed rendering mode, and an independent level.
+     * Create a logger with borrowed destinations, the supplied formatter, and an independent level.
      *
      * @param out standard output
      * @param err standard error
      * @param level initial level
-     * @param ansi whether to render ANSI styles
+     * @param formatter log formatter
      * @return scoped logger
      */
-    static Logger create(PrintStream out, PrintStream err, Level level, boolean ansi) {
-        return new DefaultLogger(out, err, level, () -> ansi);
-    }
-
-    /**
-     * Create an inactive thread-scoped recorder.
-     *
-     * @param level minimum captured level
-     * @return recorder
-     */
-    static Recorder recorder(Level level) {
-        return new DefaultRecorder(level);
+    static Logger create(PrintStream out, PrintStream err, Level level, Formatter formatter) {
+        return new DefaultLogger(out, err, level, formatter);
     }
 
     /**
@@ -263,26 +286,53 @@ public interface Logger {
     }
 
     /**
+     * Thread-confined logger scope.
+     */
+    interface Binding extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /**
      * Log formatter.
      */
+    @FunctionalInterface
     interface Formatter {
 
         /**
-         * Get an instance that reflects the process ANSI mode.
+         * Get the formatter that emits ANSI styles.
          *
-         * @return RichText
+         * @return ANSI formatter
          */
-        static Formatter current() {
-            return of(AnsiState.enabled());
+        static Formatter ansi() {
+            return Formatters.ANSI;
         }
 
         /**
-         * Get a formatter for a fixed rendering mode.
-         * @param ansi ANSI mode
-         * @return formatter
+         * Get the plain-text formatter.
+         *
+         * @return plain formatter
          */
-        static Formatter of(boolean ansi) {
-            return ansi ? AnsiFormatter.get() : PlainFormatter.get();
+        static Formatter plain() {
+            return Formatters.PLAIN;
+        }
+
+        /**
+         * Select a formatter using the current process ANSI mode.
+         *
+         * @return selected formatter
+         */
+        static Formatter current() {
+            return AnsiState.enabled() ? ansi() : plain();
+        }
+
+        /**
+         * Get the process formatter, which selects the ANSI mode on each call.
+         *
+         * @return process formatter
+         */
+        static Formatter global() {
+            return Formatters.GLOBAL;
         }
 
         /**
@@ -310,56 +360,5 @@ public interface Logger {
          * @param message formatted message
          */
         void write(Level level, Throwable thrown, String message);
-    }
-
-    /**
-     * Thread-scoped log capture. Reads drain the captured entries.
-     */
-    interface Recorder extends AutoCloseable {
-
-        /**
-         * Start recording on the current thread.
-         *
-         * @return this recorder
-         */
-        Recorder start();
-
-        /**
-         * Get the minimum captured level.
-         *
-         * @return level
-         */
-        Level level();
-
-        /**
-         * Add an entry directly.
-         *
-         * @param entry entry
-         */
-        void addEntry(String entry);
-
-        /**
-         * Drain the captured entries.
-         *
-         * @return entries
-         */
-        List<String> entries();
-
-        /**
-         * Drain the captured lines.
-         *
-         * @return lines
-         */
-        List<String> lines();
-
-        /**
-         * Drain the captured output.
-         *
-         * @return output
-         */
-        String output();
-
-        @Override
-        void close();
     }
 }

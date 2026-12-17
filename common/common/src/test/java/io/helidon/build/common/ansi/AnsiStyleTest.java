@@ -15,12 +15,14 @@
  */
 package io.helidon.build.common.ansi;
 
+import java.io.OutputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +44,6 @@ class AnsiStyleTest {
     @BeforeEach
     void disableAnsi() {
         binding = Console.bind(Console.builder()
-                .ansi(false)
                 .build());
     }
 
@@ -55,7 +56,8 @@ class AnsiStyleTest {
     void testExactBytesAndOrderIgnoreStateTransitions() {
         assertStyles();
         try (Console.Binding ignored = Console.bind(Console.builder()
-                .ansi(true)
+                .output(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
                 .build())) {
             assertStyles();
         }

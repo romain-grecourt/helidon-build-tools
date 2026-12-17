@@ -42,6 +42,8 @@ import static java.util.Objects.requireNonNull;
  */
 public final class JavaDependencies {
 
+    private static final Logger LOGGER = Logger.global();
+
     private final ToolProvider jdeps = ToolProvider.findFirst("jdeps")
             .orElseThrow(() -> new IllegalStateException("jdeps not found"));
     private final Console console;
@@ -66,7 +68,7 @@ public final class JavaDependencies {
         for (Jar jar : jars) {
             ModuleDescriptor descriptor = jar.moduleDescriptor();
             if (descriptor != null) {
-                Logger.global().info("  Checking module %s", descriptor.name());
+                LOGGER.info("  Checking module %s", descriptor.name());
                 for (ModuleDescriptor.Requires require : descriptor.requires()) {
                     String name = require.name();
                     if (CURRENT_JDK.moduleNames().contains(name)) {
@@ -131,16 +133,16 @@ public final class JavaDependencies {
                 // known split packages;
                 return null;
             }
-            Logger.global().warn(jar + " -> " + line);
+            LOGGER.warn(jar + " -> " + line);
             return null;
         } else if (line.contains("not found")) {
-            Logger.global().debug(jar + " -> " + line);
+            LOGGER.debug(jar + " -> " + line);
             return null;
         } else if (line.contains("unnamed module")) {
-            Logger.global().debug(jar + " -> " + line);
+            LOGGER.debug(jar + " -> " + line);
             return null;
         } else if (line.contains("jdk8internals") || line.contains("JDK removed internal API")) {
-            Logger.global().debug(jar + " -> " + line);
+            LOGGER.debug(jar + " -> " + line);
             return null;
         } else if (!line.contains(":") && line.contains("/")) {
             return parseLine(jar, line.split("/")[0]);

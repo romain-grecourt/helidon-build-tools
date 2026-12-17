@@ -15,68 +15,41 @@
  */
 package io.helidon.build.common.ansi;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
-final class AnsiRenderer extends RichTextRenderer {
+final class AnsiRenderer {
 
+    static final Ansi ANSI = AnsiRenderer::renderAnsi;
+    static final Ansi PLAIN = AnsiRenderer::renderPlain;
+
+    private static final String START_TOKEN = "$(";
+    private static final int START_TOKEN_LEN = START_TOKEN.length();
     private static final int[] NONE = new int[0];
     private static final Map<String, int[]> STYLES = stylesByName();
 
+    private final String text;
+    private final int textLength;
+    private final boolean emitAnsi;
+    private final StringBuilder target;
+    private final List<String[]> nestedStyles = new ArrayList<>();
+    private int textStart;
+    private int tokenStart;
+    private int tokenEnd;
+
     AnsiRenderer() {
-        this("", -1);
+        this("", -1, true);
     }
 
-    AnsiRenderer(String text, int tokenStart) {
-        super(text, tokenStart);
-    }
-
-    @Override
-    public boolean apply(String... styles) {
-        return append(compose(styles));
-    }
-
-    @Override
-    public void reset(String... styles) {
-        reset(compose(styles));
-    }
-
-    void reset() {
-        reset(NONE);
-    }
-
-    void reset(int... codes) {
-        append(AnsiEscapes.ESC);
-        append(AnsiEscapes.CSI);
-        if (codes.length > 0) {
-            append(0);
-            append(codes, true);
-        }
-        append('m');
-    }
-
-    boolean append(int... codes) {
-        if (codes.length == 0) {
-            return false;
-        }
-        append(AnsiEscapes.ESC);
-        append(AnsiEscapes.CSI);
-        if (codes.length != 1 || codes[0] != 0) {
-            append(codes, false);
-        }
-        append('m');
-        return true;
-    }
-
-    void append(int[] codes, boolean separator) {
-        for (int code : codes) {
-            if (separator) {
-                append(';');
-            }
-            append(code);
-            separator = true;
-        }
+    private AnsiRenderer(String text, int tokenStart, boolean emitAnsi) {
+        this.text = text;
+        this.textLength = text.length();
+        this.emitAnsi = emitAnsi;
+        this.target = new StringBuilder(textLength);
+        this.tokenStart = tokenStart;
     }
 
     static int[] compose(String... names) {
@@ -102,6 +75,55 @@ final class AnsiRenderer extends RichTextRenderer {
             offset += style.length;
         }
         return codes;
+    }
+
+    String render() {
+        while (tokenStart >= 0) {
+            if (textStart < tokenStart) {
+                target.append(text, textStart, tokenStart);
+            }
+            if (!replaceNext(tokenStart)) {
+                break;
+            }
+        }
+        if (textStart < textLength) {
+            target.append(text, textStart, textLength);
+        }
+        return target.toString();
+    }
+
+    void append(CharSequence value) {
+        target.append(value);
+    }
+
+    void reset() {
+        reset(NONE);
+    }
+
+    boolean append(int... codes) {
+        if (codes.length == 0) {
+            return false;
+        }
+        target.append(AnsiEscapes.ESC);
+        target.append(AnsiEscapes.CSI);
+        if (codes.length != 1 || codes[0] != 0) {
+            append(codes, false);
+        }
+        target.append('m');
+        return true;
+    }
+
+    private static String renderAnsi(String text) {
+        return render(text, true);
+    }
+
+    private static String renderPlain(String text) {
+        return render(text, false);
+    }
+
+    private static String render(String text, boolean emitAnsi) {
+        int tokenStart = text.indexOf(START_TOKEN);
+        return tokenStart < 0 ? text : new AnsiRenderer(text, tokenStart, emitAnsi).render();
     }
 
     private static Map<String, int[]> stylesByName() {
@@ -177,5 +199,104 @@ final class AnsiRenderer extends RichTextRenderer {
         styles.put("*" + upperName + "*!", italicBoldBright);
         styles.put("bg_" + lowerName, new int[] {backgroundCode});
         styles.put("bg_" + lowerName + "!", new int[] {brightBackgroundCode});
+    }
+
+    private void reset(int... codes) {
+        target.append(AnsiEscapes.ESC);
+        target.append(AnsiEscapes.CSI);
+        if (codes.length > 0) {
+            target.append(0);
+            append(codes, true);
+        }
+        target.append('m');
+    }
+
+    private void append(int[] codes, boolean separator) {
+        for (int code : codes) {
+            if (separator) {
+                target.append(';');
+            }
+            target.append(code);
+            separator = true;
+        }
+    }
+
+    private boolean replaceNext(int currentTokenStart) {
+        int stylesStart = currentTokenStart + START_TOKEN_LEN;
+        int stylesEnd = text.indexOf(' ', stylesStart);
+        if (stylesEnd < 0) {
+            return false;
+        }
+        tokenEnd = tokenEnd(stylesEnd);
+        if (tokenEnd < 0) {
+            return false;
+        }
+        return replaceNext(stylesStart, stylesEnd);
+    }
+
+    private boolean replaceNext(int stylesStart, int stylesEnd) {
+        int nextTokenStart = tokenStart(stylesEnd);
+        boolean nested = nextTokenStart >= 0 && nextTokenStart < tokenEnd;
+        int styledTextStart = stylesEnd + 1;
+        int styledTextEnd = nested ? nextTokenStart : tokenEnd;
+        String[] styles = text.substring(stylesStart, stylesEnd).split(",");
+        boolean applied = emitAnsi && append(compose(styles));
+        target.append(text.substring(styledTextStart, styledTextEnd).replace("\\)", ")"));
+
+        if (nested) {
+            nestedStyles.add(styles);
+            if (replaceNext(nextTokenStart)) {
+                nestedStyles.remove(nestedStyles.size() - 1);
+                tokenEnd = tokenEnd(textStart);
+                if (tokenEnd < 0) {
+                    reset(applied);
+                    return false;
+                }
+                target.append(text, textStart, tokenEnd);
+                nextTokenStart = tokenStart(tokenEnd);
+            } else {
+                nestedStyles.remove(nestedStyles.size() - 1);
+                return false;
+            }
+        }
+        tokenStart = nextTokenStart;
+        textStart = tokenEnd + 1;
+        reset(applied);
+        return true;
+    }
+
+    private void reset(boolean applied) {
+        if (applied) {
+            reset(compose(remainingStyles()));
+        }
+    }
+
+    private String[] remainingStyles() {
+        int size = nestedStyles.stream().mapToInt(styles -> styles.length).sum();
+        String[] result = new String[size];
+        int offset = 0;
+        for (String[] styles : nestedStyles) {
+            System.arraycopy(styles, 0, result, offset, styles.length);
+            offset += styles.length;
+        }
+        return result;
+    }
+
+    private int tokenStart(int stylesEnd) {
+        return text.indexOf(START_TOKEN, stylesEnd + 1);
+    }
+
+    private int tokenEnd(int stylesEnd) {
+        while (stylesEnd < textLength) {
+            int currentTokenEnd = text.indexOf(')', stylesEnd);
+            if (currentTokenEnd < 0) {
+                break;
+            } else if (text.charAt(currentTokenEnd - 1) != '\\') {
+                return currentTokenEnd;
+            } else {
+                stylesEnd = currentTokenEnd + 1;
+            }
+        }
+        return -1;
     }
 }

@@ -29,6 +29,7 @@ import static java.util.Objects.requireNonNull;
  */
 public class MavenGoal implements BuildStep {
 
+    private static final Logger LOGGER = Logger.global();
     private static final String DEFAULT_EXECUTION_ID_PREFIX = "default-";
 
     private final String name;
@@ -98,7 +99,7 @@ public class MavenGoal implements BuildStep {
      * @throws Exception if an error occurs.
      */
     public void execute() throws Exception {
-        Logger.global().debug("Executing %s", this);
+        LOGGER.debug("Executing %s", this);
         environment.execute(execution);
     }
 

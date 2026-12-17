@@ -31,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class TestUtils {
 
+    private static final Logger LOGGER = Logger.global();
+
     private TestUtils() {
     }
 
@@ -55,10 +57,10 @@ class TestUtils {
 
     static BuildExecutor buildExecutor(Path projectRoot, BuildMonitor monitor) {
         if ("true".equals(System.getProperty("use.embedded.maven.executor"))) {
-            Logger.global().info("Using embedded maven executor");
+            LOGGER.info("Using embedded maven executor");
             return new EmbeddedMavenExecutor(projectRoot, monitor);
         } else {
-            Logger.global().info("Using forked maven executor");
+            LOGGER.info("Using forked maven executor");
             return new ForkedMavenExecutor(projectRoot, monitor, 5 * 60);
         }
     }
@@ -70,7 +72,7 @@ class TestUtils {
     @SuppressWarnings("unchecked")
     static <T extends BuildMonitor> T run(BuildLoop loop, int maxWaitSeconds) throws InterruptedException {
         loop.start();
-        Logger.global().info("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
+        LOGGER.info("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
         if (!loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS)) {
             loop.stop(0L);
             fail("Timeout");

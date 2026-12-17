@@ -15,114 +15,91 @@
  */
 package io.helidon.build.common.console;
 
+import java.io.OutputStream;
+
+import io.helidon.build.common.OutputStreams;
+
 /**
- * Thread-safe, non-draining snapshots of emitted output.
- * Implementations are controlled by this package and obtained through the static factories.
+ * Console decorator with thread-safe snapshots of emitted output.
  */
-public abstract class ConsoleRecorder {
-    private static final ConsoleRecorder NONE = new EmptyRecorder();
+public final class ConsoleRecorder implements Console {
+    private final ConsoleInput input;
+    private final ConsoleOutput output;
+    private final ConsoleOutput error;
+    private final StringBuilder combined = new StringBuilder();
+    private final StringBuilder stdout = new StringBuilder();
+    private final StringBuilder stderr = new StringBuilder();
 
-    private ConsoleRecorder() {
-    }
-
-    abstract ConsoleOutput attach(ConsoleOutput channel, boolean error);
-
-    abstract void capture(String text, boolean error);
-
-    /**
-     * Create a recorder that captures emitted output from consoles built with it.
-     *
-     * @return new recorder
-     */
-    public static ConsoleRecorder create() {
-        return new ActiveRecorder();
+    private ConsoleRecorder(Console delegate) {
+        input = delegate.in();
+        output = record(delegate.out(), stdout);
+        error = record(delegate.err(), stderr);
     }
 
     /**
-     * Get a recorder that adds no capture. Borrowed destinations retain any downstream recording.
+     * Decorate the selected console, retaining its channels across binding changes.
      *
-     * @return empty recorder
+     * @param console console to record
+     * @return recording console
      */
-    public static ConsoleRecorder empty() {
-        return NONE;
+    public static ConsoleRecorder create(Console console) {
+        return new ConsoleRecorder(Console.detach(console));
+    }
+
+    @Override
+    public ConsoleInput in() {
+        return input;
+    }
+
+    @Override
+    public ConsoleOutput out() {
+        return output;
+    }
+
+    @Override
+    public ConsoleOutput err() {
+        return error;
     }
 
     /**
-     * Get standard output.
+     * Get captured standard output.
      *
-     * @return output snapshot
+     * @return standard output snapshot
      */
-    public abstract String stdOut();
+    public synchronized String stdOut() {
+        return stdout.toString();
+    }
 
     /**
-     * Get standard error.
+     * Get captured standard error.
      *
-     * @return error snapshot
+     * @return standard error snapshot
      */
-    public abstract String stdErr();
+    public synchronized String stdErr() {
+        return stderr.toString();
+    }
 
     /**
-     * Get output in observed emission order across both channels.
+     * Get captured output in observed order across both channels.
      *
      * @return combined snapshot
      */
-    public abstract String output();
-
-    private static final class ActiveRecorder extends ConsoleRecorder {
-        private final StringBuilder output = new StringBuilder();
-        private final StringBuilder out = new StringBuilder();
-        private final StringBuilder err = new StringBuilder();
-
-        @Override
-        ConsoleOutput attach(ConsoleOutput channel, boolean error) {
-            return channel.recording(this, error);
-        }
-
-        @Override
-        synchronized void capture(String text, boolean error) {
-            output.append(text);
-            (error ? err : out).append(text);
-        }
-
-        @Override
-        public synchronized String stdOut() {
-            return out.toString();
-        }
-
-        @Override
-        public synchronized String stdErr() {
-            return err.toString();
-        }
-
-        @Override
-        public synchronized String output() {
-            return output.toString();
-        }
+    public synchronized String output() {
+        return combined.toString();
     }
 
-    private static final class EmptyRecorder extends ConsoleRecorder {
-        @Override
-        ConsoleOutput attach(ConsoleOutput channel, boolean error) {
-            return channel;
-        }
-
-        @Override
-        void capture(String text, boolean error) {
-        }
-
-        @Override
-        public String stdOut() {
-            return "";
-        }
-
-        @Override
-        public String stdErr() {
-            return "";
-        }
-
-        @Override
-        public String output() {
-            return "";
-        }
+    private ConsoleOutput record(ConsoleOutput channel, StringBuilder captured) {
+        OutputStream destination = channel.outputStream();
+        OutputStream decoder = OutputStreams.text(text -> {
+            captured.append(text);
+            combined.append(text);
+        });
+        OutputStream recording = OutputStreams.delegate((bytes, offset, length) -> {
+            synchronized (this) {
+                destination.write(bytes, offset, length);
+                decoder.write(bytes, offset, length);
+            }
+        }, destination::flush, destination::close);
+        return ConsoleOutput.create(recording, channel.renderer());
     }
 }

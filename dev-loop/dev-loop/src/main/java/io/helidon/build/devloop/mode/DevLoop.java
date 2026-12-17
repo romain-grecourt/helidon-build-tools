@@ -44,6 +44,8 @@ import static java.util.Objects.requireNonNull;
  * A development loop that manages application lifecycle based on events from a {@link BuildLoop}.
  */
 public class DevLoop {
+    private static final Logger LOGGER = Logger.global();
+
     private final boolean terminalMode;
     private final Console console;
     private final BuildExecutor buildExecutor;
@@ -180,9 +182,9 @@ public class DevLoop {
 
         private void header() {
             if (terminalMode) {
-                Logger.global().info("$(bold helidon dev)");
+                LOGGER.info("$(bold helidon dev)");
             } else {
-                Logger.global().info();
+                LOGGER.info();
             }
         }
 
@@ -197,9 +199,9 @@ public class DevLoop {
 
         private void log(String message, Object... args) {
             if (terminalMode) {
-                Logger.global().info(LOG_PREFIX + message, args);
+                LOGGER.info(LOG_PREFIX + message, args);
             } else {
-                Logger.global().info(message, args);
+                LOGGER.info(message, args);
             }
         }
 
@@ -261,7 +263,7 @@ public class DevLoop {
         }
 
         private void stop(String controlMessage) {
-            Logger.global().info();
+            LOGGER.info();
             log("$(RED %s)", controlMessage);
             ensureStop();
         }
@@ -311,7 +313,7 @@ public class DevLoop {
 
         @Override
         public void onLoopFail(int cycleNumber, Throwable error) {
-            Logger.global().info();
+            LOGGER.info();
             log("$(RED loop failed) %s", error.getMessage());
         }
 
@@ -341,10 +343,10 @@ public class DevLoop {
 
     private void run(BuildLoop loop, int maxWaitSeconds) throws InterruptedException, TimeoutException {
         if (terminalMode) {
-            Logger.global().info("loop started");
+            LOGGER.info("loop started");
         }
         loop.start();
-        Logger.global().debug("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
+        LOGGER.debug("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
         if (!loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS)) {
             loop.stop(0L);
             throw new TimeoutException("While waiting for loop completion");

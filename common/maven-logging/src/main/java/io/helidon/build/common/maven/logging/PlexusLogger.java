@@ -17,18 +17,15 @@ package io.helidon.build.common.maven.logging;
 
 import java.util.Objects;
 
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.logging.BaseLogger;
+import io.helidon.build.common.logging.DefaultLogger;
 import io.helidon.build.common.logging.Logger;
 
 /**
  * {@link Logger} adapter for {@link org.codehaus.plexus.logging.Logger}.
  */
-final class PlexusLogger extends BaseLogger {
+final class PlexusLogger extends DefaultLogger {
 
     private final org.codehaus.plexus.logging.Logger logger;
-    private final Formatter formatter;
-    private final Writer writer;
 
     /**
      * Create a new instance.
@@ -36,13 +33,8 @@ final class PlexusLogger extends BaseLogger {
      * @param logger logger
      */
     PlexusLogger(org.codehaus.plexus.logging.Logger logger) {
-        this(logger, Formatter.of(Console.global().ansi()), new WriterImpl(logger));
-    }
-
-    private PlexusLogger(org.codehaus.plexus.logging.Logger logger, Formatter formatter, Writer writer) {
-        this.logger = Objects.requireNonNull(logger, "logger is null");
-        this.formatter = formatter;
-        this.writer = writer;
+        super(new WriterImpl(logger), Formatter.current());
+        this.logger = logger;
     }
 
     @Override
@@ -73,16 +65,6 @@ final class PlexusLogger extends BaseLogger {
         return this;
     }
 
-    @Override
-    public String format(Level level, Throwable thrown, String message, Object... args) {
-        return formatter.format(level, thrown, message, args);
-    }
-
-    @Override
-    public void write(Level level, Throwable thrown, String message) {
-        writer.write(level, thrown, message);
-    }
-
     private static Level level(org.codehaus.plexus.logging.Logger logger) {
         if (logger.isDebugEnabled()) {
             return Level.DEBUG;
@@ -98,7 +80,7 @@ final class PlexusLogger extends BaseLogger {
         private final org.codehaus.plexus.logging.Logger logger;
 
         WriterImpl(org.codehaus.plexus.logging.Logger logger) {
-            this.logger = logger;
+            this.logger = Objects.requireNonNull(logger, "logger is null");
         }
 
         @Override

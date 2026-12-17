@@ -31,7 +31,6 @@ import io.helidon.build.common.OSType;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleRecorder;
 
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.javaExecutableInDir;
@@ -427,7 +426,7 @@ public final class ClassDataSharing {
                         .description(action)
                         .processBuilder(processBuilder)
                         .console(Console.builder().from(destination)
-                                .recorder(ConsoleRecorder.empty()).output(out).error(err).build())
+                                .output(out).error(err).build())
                         .build()
                         .execute(maxWaitSeconds, TimeUnit.SECONDS);
             }

@@ -24,6 +24,7 @@ import io.helidon.build.common.Strings;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleInput;
+import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.Test;
 
@@ -95,9 +96,8 @@ class ExecTest {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Console console = Console.builder()
                 .input(ConsoleInput.empty())
-                .output(new PrintStream(out, false, UTF_8))
-                .error(new PrintStream(err, false, UTF_8))
-                .ansi(ansi)
+                .output(ConsoleOutput.create(new PrintStream(out, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(ConsoleOutput.create(new PrintStream(err, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
         return new TestExecution(new CommandContext(REGISTRY, null, false, console), out);
     }

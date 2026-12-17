@@ -16,18 +16,18 @@
 package io.helidon.build.common.logging;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.ansi.AnsiEscapes;
-import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.logging.Logger.Formatter;
 import io.helidon.build.common.logging.Logger.Level;
-import io.helidon.build.common.logging.Logger.Recorder;
 
 import org.junit.jupiter.api.Test;
 
@@ -42,8 +42,8 @@ class LoggerTest {
 
     @Test
     void testMutableLevelsAreIndependent() {
-        Logger first = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.WARN, AnsiState.enabled());
-        Logger second = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.DEBUG, AnsiState.enabled());
+        Logger first = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.WARN, Formatter.current());
+        Logger second = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.DEBUG, Formatter.current());
         assertSame(first, first.level(Level.INFO));
         assertEquals(Level.INFO, first.level());
         assertEquals(Level.DEBUG, second.level());
@@ -60,7 +60,8 @@ class LoggerTest {
         Level saved = global.level();
         try {
             global.level(Level.ERROR);
-            Logger scoped = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.global().level(), AnsiState.enabled());
+            Logger scoped = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Logger.global().level(),
+                    Formatter.current());
             global.level(Level.DEBUG);
             assertSame(global, Logger.global());
             assertTrue(global.isEnabled(Level.DEBUG));
@@ -118,8 +119,7 @@ class LoggerTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Console console = Console.builder().output(out).error(err).build();
-        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(),
-                Level.DEBUG, console.out().ansi());
+        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG);
         Object[] arguments = {null};
         logger.info(null, arguments);
         assertEquals(null, arguments[0]);
@@ -139,9 +139,10 @@ class LoggerTest {
     void outputFactoryUsesTheExplicitAnsiModeForBothStreams() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Console ansi = Console.builder().output(out).ansi(true).build();
+        Console ansi = Console.builder().output(ConsoleOutput.create(out, Ansi.ansi()))
+                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi())).build();
         Console plain = Console.builder().error(err).build();
-        Logger logger = Logger.create(ansi.out().printStream(), plain.err().printStream(), Level.INFO, ansi.out().ansi());
+        Logger logger = Logger.create(ansi.out().printStream(), plain.err().printStream(), Level.INFO, Formatter.ansi());
 
         logger.info("$(blue info)");
         logger.warn("$(blue warn)");
@@ -151,54 +152,80 @@ class LoggerTest {
     }
 
     @Test
-    void testNestedRecordersCaptureOnlyInnermostAcrossLoggers() {
-        Logger first = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
-        Logger second = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
-        Recorder outer = Logger.recorder(Level.DEBUG);
-        first.info("inactive");
-        assertTrue(outer.entries().isEmpty());
-        try (outer) {
-            outer.start();
-            first.debug("outer before");
-            try (Recorder inner = Logger.recorder(Level.INFO).start()) {
-                second.debug("hidden from both recorders");
-                first.info("inner");
-                assertEquals(List.of("inner"), inner.entries());
-                assertTrue(inner.entries().isEmpty());
-            }
-            second.verbose("outer after");
-        }
-        assertEquals(List.of("outer before", "outer after"),
-                outer.entries().stream().map(AnsiEscapes::strip).collect(Collectors.toList()));
-        assertTrue(outer.entries().isEmpty());
-        assertSame(outer, outer.start());
-        outer.close();
+    void outputFactoryUsesTheSuppliedFormatter() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, UTF_8);
+        Logger logger = Logger.create(out, PrintStreams.DEVNULL, Level.INFO,
+                (level, thrown, message, args) -> level + " " + String.format(message, args));
+
+        logger.info("hello %s", "world");
+
+        assertEquals("INFO hello world" + System.lineSeparator(), bytes.toString(UTF_8));
     }
 
     @Test
-    void testRecordersAreThreadLocalAndReadsDrain() throws Exception {
-        Logger logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.ERROR, AnsiState.enabled());
-        AtomicReference<List<String>> otherThread = new AtomicReference<>();
-        try (Recorder recorder = Logger.recorder(Level.INFO).start()) {
-            Thread thread = new Thread(() -> {
-                logger.info("no recorder on this thread");
-                try (Recorder other = Logger.recorder(Level.DEBUG).start()) {
-                    logger.info("other thread");
-                    otherThread.set(other.entries());
-                }
-            });
-            thread.start();
-            thread.join();
-            logger.info("main thread");
-            assertEquals(List.of("other thread"), otherThread.get());
-            assertEquals(List.of("main thread"), recorder.entries());
-            recorder.addEntry("first\nsecond");
-            assertEquals(List.of("first", "second"), recorder.lines());
-            assertEquals("", recorder.output());
-            recorder.addEntry("last");
-            assertEquals("last" + System.lineSeparator(), recorder.output());
-            assertTrue(recorder.entries().isEmpty());
-        }
+    void runWithRestoresBindingsAndUsesTheExplicitLevel() {
+        Logger outer = Logger.create(Level.ERROR);
+        Logger inner = Logger.create(Level.DEBUG);
+        Logger previous = Logger.current();
+        Logger.runWith(outer, () -> {
+            assertSame(outer, Logger.current());
+            assertThrows(IllegalStateException.class, () -> Logger.runWith(inner, () -> {
+                assertEquals(Level.DEBUG, Logger.global().level());
+                throw new IllegalStateException("failed");
+            }));
+            assertSame(outer, Logger.current());
+            assertEquals(Level.ERROR, Logger.global().level());
+        });
+        assertSame(previous, Logger.current());
+    }
+
+    @Test
+    void runWithRestoresConsoleAndLoggerAfterACheckedException() {
+        Console previousConsole = Console.current();
+        Logger previousLogger = Logger.current();
+        Console console = Console.builder().build();
+        Logger logger = Logger.create(Level.DEBUG);
+        IOException failure = new IOException("failed");
+
+        IOException thrown = assertThrows(IOException.class, () ->
+                Logger.runWith(logger, () -> Console.runWith(console, () -> {
+                    assertSame(logger, Logger.current());
+                    assertSame(console, Console.current());
+                    throw failure;
+                })));
+        assertSame(failure, thrown);
+        assertSame(previousConsole, Console.current());
+        assertSame(previousLogger, Logger.current());
+    }
+
+    @Test
+    void callWithReturnsTheResultAndRestoresTheBinding() {
+        Logger previous = Logger.current();
+        Logger logger = Logger.create(Level.DEBUG);
+
+        Level level = Logger.callWith(logger, () -> {
+            assertSame(logger, Logger.current());
+            return Logger.global().level();
+        });
+
+        assertEquals(Level.DEBUG, level);
+        assertSame(previous, Logger.current());
+    }
+
+    @Test
+    void callWithRestoresTheBindingAfterACheckedException() {
+        Logger previous = Logger.current();
+        Logger logger = Logger.create(Level.DEBUG);
+        IOException failure = new IOException("failed");
+
+        IOException thrown = assertThrows(IOException.class, () -> Logger.callWith(logger, () -> {
+            assertSame(logger, Logger.current());
+            throw failure;
+        }));
+
+        assertSame(failure, thrown);
+        assertSame(previous, Logger.current());
     }
 
     private static void assertInitialLevel(String expected) throws Exception {

@@ -15,12 +15,11 @@
  */
 package io.helidon.build.common.console;
 
-import java.util.Objects;
-
-import io.helidon.build.common.ansi.PlainText;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
 
 /**
- * Screen and cursor operations gated by the supplied console's current mode.
+ * Screen and cursor operations gated by the selected ANSI mode.
  */
 public final class TerminalControl {
     private static final String EOL = System.lineSeparator();
@@ -28,16 +27,14 @@ public final class TerminalControl {
     private static final String SHOW_CURSOR = ESC + "?25h";
     private static final String HIDE_CURSOR = ESC + "?25l";
     private static final String RESET = ESC + "m";
-    private static final PlainText PLAIN_TEXT = PlainText.get();
-    private final Console console;
+    private static final Ansi PLAIN_TEXT = Ansi.plain();
+    private final ConsoleOutput output;
 
     /**
-     * Create terminal controls.
-     *
-     * @param console console used for policy and output
+     * Create terminal controls for the current console's standard output.
      */
-    public TerminalControl(Console console) {
-        this.console = Objects.requireNonNull(console);
+    public TerminalControl() {
+        output = Console.current().out();
     }
 
     /**
@@ -56,9 +53,9 @@ public final class TerminalControl {
      * @return {@code true} if ANSI escapes are enabled
      */
     public boolean clearScreen(int startRow) {
-        if (console.ansi()) {
-            console.out().print(ESC + Math.max(1, startRow) + ";1H" + ESC + "2J");
-            console.out().flush();
+        if (AnsiState.enabled()) {
+            output.print(ESC + Math.max(1, startRow) + ";1H" + ESC + "2J");
+            output.flush();
             return true;
         }
         return false;
@@ -82,15 +79,15 @@ public final class TerminalControl {
      * @return {@code true} if ANSI escapes are enabled
      */
     public boolean rewriteLine(int charsToBackUp, String message) {
-        if (console.ansi()) {
+        if (AnsiState.enabled()) {
             String movement = "";
             if (charsToBackUp > 0) {
                 movement = ESC + charsToBackUp + "D";
             } else if (charsToBackUp < 0) {
                 movement = ESC + -(long) charsToBackUp + "C";
             }
-            console.out().print(movement + console.render(message));
-            console.out().flush();
+            output.print(movement + output.renderText(message));
+            output.flush();
             return true;
         }
         return false;
@@ -118,16 +115,16 @@ public final class TerminalControl {
      * Resets ANSI state if ANSI escapes are enabled.
      */
     public void reset() {
-        if (console.ansi()) {
-            console.out().print(RESET + EOL);
-            console.out().flush();
+        if (AnsiState.enabled()) {
+            output.print(RESET + EOL);
+            output.flush();
         }
     }
 
     private boolean writeControl(String value) {
-        if (console.ansi()) {
-            console.out().print(value);
-            console.out().flush();
+        if (AnsiState.enabled()) {
+            output.print(value);
+            output.flush();
             return true;
         }
         return false;
