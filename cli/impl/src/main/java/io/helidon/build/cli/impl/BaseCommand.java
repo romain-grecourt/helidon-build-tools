@@ -22,7 +22,6 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.CommandExecution;
 import io.helidon.build.common.RequirementFailure;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
@@ -88,15 +87,6 @@ public abstract class BaseCommand implements CommandExecution {
      */
     protected final CommandContext context() {
         return context;
-    }
-
-    /**
-     * Get the command console.
-     *
-     * @return command console
-     */
-    protected final Console console() {
-        return context.console();
     }
 
     /**

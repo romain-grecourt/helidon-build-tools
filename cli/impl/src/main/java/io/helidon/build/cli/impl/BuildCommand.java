@@ -85,7 +85,6 @@ public final class BuildCommand extends BaseCommand {
                                                    .addOptionalArgument(pluginVersionProperty)
                                                    .addOptionalArgument(cliPluginVersionProperty)
                                                    .addArguments(context.propertyArgs(true))
-                                                   .console(context.console())
                                                    .directory(commonOptions.project());
         switch (buildMode) {
             case PLAIN:

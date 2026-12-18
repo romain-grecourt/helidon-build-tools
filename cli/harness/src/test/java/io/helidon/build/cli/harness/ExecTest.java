@@ -15,21 +15,20 @@
  */
 package io.helidon.build.cli.harness;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
+import java.io.OutputStream;
 
 import io.helidon.build.cli.harness.CommandContext.ExitStatus;
 import io.helidon.build.cli.harness.CommandModel.KeyValueInfo;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 
 import org.junit.jupiter.api.Test;
 
 import static io.helidon.build.common.FileUtils.readString;
 import static io.helidon.build.common.FileUtils.resourceAsPath;
 import static io.helidon.build.common.ansi.AnsiEscapes.strip;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -43,6 +42,8 @@ class ExecTest {
     static final String CLI_USAGE = readString(resourceAsPath("/cli-usage.txt", ExecTest.class));
     static final String HELP_CMD_HELP = readString(resourceAsPath("/help-cmd-help.txt", ExecTest.class));
     static final String SIMPLE_CMD_HELP = readString(resourceAsPath("/simple-cmd-help.txt", ExecTest.class));
+
+    private static final Console CONSOLE = Console.global();
 
     @Test
     void testUsage() {
@@ -61,11 +62,11 @@ class ExecTest {
 
     @Test
     void testStyledHelpKeepsAlignment() {
-        var ansi = execRaw(execution(true), "simple", "--help");
+        var ansi = execRaw(true, "simple", "--help");
         assertThat(Ansi.isStyled(ansi), is(true));
         assertThat(strip(ansi), is(SIMPLE_CMD_HELP));
 
-        var plain = execRaw(execution(false), "simple", "--help");
+        var plain = execRaw(false, "simple", "--help");
         assertThat(Ansi.isStyled(plain), is(false));
         assertThat(plain, is(SIMPLE_CMD_HELP));
     }
@@ -81,47 +82,23 @@ class ExecTest {
     void testCommonOptions() {
         assertThat(exec("common", "--key", "value"), is("value\n"));
         assertThat(exec("common", "--foo", "--key", "value"), is(equalTo("foo: value\n")));
-        var execution = execution(false);
-        exec(execution, "common");
-        var context = execution.context;
+        var context = new CommandContext(REGISTRY, null, true);
+        Console.runWith(Console.quiet(), () -> new CommandRunner(context, new String[]{"common"}).execute());
         assertThat(context.exitAction().status(), is(ExitStatus.FAILURE));
         assertThat(Strings.normalizeNewLines(context.exitAction().message()),
                 is("Missing required option: key\nSee 'test-cli common --help'"));
     }
 
-    private static TestExecution execution(boolean ansi) {
-        var out = new ByteArrayOutputStream();
-        var err = new ByteArrayOutputStream();
-        var console = Console.builder()
-                .input(Console.Input.empty())
-                .output(Console.Output.create(new PrintStream(out, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(Console.Output.create(new PrintStream(err, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
-                .build();
-        return new TestExecution(new CommandContext(REGISTRY, null, false, console), out);
-    }
-
-    private static String exec(TestExecution execution, String... args) {
-        return strip(execRaw(execution, args));
-    }
-
-    private static String execRaw(TestExecution execution, String... args) {
-        CommandRunner.execute2(execution.context, args);
-        return Strings.normalizeNewLines(execution.out.toString(UTF_8));
+    private static String execRaw(boolean ansi, String... args) {
+        var output = ConsoleRecorder.create(Console.builder()
+                .output(Console.Output.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
+                .build());
+        Console.runWith(output, () -> new CommandRunner(new CommandContext(REGISTRY, null, true), args).execute());
+        return Strings.normalizeNewLines(output.stdOut());
     }
 
     static String exec(String... args) {
-        return exec(execution(false), args);
-    }
-
-    private static final class TestExecution {
-
-        private final CommandContext context;
-        private final ByteArrayOutputStream out;
-
-        private TestExecution(CommandContext context, ByteArrayOutputStream out) {
-            this.context = context;
-            this.out = out;
-        }
+        return strip(execRaw(false, args));
     }
 
     static final class TestCommandRegistry extends CommandRegistry {
@@ -147,11 +124,11 @@ class ExecTest {
         public CommandExecution createExecution(CommandParser.Resolver resolver) {
             return (context) -> {
                 if (resolver.resolve(FOO)) {
-                    context.console().out().renderLine("foo");
+                    CONSOLE.out().renderLine("foo");
                 } else if (resolver.resolve(BAR)) {
-                    context.console().out().renderLine("bar");
+                    CONSOLE.out().renderLine("bar");
                 } else {
-                    context.console().out().renderLine("noop");
+                    CONSOLE.out().renderLine("noop");
                 }
             };
         }
@@ -172,9 +149,9 @@ class ExecTest {
             return (context) -> {
                 var key = COMMON_OPTIONS.resolve(resolver).key;
                 if (resolver.resolve(FOO)) {
-                    context.console().out().renderLine("foo: " + key);
+                    CONSOLE.out().renderLine("foo: " + key);
                 } else {
-                    context.console().out().renderLine(key);
+                    CONSOLE.out().renderLine(key);
                 }
             };
         }

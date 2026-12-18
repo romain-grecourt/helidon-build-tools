@@ -135,10 +135,10 @@ public class Plugins {
                 .build());
     }
 
-    static void execute(String pluginName,
-                        List<String> pluginArgs,
-                        int maxWaitSeconds,
-                        Console console) throws PluginFailed {
+    private static void execute(String pluginName,
+                                List<String> pluginArgs,
+                                int maxWaitSeconds,
+                                Console console) throws PluginFailed {
 
         requireNonNull(console, "console is null");
         if (FORK || ImageInfo.inImageRuntimeCode()) {

@@ -56,6 +56,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Command(name = "info", description = "Print project information")
 public final class InfoCommand extends BaseCommand {
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
     private static final int MIN_WIDTH = "plugin.build.revision".length();
     private static final String EOL = System.lineSeparator();
@@ -181,10 +182,7 @@ public final class InfoCommand extends BaseCommand {
 
         ByteArrayOutputStream stdOut = new ByteArrayOutputStream();
         try {
-            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, Console.builder()
-                    .from(context.console())
-                    .output(stdOut)
-                    .build().out());
+            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, Console.Output.create(stdOut, CONSOLE.out().renderer()));
         } catch (Plugins.PluginFailed e) {
             LOGGER.error(e, "Unable to get system info");
         } finally {
@@ -197,7 +195,7 @@ public final class InfoCommand extends BaseCommand {
         if (!verbose) {
             appendLine(builder, "%nRun 'helidon info --verbose' for more detail.");
         }
-        context.console().out().render(builder.toString());
+        CONSOLE.out().render(builder.toString());
     }
 
     private List<String> pluginArgs(int maxWidth, boolean plain) {

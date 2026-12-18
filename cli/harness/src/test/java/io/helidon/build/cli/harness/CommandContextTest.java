@@ -32,130 +32,76 @@ import org.junit.jupiter.api.Test;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CommandContextTest {
 
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
 
     @Test
-    void testNestedCommandsShareBindings() {
-        var parentConsole = new AtomicReference<Console>();
-        var childConsole = new AtomicReference<Console>();
-        var parentLogger = new AtomicReference<Logger>();
-        var childLogger = new AtomicReference<Logger>();
+    void testNestedCommandUsesAmbientConsole() {
+        var parent = ConsoleRecorder.create(Console.quiet());
+        var child = ConsoleRecorder.create(Console.quiet());
+        var eol = System.lineSeparator();
         var registry = new TestRegistry();
-        registry.register(new CallbackCommand("child", context -> {
-            childConsole.set(context.console());
-            childLogger.set(Logger.current());
-        }));
+        registry.register(new CallbackCommand("child", context -> CONSOLE.out().println("child")));
         registry.register(new CallbackCommand("parent", context -> {
-            parentConsole.set(context.console());
-            parentLogger.set(Logger.current());
-            context.execute("child");
+            CONSOLE.out().println("parent");
+            Console.runWith(child, () -> context.execute("child"));
         }));
-        var console = console(true);
+        var runner = new CommandRunner(new CommandContext(registry, null, true), new String[]{"parent"});
 
-        CommandRunner.execute2(new CommandContext(registry, null, false, console), "parent");
+        Console.runWith(parent, runner::execute);
 
-        assertThat(parentConsole.get(), sameInstance(console));
-        assertThat(childConsole.get(), sameInstance(parentConsole.get()));
-        assertThat(childLogger.get(), sameInstance(parentLogger.get()));
+        assertThat(parent.stdOut(), is("parent" + eol));
+        assertThat(child.stdOut(), is("child" + eol));
     }
 
     @Test
-    void testPlainDisablesProcessAnsi() {
-        var executed = new AtomicReference<CommandContext>();
+    void testEmbeddedVerbosityIsScoped() {
+        assertLevel(Level.DEBUG, "capture", "--debug");
+        assertLevel(Level.VERBOSE, "capture", "--verbose");
+        assertLevel(Level.initial(), "capture");
+    }
+
+    @Test
+    void testPlainDisablesAnsi() {
+        var legacy = System.getProperty("jansi.force");
+        var output = ConsoleRecorder.create(Console.builder()
+                .output(Console.Output.create(OutputStream.nullOutputStream(), Ansi.global()))
+                .build());
         var registry = new TestRegistry();
-        registry.register(new CallbackCommand("capture", executed::set));
-        var context = new CommandContext(registry, null, false, null);
+        registry.register(new CallbackCommand("capture", context -> CONSOLE.out().renderLine("$(red plain)")));
+        var runner = new CommandRunner(new CommandContext(registry, null, true),
+                new String[]{"capture", "--plain", "-Djansi.force=true"});
+        try {
+            AnsiState.enable();
+            Console.runWith(output, () -> runner.initProxy().execute());
 
-        AnsiState.enable();
-        CommandRunner.execute2(context, "capture", "--plain");
-
-        assertThat(AnsiState.enabled(), is(false));
-        assertThat(executed.get().console().out().renderText("$(red plain)"), is("plain"));
-    }
-
-    @Test
-    void testVerbosityIsScoped() {
-        var global = LOGGER.level();
-        var property = System.getProperty(Logger.LEVEL_PROPERTY);
-        for (var embedded : new boolean[]{false, true}) {
-            for (var flag : new String[]{"--debug", "--verbose", ""}) {
-                var registry = new TestRegistry();
-                var captured = new AtomicReference<Logger>();
-                registry.register(new CallbackCommand("capture", context -> captured.set(Logger.current())));
-                var context = new CommandContext(registry, null, embedded, console(false));
-                var args = flag.isEmpty() ? new String[]{"capture"} : new String[]{"capture", flag};
-                new CommandRunner(context, args).initProxy().execute();
-                var expected = flag.equals("--debug") ? Level.DEBUG : flag.equals("--verbose") ? Level.VERBOSE : Level.INFO;
-                assertThat(captured.get().level(), is(expected));
-                assertThat(captured.get(), not(sameInstance(Logger.global())));
-                assertThat(LOGGER.level(), is(global));
-                assertThat(System.getProperty(Logger.LEVEL_PROPERTY), is(property));
+            assertThat(AnsiState.enabled(), is(false));
+            assertThat(output.stdOut(), is("plain" + System.lineSeparator()));
+        } finally {
+            if (legacy == null) {
+                System.clearProperty("jansi.force");
+            } else {
+                System.setProperty("jansi.force", legacy);
             }
         }
     }
 
     @Test
-    void testPlainOverridesAnsi() {
-        var ansi = System.getProperty(AnsiState.PROPERTY);
-        var legacy = System.getProperty("jansi.force");
-        var fixed = ConsoleRecorder.create(console(true));
-        var registry = new TestRegistry();
-        registry.register(new CallbackCommand("capture", context -> {
-            assertThat(context.console().out().renderText("$(red plain)"), is("plain"));
-            assertThat(AnsiState.enabled(), is(false));
-            context.console().err().renderLine("$(red plain)");
-        }));
-        try {
-            new CommandRunner(new CommandContext(registry, null, true, fixed),
-                    new String[]{"capture", "--plain", "-Djansi.force=true"})
-                    .initProxy().execute();
-            assertThat(AnsiState.enabled(), is(false));
-            assertThat(fixed.out().renderText("$(red fixed)"), is("\033[31mfixed\033[m"));
-            assertThat(fixed.stdErr(), is("plain" + System.lineSeparator()));
-        } finally {
-            restoreProperty(AnsiState.PROPERTY, ansi);
-            restoreProperty("jansi.force", legacy);
-        }
-    }
-
-    @Test
-    void testRestoresBindingAfterFailure() {
-        var supplied = ConsoleRecorder.create(console(false));
-        var outer = ConsoleRecorder.create(console(true));
-        AnsiState.disable();
-        var registry = new TestRegistry();
-        registry.register(new CallbackCommand("failure", context -> {
-            LOGGER.info("ambient output");
-            throw new IllegalStateException("expected failure");
-        }));
-        try (var ignored = Console.bind(outer)) {
-            var result = new CommandRunner(new CommandContext(registry, null, true, supplied),
-                    new String[]{"failure"}).execute();
-            assertThrows(Error.class, result::runExitAction);
-            assertThat(Console.current(), sameInstance(outer));
-        }
-        assertThat(supplied.stdOut(), is("ambient output" + System.lineSeparator()));
-        assertThat(supplied.stdErr(), is("ERROR: expected failure" + System.lineSeparator()));
-        assertThat(outer.output(), is(""));
-    }
-
-    @Test
     void testErrorFlagShowsStackTrace() {
-        var output = ConsoleRecorder.create(console(false));
+        var output = ConsoleRecorder.create(Console.quiet());
         var failure = new IllegalStateException("50% failed");
         var registry = new TestRegistry();
         registry.register(new CallbackCommand("failure", context -> {
             throw failure;
         }));
-        var result = new CommandRunner(new CommandContext(registry, null, true, output),
+        var result = new CommandRunner(new CommandContext(registry, null, true),
                 new String[]{"failure", "--plain", "--error"}).execute();
-        var thrown = assertThrows(Error.class, result::runExitAction);
+        var thrown = assertThrows(Error.class, () -> Console.runWith(output, result::runExitAction));
         assertThat(thrown.getCause(), sameInstance(failure));
         assertThat(thrown.getMessage(), is("50% failed"));
         assertThat(output.stdErr(), containsString("java.lang.IllegalStateException: 50% failed"));
@@ -167,20 +113,17 @@ class CommandContextTest {
         AnsiState.reset();
     }
 
-    private static void restoreProperty(String key, String value) {
-        if (value == null) {
-            System.clearProperty(key);
-        } else {
-            System.setProperty(key, value);
-        }
-    }
+    private static void assertLevel(Level expected, String... args) {
+        var initial = LOGGER.level();
+        var captured = new AtomicReference<Level>();
+        var registry = new TestRegistry();
+        registry.register(new CallbackCommand("capture", context -> captured.set(LOGGER.level())));
+        var runner = new CommandRunner(new CommandContext(registry, null, true), args);
 
-    private static Console console(boolean ansi) {
-        return Console.builder()
-                .input(Console.Input.empty())
-                .output(Console.Output.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(Console.Output.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
-                .build();
+        Console.runWith(Console.quiet(), () -> runner.initProxy().execute());
+
+        assertThat(captured.get(), is(expected));
+        assertThat(LOGGER.level(), is(initial));
     }
 
     private static final class TestRegistry extends CommandRegistry {

@@ -100,15 +100,14 @@ public final class CommandContext {
         }
     }
 
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
 
     private final CommandRegistry registry;
     private final Properties properties;
     private final InternalOptions internalOptions;
     private final boolean embedded;
-    private Console console;
     private Logger logger;
-    private boolean outputInitialized;
     private Verbosity verbosity;
     private ExitAction exitAction;
     private CommandParser parser;
@@ -116,19 +115,17 @@ public final class CommandContext {
 
     @SuppressWarnings("CopyConstructorMissesField")
     CommandContext(CommandContext parent) {
-        this(parent.registry, parent.internalOptions, parent.embedded, parent.console);
+        this(parent.registry, parent.internalOptions, parent.embedded);
         this.logger = parent.logger;
-        this.outputInitialized = parent.outputInitialized;
         this.verbosity = parent.verbosity;
     }
 
-    CommandContext(CommandRegistry registry, InternalOptions internalOptions, boolean embedded, Console console) {
+    CommandContext(CommandRegistry registry, InternalOptions internalOptions, boolean embedded) {
         this.registry = Objects.requireNonNull(registry, "registry is null");
         this.exitAction = new ExitAction();
         this.properties = new Properties();
         this.internalOptions = internalOptions != null ? internalOptions : InternalOptions.EMPTY;
         this.embedded = embedded;
-        this.console = console;
     }
 
     /**
@@ -222,7 +219,7 @@ public final class CommandContext {
          */
         @SuppressFBWarnings
         public void runExitAction() {
-            runWithOutput(() -> {
+            runWithLogger(() -> {
                 switch (status) {
                     case FAILURE:
                         if (failure != null) {
@@ -251,9 +248,9 @@ public final class CommandContext {
                 if (level == Level.INFO) {
                     String requirement = errorMessage.contains("$(") ? errorMessage
                             : "$(red " + errorMessage.replace(")", "\\)") + ")";
-                    Console.global().out().renderLine(requirement);
+                    CONSOLE.out().renderLine(requirement);
                 } else if (thrown != null && parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO)) {
-                    try (PrintStream error = Console.global().err().printStream()) {
+                    try (PrintStream error = CONSOLE.err().printStream()) {
                         thrown.printStackTrace(error);
                     }
                 } else {
@@ -326,29 +323,16 @@ public final class CommandContext {
         return globalOptions;
     }
 
-    /**
-     * Get the command console.
-     *
-     * @return command console
-     * @throws IllegalStateException if command output is not initialized
-     */
-    public Console console() {
-        if (console == null) {
-            throw new IllegalStateException("console is not initialized");
-        }
-        return console;
+    boolean loggingInitialized() {
+        return logger != null;
     }
 
-    boolean outputInitialized() {
-        return outputInitialized;
+    <E extends Exception> void runWithLogger(CheckedRunnable<E> action) throws E {
+        Logger.runWith(logger, action);
     }
 
-    <E extends Exception> void runWithOutput(CheckedRunnable<E> action) throws E {
-        Console.runWith(console(), () -> Logger.runWith(logger, action));
-    }
-
-    void initializeOutput(boolean plain) {
-        if (outputInitialized) {
+    void initializeLogging() {
+        if (loggingInitialized()) {
             return;
         }
         CommandParser.Resolver resolver = parser.globalResolver();
@@ -363,19 +347,9 @@ public final class CommandContext {
         if (verbosity == Verbosity.NORMAL && properties.containsKey(Logger.LEVEL_PROPERTY)) {
             level = Level.valueOf(properties.getProperty(Logger.LEVEL_PROPERTY).toUpperCase(Locale.ROOT));
         }
-        if (!embedded && console == null) {
-            console = Console.global();
-            logger = Logger.current().level(level);
-        } else {
-            Console source = console == null ? Console.current() : Console.detach(console);
-            console = plain ? Console.builder()
-                    .from(source)
-                    .output(Console.Output.create(source.out().outputStream(), Ansi.plain()))
-                    .error(Console.Output.create(source.err().outputStream(), Ansi.plain()))
-                    .build() : source;
-            logger = Logger.create(console.out().printStream(), console.err().printStream(), level, Logger.Formatter.global());
-        }
-        outputInitialized = true;
+        logger = embedded
+                ? Logger.create(CONSOLE.out().printStream(), CONSOLE.err().printStream(), level, Logger.Formatter.global())
+                : Logger.current().level(level);
     }
 
     boolean applyProperties() {
@@ -596,7 +570,6 @@ public final class CommandContext {
         private boolean embedded;
         private Class<?> cliClass;
         private BiFunction<String, String, String> lookup;
-        private Console console;
 
         Builder() {
         }
@@ -635,26 +608,13 @@ public final class CommandContext {
         }
 
         /**
-         * Set a preconfigured console.
-         *
-         * <p>Each invocation derives its own logging and rendering settings.
-         *
-         * @param console console
-         * @return this builder
-         */
-        public T console(Console console) {
-            this.console = Objects.requireNonNull(console, "console is null");
-            return self();
-        }
-
-        /**
          * Build the command context instance.
          *
          * @return CommandContext
          */
         protected CommandContext buildContext() {
             CommandRegistry registry = CommandRegistry.load(cliClass);
-            return new CommandContext(registry, new InternalOptions(lookup), embedded, console);
+            return new CommandContext(registry, new InternalOptions(lookup), embedded);
         }
 
         @SuppressWarnings("unchecked")

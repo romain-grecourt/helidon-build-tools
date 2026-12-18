@@ -33,6 +33,7 @@ import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.Strings;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
@@ -45,6 +46,7 @@ import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 @CommandFragment
 final class CommonOptions {
 
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
 
     /**
@@ -114,9 +116,6 @@ final class CommonOptions {
             metadata = Metadata.builder()
                                .url(metadataUrl)
                                .debugPlugin(context != null && context.verbosity() == Verbosity.DEBUG)
-                               .pluginStdOut(context != null && context.verbosity() == Verbosity.DEBUG
-                                       ? context.console().out()
-                                       : null)
                                .updateFrequency(config.checkForUpdatesIntervalHours())
                                .build();
         }
@@ -147,7 +146,7 @@ final class CommonOptions {
                     output.append(System.lineSeparator());
                 }
                 output.append(String.format("Please see $(blue %s) to update.%n%n", UPDATE_URL));
-                context.console().out().render(output.toString());
+                CONSOLE.out().render(output.toString());
             } else {
                 LOGGER.debug("no update available");
             }

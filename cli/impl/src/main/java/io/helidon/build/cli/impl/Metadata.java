@@ -44,7 +44,6 @@ import io.helidon.build.common.xml.XMLElement;
 import static io.helidon.build.cli.impl.CommandRequirements.requireHelidonVersionDir;
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
 import static io.helidon.build.common.FileUtils.requireFile;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
 import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
@@ -550,16 +549,10 @@ public class Metadata {
                 stdOut = Console.global().out();
             }
         } else if (stdOut == null) {
-            stdOut = Console.builder()
-                    .output(DEVNULL)
-                    .build().out();
+            stdOut = Console.quiet().out();
         }
         try {
-            Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS,
-                    Console.builder()
-                            .from(Console.global())
-                            .output(stdOut)
-                            .build());
+            Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS, stdOut);
         } catch (Plugins.PluginFailed e) {
             throw new UpdateFailed(e);
         }

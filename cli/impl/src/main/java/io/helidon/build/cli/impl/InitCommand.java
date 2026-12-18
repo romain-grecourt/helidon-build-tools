@@ -42,6 +42,8 @@ import static io.helidon.build.common.Requirements.failed;
 @Command(name = "init", description = "Generate a new project")
 public final class InitCommand extends BaseCommand {
 
+    private static final Console CONSOLE = Console.global();
+
     private final CommonOptions commonOptions;
     private final InitOptions initOptions;
     private final UserConfig config;
@@ -67,8 +69,7 @@ public final class InitCommand extends BaseCommand {
 
     @Override
     protected void invoke(CommandContext context) throws Exception {
-        Console console = context.console();
-        Prompter prompter = new Prompter(console);
+        Prompter prompter = new Prompter();
 
         // Make sure we have a valid Helidon version
         String helidonVersion = initOptions.helidonVersion();
@@ -79,7 +80,7 @@ public final class InitCommand extends BaseCommand {
                 helidonVersion = resolveHelidonVersion(helidonVersionPropValue);
             } else if (batch) {
                 helidonVersion = archetypesData.defaultVersion().toString();
-                console.out().renderLine("Using Helidon version " + helidonVersion);
+                CONSOLE.out().renderLine("Using Helidon version " + helidonVersion);
             } else {
                 helidonVersion = promptHelidonVersion(archetypesData, true, prompter);
             }
@@ -89,28 +90,27 @@ public final class InitCommand extends BaseCommand {
             initOptions.helidonVersion(helidonVersion);
         }
 
-        console.out().render("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
-        console.out().flush();
+        CONSOLE.out().render("%n$(bold Helidon version: )$(bold,blue %s)%n", helidonVersion);
+        CONSOLE.out().flush();
 
         ArchetypeInvoker archetypeInvoker = ArchetypeInvoker
                 .builder()
                 .metadata(metadata())
                 .initOptions(initOptions)
                 .userConfig(config)
-                .onResolved(console.out()::println)
+                .onResolved(() -> CONSOLE.out().println())
                 .initProperties(context.properties())
                 .prompter(prompter)
-                .console(console)
                 .projectDir(this::initProjectDir)
                 .build();
 
         Path projectDir = archetypeInvoker.invoke();
 
-        console.out().render("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
-        console.out().flush();
+        CONSOLE.out().render("Switch directory to $(bold,bright,cyan %s) to use CLI%n", projectDir);
+        CONSOLE.out().flush();
 
         if (!batch) {
-            console.out().println();
+            CONSOLE.out().println();
             boolean startDev = prompter.promptYesNo("Start development loop?", false);
             if (startDev) {
                 CommonOptions commonOptions = new CommonOptions(projectDir, this.commonOptions);
@@ -152,7 +152,7 @@ public final class InitCommand extends BaseCommand {
             if (projectDirSpecified || config.failOnProjectNameCollision()) {
                 failed("$(red Directory $(plain %s) already exists)", projectDir);
             }
-            console().err().render("$(italic,yellow Directory $(plain %s) already exists, generating unique name)%n",
+            CONSOLE.err().render("$(italic,yellow Directory $(plain %s) already exists, generating unique name)%n",
                     projectDir);
             Path parentDirectory = projectDir.getParent();
             for (int i = 2; i < 128; i++) {

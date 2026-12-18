@@ -23,6 +23,7 @@ import io.helidon.build.cli.harness.Command;
 import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.OutputHelper;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.HELIDON_VERSION;
@@ -37,6 +38,7 @@ import static io.helidon.build.common.Strings.padding;
  */
 @Command(name = "version", description = "Print version information")
 final class VersionCommand extends BaseCommand {
+    private static final Console CONSOLE = Console.global();
     private static final String FLAVOR = "flavor";
 
     @Creator
@@ -73,7 +75,7 @@ final class VersionCommand extends BaseCommand {
         StringBuilder output = new StringBuilder();
         map.forEach((key, value) -> output.append(String.format("$(italic %s) %s $(bold,blue %s)%n",
                 key, padding(" ", maxWidth, key.toString()), value)));
-        context.console().out().render(output.toString());
+        CONSOLE.out().render(output.toString());
     }
 
     /**

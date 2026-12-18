@@ -144,7 +144,7 @@ public final class DevCommand extends BaseCommand {
 
         Verbosity verbosity = context.verbosity();
         boolean terminalMode = verbosity == NORMAL;
-        Console console = Console.detach(context.console());
+        Console console = Console.current();
         Console.Output terminalOutput = console.out();
         OutputStream stdOut;
         Predicate<String> filter;

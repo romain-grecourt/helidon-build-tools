@@ -30,7 +30,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.helidon.build.common.Ambient;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildMonitor.NextAction;
@@ -109,23 +108,8 @@ public class BuildLoop {
             stopped.set(new CountDownLatch(1));
             Console selected = Console.detach(console);
             Logger logger = Logger.current();
-            task.set(LOOP_EXECUTOR.submit(() -> {
-                try (Ambient.Binding<Console> ignored = Console.bind(selected);
-                     Ambient.Binding<Logger> logging = Logger.bind(logger)) {
-                    try {
-                        loop();
-                    } catch (Throwable ignore) {
-                    } finally {
-                        try {
-                            buildExecutor.close();
-                        } catch (Throwable error) {
-                            monitor.onLoopFail(cycleNumber.get(), error);
-                        } finally {
-                            stopped();
-                        }
-                    }
-                }
-            }));
+            task.set(LOOP_EXECUTOR.submit(() ->
+                    Console.runWith(selected, () -> Logger.runWith(logger, this::runLoop))));
         }
         return this;
     }
@@ -176,6 +160,21 @@ public class BuildLoop {
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public boolean waitForStopped(long timeout, TimeUnit unit) throws InterruptedException {
         return stopped.get().await(timeout, unit);
+    }
+
+    private void runLoop() {
+        try {
+            loop();
+        } catch (Throwable ignore) {
+        } finally {
+            try {
+                buildExecutor.close();
+            } catch (Throwable error) {
+                monitor.onLoopFail(cycleNumber.get(), error);
+            } finally {
+                stopped();
+            }
+        }
     }
 
     @SuppressWarnings("BusyWait")

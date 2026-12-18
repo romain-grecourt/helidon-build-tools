@@ -52,8 +52,8 @@ public final class CommandRunner {
      * @return this runner
      */
     public CommandRunner initProxy() {
-        initializeOutput();
-        context.runWithOutput(Proxies::setProxyPropertiesFromEnv);
+        initialize();
+        context.runWithLogger(Proxies::setProxyPropertiesFromEnv);
         return this;
     }
 
@@ -63,12 +63,12 @@ public final class CommandRunner {
      * @return this runner
      */
     public ExitAction execute() {
-        initializeOutput();
-        context.runWithOutput(() -> parser.error().ifPresentOrElse(context::error, this::doExecute));
+        initialize();
+        context.runWithLogger(() -> parser.error().ifPresentOrElse(context::error, this::doExecute));
         return context.exitAction();
     }
 
-    private void initializeOutput() {
+    private void initialize() {
         if (!initialized) {
             initialized = true;
             resolvedCommand = parser.commandName().isEmpty() ? new UsageCommand()
@@ -81,14 +81,13 @@ public final class CommandRunner {
                     commandError = e;
                 }
             }
-            if (context.applyProperties() && !context.outputInitialized()) {
+            if (context.applyProperties() && !context.loggingInitialized()) {
                 AnsiState.reset();
             }
-            boolean plain = context.richTextDisabled();
-            if (plain) {
+            if (context.richTextDisabled()) {
                 AnsiState.disable();
             }
-            context.initializeOutput(plain);
+            context.initializeLogging();
         }
     }
 
@@ -126,16 +125,6 @@ public final class CommandRunner {
      */
     private CommandModel mapHelp(CommandModel command) {
         return parser.globalResolver().resolve(GlobalOptions.HELP_FLAG_INFO) ? new HelpCommand() : command;
-    }
-
-    /**
-     * Execute a sub-command.
-     *
-     * @param context command context
-     * @param args    raw command line arguments
-     */
-    static void execute2(CommandContext context, String... args) {
-        new CommandRunner(context, args).execute();
     }
 
     /**

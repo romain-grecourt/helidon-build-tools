@@ -15,15 +15,14 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
+import java.io.OutputStream;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import io.helidon.build.cli.harness.CommandRunner;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,6 @@ import org.junit.jupiter.api.Test;
 import static io.helidon.build.cli.impl.TestUtils.equalToIgnoringStyle;
 import static io.helidon.build.cli.impl.TestUtils.isNotStyled;
 import static io.helidon.build.cli.impl.TestUtils.isStyled;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.contains;
@@ -51,55 +49,53 @@ class EmbeddedModeTest {
 
     @Test
     void testStyledVersionOutput() {
-        var output = execute(true, "version").out();
+        var output = execute(true, "version").stdOut();
         assertThat(output, allOf(isStyled(), containsString("build.")));
     }
 
     @Test
     void testPlainVersionOutput() {
-        var output = execute(false, "version").out();
+        var output = execute(false, "version").stdOut();
         assertThat(output, allOf(isNotStyled(), containsString("build.")));
     }
 
     @Test
-    void testPlainOverridesConsole() {
+    void testPlainFlag() {
         var output = execute(true, "version", "--plain");
-        assertThat(output.out(), isNotStyled());
-        assertThat(output.console.out().renderText("$(red fixed)"), isStyled());
-        assertThat(AnsiState.enabled(), is(false));
+        assertThat(output.stdOut(), allOf(isNotStyled(), containsString("build.")));
     }
 
     @Test
     void testUnknownCommand() {
-        var output = new TestConsole(true);
+        var output = recorder(true);
         var e = assertThrows(Error.class, () -> execute(output, "foo"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), startsWith("'foo' is not a valid command."));
-        assertThat(output.errLines(), contains(
+        assertThat(lines(output.stdErr()), contains(
                 allOf(isStyled(), equalToIgnoringStyle("error: 'foo' is not a valid command.")),
                 allOf(isStyled(), equalToIgnoringStyle("See 'helidon --help' for more information"))));
     }
 
     @Test
     void testInvalidCommand() {
-        var output = new TestConsole(true);
+        var output = recorder(true);
         var e = assertThrows(Error.class, () -> execute(output, "*"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Invalid command name: *"));
-        assertThat(output.errLines(), contains(allOf(isStyled(), equalToIgnoringStyle("error: Invalid command name: *"))));
+        assertThat(lines(output.stdErr()), contains(allOf(isStyled(), equalToIgnoringStyle("error: Invalid command name: *"))));
     }
 
     @Test
     void testStyledErrorOutput() {
-        var output = new TestConsole(true);
+        var output = recorder(true);
         var e = assertThrows(Error.class,
                 () -> execute(output, "init", "--version", "99.99", "--url", "file:///jabberwocky"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        var errorLines = output.outLines();
+        var errorLines = lines(output.stdOut());
         assertThat(errorLines, is(not(empty())));
         assertThat(errorLines.get(errorLines.size() - 1),
                 allOf(isStyled(), equalToIgnoringStyle("Helidon version 99.99 not found.")));
@@ -107,13 +103,13 @@ class EmbeddedModeTest {
 
     @Test
     void testPlainErrorOutput() {
-        var output = new TestConsole(false);
+        var output = recorder(false);
         var e = assertThrows(Error.class,
                 () -> execute(output, "init", "--version", "99.99", "--url", "file:///jabberwocky"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        assertThat(output.out(), allOf(isNotStyled(), containsString("Helidon version 99.99 not found.")));
+        assertThat(output.stdOut(), allOf(isNotStyled(), containsString("Helidon version 99.99 not found.")));
     }
 
     @Test
@@ -121,7 +117,7 @@ class EmbeddedModeTest {
         try {
             System.setProperty("format", "%s");
 
-            var output = execute(false, "info", "--verbose").outLines();
+            var output = lines(execute(false, "info", "--verbose").stdOut());
 
             assertThat(output, hasItems(
                     allOf(containsString("%s"), containsString("format"), containsString("formatEnv")),
@@ -136,62 +132,29 @@ class EmbeddedModeTest {
         AnsiState.reset();
     }
 
-    private static TestConsole execute(boolean ansi, String... args) {
-        var output = new TestConsole(ansi);
+    private static ConsoleRecorder execute(boolean ansi, String... args) {
+        var output = recorder(ansi);
         execute(output, args);
         return output;
     }
 
-    private static void execute(TestConsole output, String... args) {
-        CommandRunner.builder()
-                .args(args)
-                .optionLookup(Config.userConfig()::property)
-                .cliClass(Helidon.class)
-                .embedded(true)
-                .console(output.console)
-                .build()
-                .initProxy()
-                .execute()
-                .runExitAction();
+    private static void execute(ConsoleRecorder output, String... args) {
+        Console.runWith(output, () -> Helidon.execute(args));
     }
 
-    private static final class TestConsole {
-
-        private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-        private final Console console;
-
-        private TestConsole(boolean ansi) {
-            if (ansi) {
-                AnsiState.enable();
-            } else {
-                AnsiState.disable();
-            }
-            console = Console.builder()
-                    .input(Console.Input.empty())
-                    .output(Console.Output.create(new PrintStream(stdout, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
-                    .error(Console.Output.create(new PrintStream(stderr, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
-                    .build();
+    private static ConsoleRecorder recorder(boolean ansi) {
+        if (ansi) {
+            AnsiState.enable();
+        } else {
+            AnsiState.disable();
         }
+        return ConsoleRecorder.create(Console.builder()
+                .output(Console.Output.create(OutputStream.nullOutputStream(), Ansi.global()))
+                .error(Console.Output.create(OutputStream.nullOutputStream(), Ansi.global()))
+                .build());
+    }
 
-        private String out() {
-            return stdout.toString(UTF_8);
-        }
-
-        private String err() {
-            return stderr.toString(UTF_8);
-        }
-
-        private List<String> outLines() {
-            return lines(out());
-        }
-
-        private List<String> errLines() {
-            return lines(err());
-        }
-
-        private static List<String> lines(String output) {
-            return output.lines().filter(line -> !line.isEmpty()).collect(Collectors.toList());
-        }
+    private static List<String> lines(String output) {
+        return output.lines().filter(line -> !line.isEmpty()).collect(Collectors.toList());
     }
 }

@@ -15,8 +15,6 @@
  */
 package io.helidon.build.cli.impl;
 
-import io.helidon.build.common.console.Console;
-
 import org.junit.jupiter.api.Test;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -43,7 +41,6 @@ class ArchetypeInvokerTest {
 
     private static ArchetypeInvoker invoker(String helidonVersion) {
         return ArchetypeInvoker.builder()
-                               .console(Console.quiet())
                                .initOptions(initOptions(helidonVersion))
                                .build();
     }

@@ -19,6 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
+import io.helidon.build.common.console.Console;
+
 /**
  * The {@code help} command.
  */
@@ -42,6 +44,8 @@ class HelpCommand extends CommandModel {
     }
 
     private static final class HelpCommandExecution implements CommandExecution {
+
+        private static final Console CONSOLE = Console.global();
 
         private final CommandParser.Resolver resolver;
         private Map<String, String> options;
@@ -118,7 +122,7 @@ class HelpCommand extends CommandModel {
             }
             appendLine(output, "\nOptions\n");
             appendLine(output, "%s", OutputHelper.table(options, maxKeyWidth));
-            context.console().out().render(output.toString());
+            CONSOLE.out().render(output.toString());
         }
 
         private static void appendLine(StringBuilder target, String format, Object... args) {

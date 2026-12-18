@@ -74,6 +74,8 @@ abstract class ArchetypeInvoker {
      */
     private static final MavenVersion HELIDON_V3 = toMavenVersion("3.0.0-alpha");
 
+    private static final Console CONSOLE = Console.global();
+
     private final Metadata metadata;
     private final InitOptions initOptions;
     private final Map<String, String> initProperties;
@@ -81,7 +83,6 @@ abstract class ArchetypeInvoker {
     private final UserConfig userConfig;
     private final Runnable onResolved;
     private final Prompter prompter;
-    private final Console console;
 
     private ArchetypeInvoker(Builder builder) {
         metadata = builder.metadata;
@@ -91,7 +92,6 @@ abstract class ArchetypeInvoker {
         userConfig = builder.userConfig;
         onResolved = builder.onResolved;
         prompter = builder.prompter;
-        console = builder.console == null ? Console.global() : builder.console;
     }
 
     /**
@@ -149,15 +149,6 @@ abstract class ArchetypeInvoker {
     }
 
     /**
-     * Get the console.
-     *
-     * @return console
-     */
-    protected Console console() {
-        return console;
-    }
-
-    /**
      * Get the init properties.
      *
      * @return The properties.
@@ -212,7 +203,6 @@ abstract class ArchetypeInvoker {
         private UserConfig userConfig;
         private Runnable onResolved;
         private Prompter prompter;
-        private Console console;
 
         private Builder() {
             initProperties = new HashMap<>();
@@ -281,17 +271,6 @@ abstract class ArchetypeInvoker {
          */
         Builder prompter(Prompter prompter) {
             this.prompter = prompter;
-            return this;
-        }
-
-        /**
-         * Set the console.
-         *
-         * @param console console
-         * @return this builder
-         */
-        Builder console(Console console) {
-            this.console = console;
             return this;
         }
 
@@ -456,7 +435,7 @@ abstract class ArchetypeInvoker {
 
             // Warn if name provided on command-line
             if (initOptions.projectNameOption() != null) {
-                console().err().renderLine("$(yellow --name option is not used in Helidon 3.x)");
+                CONSOLE.err().renderLine("$(yellow --name option is not used in Helidon 3.x)");
             }
 
             if (isInteractive()) {
@@ -494,7 +473,6 @@ abstract class ArchetypeInvoker {
                         .batch(initOptions.batch())
                         .externalValues(externalValues)
                         .externalDefaults(externalDefaults)
-                        .console(console())
                         .onResolved(onResolved())
                         .output(this::resolveProjectDir)
                         .outputPropsFile(initOptions.outputPropsFileOption())

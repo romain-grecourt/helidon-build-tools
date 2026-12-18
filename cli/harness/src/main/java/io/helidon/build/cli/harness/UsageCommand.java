@@ -18,6 +18,8 @@ package io.helidon.build.cli.harness;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import io.helidon.build.common.console.Console;
+
 /**
  * Built-in usage command.
  */
@@ -25,6 +27,8 @@ final class UsageCommand extends CommandModel {
 
     static final String NAME = "";
     static final Map<String, String> GLOBAL_OPTIONS = createGlobalOptionsMap();
+
+    private static final Console CONSOLE = Console.global();
 
     UsageCommand() {
         super(new CommandInfo(NAME, ""));
@@ -70,7 +74,7 @@ final class UsageCommand extends CommandModel {
         }
         appendLine(output, "%nRun $(BLUE %s) $(italic COMMAND) $(BLUE --help) for more information on a command.",
                 context.cliName());
-        context.console().out().render(output.toString());
+        CONSOLE.out().render(output.toString());
     }
 
     private static void appendLine(StringBuilder target, String format, Object... args) {
