@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import io.helidon.build.archetype.engine.v2.ArchetypeEngineV2;
 import io.helidon.build.archetype.engine.v2.ScriptCompiler;
 import io.helidon.build.archetype.engine.v2.Variations;
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.OutputStreams;
@@ -295,8 +296,8 @@ public class IntegrationTestMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        try (Logger.Binding logging = Logger.bind(logger);
-             Console.Binding channels = Console.bind(console)) {
+        try (Ambient.Binding<Logger> logging = Logger.bind(logger);
+             Ambient.Binding<Console> channels = Console.bind(console)) {
             if (skip) {
                 return;
             }

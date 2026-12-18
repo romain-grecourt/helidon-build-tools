@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.spi.ToolProvider;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
@@ -126,10 +127,10 @@ public final class Linker {
      * @return The JRI directory.
      */
     public Path link() {
-        try (Console.Binding ignored = Console.bind(console)) {
+        try (Ambient.Binding<Console> binding = Console.bind(console)) {
             if (standalone && config.verbose()) {
-                try (PrintStream out = console.out().printStream();
-                     PrintStream err = console.err().printStream()) {
+                try (PrintStream out = binding.value().out().printStream();
+                     PrintStream err = binding.value().err().printStream()) {
                     Logger logger = Logger.create(out, err, Level.DEBUG, Logger.Formatter.current());
                     return Logger.callWith(logger, this::doLink);
                 }

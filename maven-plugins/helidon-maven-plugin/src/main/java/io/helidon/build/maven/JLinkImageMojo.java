@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.linker.Configuration;
@@ -140,8 +141,8 @@ public class JLinkImageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        try (Logger.Binding logging = Logger.bind(logger);
-                Console.Binding channels = Console.bind(console)) {
+        try (Ambient.Binding<Logger> logging = Logger.bind(logger);
+                Ambient.Binding<Console> channels = Console.bind(console)) {
             if (skipJavaImage) {
                 LOGGER.info("Skipping execution.");
                 return;

@@ -17,6 +17,7 @@ package io.helidon.build.common.test.utils;
 
 import java.lang.reflect.Method;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.LoggerRecorder;
@@ -47,7 +48,7 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
                                     ReflectiveInvocationContext<Method> invocationContext,
                                     ExtensionContext extensionContext) throws Throwable {
 
-        try (Logger.Binding ignored = Logger.bind(recorder(extensionContext))) {
+        try (Ambient.Binding<Logger> ignored = Logger.bind(recorder(extensionContext))) {
             invocation.proceed();
         }
     }

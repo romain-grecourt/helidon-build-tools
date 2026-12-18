@@ -18,6 +18,8 @@ package io.helidon.build.common.logging;
 import java.io.PrintStream;
 import java.util.Objects;
 
+import io.helidon.build.common.Ambient;
+import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Unchecked.CheckedRunnable;
 import io.helidon.build.common.Unchecked.CheckedSupplier;
 import io.helidon.build.common.ansi.AnsiState;
@@ -47,7 +49,7 @@ public interface Logger {
      * @param logger backend, or the global logger to retain its current selection
      * @return binding, which must be closed on this thread in reverse order
      */
-    static Binding bind(Logger logger) {
+    static Ambient.Binding<Logger> bind(Logger logger) {
         return GlobalLogger.bind(logger);
     }
 
@@ -60,7 +62,7 @@ public interface Logger {
      * @throws E if the action fails
      */
     static <E extends Exception> void runWith(Logger logger, CheckedRunnable<E> action) throws E {
-        try (Binding ignored = bind(logger)) {
+        try (Ambient.Binding<Logger> ignored = bind(logger)) {
             action.run();
         }
     }
@@ -76,7 +78,7 @@ public interface Logger {
      * @throws E if the task fails
      */
     static <T, E extends Exception> T callWith(Logger logger, CheckedSupplier<T, E> task) throws E {
-        try (Binding ignored = bind(logger)) {
+        try (Ambient.Binding<Logger> ignored = bind(logger)) {
             return task.get();
         }
     }
@@ -110,7 +112,7 @@ public interface Logger {
      * @return logger
      */
     static Logger create(Level level) {
-        return GlobalLogger.create(level);
+        return Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, level, Formatter.global());
     }
 
     /**
@@ -296,14 +298,6 @@ public interface Logger {
         public static Level initial() {
             return Level.valueOf(System.getProperty(LEVEL_PROPERTY, "info").toUpperCase(java.util.Locale.ROOT));
         }
-    }
-
-    /**
-     * Thread-confined logger scope.
-     */
-    interface Binding extends AutoCloseable {
-        @Override
-        void close();
     }
 
     /**

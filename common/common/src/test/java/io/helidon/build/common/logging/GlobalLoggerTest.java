@@ -37,12 +37,15 @@ class GlobalLoggerTest {
         var first = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG);
         var second = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.ERROR);
         try (var outer = Logger.bind(first)) {
+            assertThat(outer.value(), sameInstance(first));
             assertThat(Logger.detach(LOGGER), sameInstance(first));
             assertThat(Logger.detach(second), sameInstance(second));
             assertThrows(IllegalArgumentException.class, () -> {
                 try (var captured = Logger.bind(LOGGER)) {
                     assertThat(Logger.current(), sameInstance(first));
                     try (var inner = Logger.bind(second)) {
+                        assertThat(captured.value(), sameInstance(first));
+                        assertThat(inner.value(), sameInstance(second));
                         assertThat(Logger.current(), sameInstance(second));
                         assertThat(LOGGER.level(Level.WARN), sameInstance(LOGGER));
                         assertThat(second.level(), is(Level.WARN));

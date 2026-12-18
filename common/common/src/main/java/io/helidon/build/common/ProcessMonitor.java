@@ -109,8 +109,8 @@ public final class ProcessMonitor {
             closeOutputResource(e);
             throw e;
         }
-        try (Console.Binding ignored = Console.bind(console);
-             Logger.Binding logging = Logger.bind(logger)) {
+        try (Ambient.Binding<Console> ignored = Console.bind(console);
+             Ambient.Binding<Logger> logging = Logger.bind(logger)) {
             try {
                 if (description != null) {
                     console.out().renderLine(description);
@@ -474,8 +474,8 @@ public final class ProcessMonitor {
         }
 
         boolean tick(ProcessMonitor monitor) {
-            try (Console.Binding ignored = Console.bind(monitor.console);
-                 Logger.Binding logging = Logger.bind(monitor.logger)) {
+            try (Ambient.Binding<Console> ignored = Console.bind(monitor.console);
+                 Ambient.Binding<Logger> logging = Logger.bind(monitor.logger)) {
                 if (!monitor.exited && !monitor.isAlive()) {
                     monitor.output.freeze();
                     monitor.error.freeze();
@@ -493,8 +493,8 @@ public final class ProcessMonitor {
                 }
                 monitor.closeOutputResource();
             } catch (Throwable e) {
-                try (Console.Binding ignored = Console.bind(monitor.console);
-                     Logger.Binding logging = Logger.bind(monitor.logger)) {
+                try (Ambient.Binding<Console> ignored = Console.bind(monitor.console);
+                     Ambient.Binding<Logger> logging = Logger.bind(monitor.logger)) {
                     monitor.process.toHandle().destroyForcibly();
                     Pipe.abort(monitor.output, e);
                     Pipe.abort(monitor.error, e);
@@ -511,8 +511,8 @@ public final class ProcessMonitor {
 
         void shutdown() {
             for (ProcessMonitor monitor : processes) {
-                try (Console.Binding ignored = Console.bind(monitor.console);
-                     Logger.Binding logging = Logger.bind(monitor.logger)) {
+                try (Ambient.Binding<Console> ignored = Console.bind(monitor.console);
+                     Ambient.Binding<Logger> logging = Logger.bind(monitor.logger)) {
                     monitor.shutdown.set(true);
                     try {
                         if (monitor.beforeShutdown != null) {

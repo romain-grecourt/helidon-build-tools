@@ -80,9 +80,12 @@ class GlobalConsoleTest {
         var second = Console.builder().build();
         try (var outer = Console.bind(first);
              var captured = Console.bind(global)) {
+            assertThat(outer.value(), sameInstance(first));
             assertThat(Console.current(), sameInstance(first));
             assertThat(global.out(), sameInstance(first.out()));
             try (var inner = Console.bind(second)) {
+                assertThat(captured.value(), sameInstance(first));
+                assertThat(inner.value(), sameInstance(second));
                 assertThat(global.out(), sameInstance(second.out()));
                 assertThat(global.err(), sameInstance(second.err()));
             }

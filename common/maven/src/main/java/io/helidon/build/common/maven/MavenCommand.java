@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.ansi.AnsiState;
@@ -560,7 +561,7 @@ public class MavenCommand {
 
         private void prepare() {
             if (executable == null) {
-                try (Console.Binding ignored = Console.bind(console)) {
+                try (Ambient.Binding<Console> ignored = Console.bind(console)) {
                     requireMavenVersion(requiredMinimumVersion);
                 }
             }

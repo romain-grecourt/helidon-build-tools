@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.copyright.Copyright;
 import io.helidon.build.maven.enforcer.copyright.CopyrightConfig;
@@ -148,7 +149,7 @@ public class EnforcerMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        try (Logger.Binding logging = Logger.bind(logger)) {
+        try (Ambient.Binding<Logger> logging = Logger.bind(logger)) {
             if (skip) {
                 LOGGER.info("Skipping execution.");
                 return;

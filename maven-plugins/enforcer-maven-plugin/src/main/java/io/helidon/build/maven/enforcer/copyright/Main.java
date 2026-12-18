@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.maven.enforcer.FileFinder;
@@ -124,7 +125,7 @@ public final class Main {
             log.level(Level.VERBOSE);
         }
 
-        try (Logger.Binding ignored = Logger.bind(log)) {
+        try (Ambient.Binding<Logger> ignored = Logger.bind(log)) {
             Copyright copyright = copyrightBuilder.build();
 
             List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));

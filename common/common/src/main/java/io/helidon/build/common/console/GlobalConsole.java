@@ -17,38 +17,29 @@ package io.helidon.build.common.console;
 
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
-import java.util.ArrayDeque;
-import java.util.Deque;
 
-import io.helidon.build.common.LazyValue;
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ansi.Ansi;
 
 final class GlobalConsole implements Console {
     static final Console INSTANCE = new GlobalConsole();
 
-    private static final LazyValue<Console> FALLBACK = new LazyValue<>(() -> Console.builder()
+    private static final Ambient<Console> AMBIENT = new Ambient<>(() -> Console.builder()
             .input(Console.Input.create(new FileInputStream(FileDescriptor.in)))
             .output(Console.Output.create(PrintStreams.STDOUT, Ansi.global()))
             .error(Console.Output.create(PrintStreams.STDERR, Ansi.global()))
             .build());
-    private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
-        Deque<Scope> stack = new ArrayDeque<>();
-        stack.push(new Scope(FALLBACK.get()));
-        return stack;
-    });
 
     private GlobalConsole() {
     }
 
-    static Console.Binding bind(Console console) {
-        Scope scope = new Scope(Console.detach(console));
-        BINDINGS.get().push(scope);
-        return scope::close;
+    static Ambient.Binding<Console> bind(Console console) {
+        return AMBIENT.bind(Console.detach(console));
     }
 
     static Console current() {
-        return BINDINGS.get().getFirst().console;
+        return AMBIENT.current();
     }
 
     @Override
@@ -64,29 +55,5 @@ final class GlobalConsole implements Console {
     @Override
     public Console.Output err() {
         return current().err();
-    }
-
-    private static final class Scope {
-        private final Console console;
-        private boolean closed;
-
-        Scope(Console console) {
-            this.console = console;
-        }
-
-        void close() {
-            if (closed) {
-                throw new IllegalStateException("Already closed");
-            }
-            Deque<Scope> stack = BINDINGS.get();
-            if (stack.getFirst() != this) {
-                throw new IllegalStateException("Scope mismatch");
-            }
-            stack.removeFirst();
-            closed = true;
-            if (stack.size() == 1) {
-                BINDINGS.remove();
-            }
-        }
     }
 }

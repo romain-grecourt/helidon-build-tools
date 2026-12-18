@@ -44,14 +44,13 @@ class MavenCommandTest {
         var globalLevel = LOGGER.level();
         var property = System.getProperty(Logger.LEVEL_PROPERTY);
         var console = Console.quiet();
-        var scoped = Logger.create(Level.ERROR);
-        try (var logging = Logger.bind(scoped)) {
+        try (var logging = Logger.bind(Logger.create(Level.ERROR))) {
             var builder = MavenCommand.builder().directory(directory).console(console)
                     .addArgument("-Dlog.level=ERROR");
-            scoped.level(Level.DEBUG);
+            logging.value().level(Level.DEBUG);
             assertThat(builder.build().command(), hasItem("-Dlog.level=DEBUG"));
             assertThat(builder.build().command(), hasItem("--debug"));
-            scoped.level(Level.VERBOSE);
+            logging.value().level(Level.VERBOSE);
             assertThat(builder.build().command(), hasItem("-Dlog.level=VERBOSE"));
             assertThat(builder.build().command(), not(hasItem("--debug")));
             var command = builder.build().command();

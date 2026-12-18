@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog.ArchetypeEntry;
 import io.helidon.build.cli.impl.TestMetadata.TestVersion;
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.console.Console;
@@ -712,7 +713,7 @@ class MetadataTest {
         static final ThreadLocal<Deque<UserConfig>> THREAD_LOCAL = ThreadLocal.withInitial(ArrayDeque::new);
 
         final LoggerRecorder recorder;
-        Logger.Binding logging;
+        Ambient.Binding<Logger> logging;
         final MetadataServer server;
         final UserConfig userConfig;
 

@@ -15,36 +15,21 @@
  */
 package io.helidon.build.common.logging;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-
-import io.helidon.build.common.LazyValue;
-import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.Ambient;
 
 final class GlobalLogger implements Logger {
     static final Logger INSTANCE = new GlobalLogger();
-    private static final LazyValue<Logger> PROCESS = new LazyValue<>(() -> create(Level.initial()));
-    private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
-        Deque<Scope> stack = new ArrayDeque<>();
-        stack.push(new Scope(PROCESS.get()));
-        return stack;
-    });
+    private static final Ambient<Logger> AMBIENT = new Ambient<>(() -> Logger.create(Level.initial()));
 
     private GlobalLogger() {
     }
 
-    static Logger create(Level level) {
-        return Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, level, Formatter.global());
-    }
-
-    static Binding bind(Logger logger) {
-        Scope scope = new Scope(Logger.detach(logger));
-        BINDINGS.get().push(scope);
-        return scope::close;
+    static Ambient.Binding<Logger> bind(Logger logger) {
+        return AMBIENT.bind(Logger.detach(logger));
     }
 
     static Logger current() {
-        return BINDINGS.get().getFirst().logger;
+        return AMBIENT.current();
     }
 
     @Override
@@ -66,29 +51,5 @@ final class GlobalLogger implements Logger {
     @Override
     public void log(Level level, Throwable thrown, String message, Object... args) {
         current().log(level, thrown, message, args);
-    }
-
-    private static final class Scope {
-        private final Logger logger;
-        private boolean closed;
-
-        Scope(Logger logger) {
-            this.logger = logger;
-        }
-
-        void close() {
-            if (closed) {
-                throw new IllegalStateException("Already closed");
-            }
-            Deque<Scope> stack = BINDINGS.get();
-            if (stack.peekFirst() != this) {
-                throw new IllegalStateException("Scope mismatch");
-            }
-            stack.removeFirst();
-            closed = true;
-            if (stack.size() == 1) {
-                BINDINGS.remove();
-            }
-        }
     }
 }

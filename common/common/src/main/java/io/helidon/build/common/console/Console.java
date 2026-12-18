@@ -22,6 +22,7 @@ import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.util.Objects;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Unchecked.CheckedRunnable;
 import io.helidon.build.common.ansi.Ansi;
@@ -77,7 +78,7 @@ public interface Console {
      * @param console console
      * @return binding, which must be closed on this thread in reverse order
      */
-    static Binding bind(Console console) {
+    static Ambient.Binding<Console> bind(Console console) {
         return GlobalConsole.bind(console);
     }
 
@@ -90,7 +91,7 @@ public interface Console {
      * @throws E if the action fails
      */
     static <E extends Exception> void runWith(Console console, CheckedRunnable<E> action) throws E {
-        try (Binding ignored = bind(console)) {
+        try (Ambient.Binding<Console> ignored = bind(console)) {
             action.run();
         }
     }
@@ -131,14 +132,6 @@ public interface Console {
     default void flush() {
         out().flush();
         err().flush();
-    }
-
-    /**
-     * Thread-confined console scope.
-     */
-    interface Binding extends AutoCloseable {
-        @Override
-        void close();
     }
 
     /**

@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildMonitor.NextAction;
@@ -109,8 +110,8 @@ public class BuildLoop {
             Console selected = Console.detach(console);
             Logger logger = Logger.current();
             task.set(LOOP_EXECUTOR.submit(() -> {
-                try (Console.Binding ignored = Console.bind(selected);
-                     Logger.Binding logging = Logger.bind(logger)) {
+                try (Ambient.Binding<Console> ignored = Console.bind(selected);
+                     Ambient.Binding<Logger> logging = Logger.bind(logger)) {
                     try {
                         loop();
                     } catch (Throwable ignore) {
