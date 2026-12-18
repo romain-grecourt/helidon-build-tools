@@ -24,99 +24,114 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.logging.Logger.Formatter;
 import io.helidon.build.common.logging.Logger.Level;
 
 import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.sameInstance;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LoggerTest {
 
     @Test
-    void testMutableLevelsAreIndependent() {
-        Logger first = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.WARN, Formatter.plain());
-        Logger second = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG, Formatter.plain());
-        assertSame(first, first.level(Level.INFO));
-        assertEquals(Level.INFO, first.level());
-        assertEquals(Level.DEBUG, second.level());
-        for (Level level : Level.values()) {
-            assertEquals(level.ordinal() >= Level.INFO.ordinal(), first.isEnabled(level));
-            assertTrue(second.isEnabled(level));
+    void testIndependentLevels() {
+        var first = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.WARN, Formatter.plain());
+        var second = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG, Formatter.plain());
+        assertThat(first.level(Level.INFO), sameInstance(first));
+        assertThat(first.level(), is(Level.INFO));
+        assertThat(second.level(), is(Level.DEBUG));
+        for (var level : Level.values()) {
+            assertThat(first.isEnabled(level), is(level.ordinal() >= Level.INFO.ordinal()));
+            assertThat(second.isEnabled(level), is(true));
         }
         assertThrows(NullPointerException.class, () -> first.level(null));
     }
 
     @Test
-    void testGlobalLevelIsDynamicAndCreatedLoggersCaptureIt() {
-        Logger global = Logger.global();
-        Level saved = global.level();
+    void testGlobalLevelStaysLive() {
+        var global = Logger.global();
+        var saved = global.level();
         try {
             global.level(Level.ERROR);
-            Logger scoped = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, global.level(), Formatter.plain());
+            var scoped = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, global.level(), Formatter.plain());
             global.level(Level.DEBUG);
-            assertSame(global, Logger.global());
-            assertTrue(global.isEnabled(Level.DEBUG));
-            assertFalse(scoped.isEnabled(Level.INFO));
+            assertThat(Logger.global(), sameInstance(global));
+            assertThat(global.isEnabled(Level.DEBUG), is(true));
+            assertThat(scoped.isEnabled(Level.INFO), is(false));
             scoped.level(Level.VERBOSE);
-            assertEquals(Level.DEBUG, global.level());
-            assertTrue(scoped.isEnabled(Level.INFO));
+            assertThat(global.level(), is(Level.DEBUG));
+            assertThat(scoped.isEnabled(Level.INFO), is(true));
         } finally {
             global.level(saved);
         }
     }
 
     @Test
-    void testGlobalInitializesFromPropertyOnceAndDefaultsToInfo() throws Exception {
+    void testReadsInitialLevelOnce() throws Exception {
         assertInitialLevel(Level.INFO);
         assertInitialLevel(Level.VERBOSE, "-D" + Logger.LEVEL_PROPERTY + "=verbose");
     }
 
     @Test
-    void testNullMessagesArgumentsAndThrowableHandling() {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Logger logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
+    void testFormatsNullsAndFailures() {
+        var out = new ByteArrayOutputStream();
+        var err = new ByteArrayOutputStream();
+        var logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
                                       Level.DEBUG, Formatter.plain());
-        Object[] arguments = {null};
+        var arguments = new Object[]{null};
         logger.info(null, arguments);
-        assertEquals(null, arguments[0]);
+        assertThat(arguments[0], nullValue());
         logger.info("%s", arguments);
-        assertEquals("<null>", arguments[0]);
+        assertThat(arguments[0], is("<null>"));
         logger.info("no arguments", (Object[]) null);
         logger.info();
         logger.warn(new IllegalStateException("ignored"), "warn");
         logger.error(new IllegalStateException("ignored"), "error");
-        String eol = System.lineSeparator();
-        assertEquals("<null>" + eol + "<null>" + eol + "no arguments" + eol + eol, out.toString(UTF_8));
-        assertEquals("WARNING: warn" + eol + "ERROR: error" + eol, err.toString(UTF_8));
+        var eol = System.lineSeparator();
+        assertThat(out.toString(UTF_8), is("<null>" + eol + "<null>" + eol + "no arguments" + eol + eol));
+        assertThat(err.toString(UTF_8), is("WARNING: warn" + eol + "ERROR: error" + eol));
         assertThrows(NullPointerException.class, () -> logger.log(null, "invalid"));
     }
 
     @Test
-    void outputFactoryUsesTheSuppliedFormatterForBothStreams() {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Logger logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
+    void testFormatterAppliesToBothStreams() {
+        var out = new ByteArrayOutputStream();
+        var err = new ByteArrayOutputStream();
+        var logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
                                       Level.INFO, Formatter.ansi());
 
         logger.info("$(blue info)");
         logger.warn("$(blue warn)");
 
-        assertEquals("\033[34minfo\033[m" + System.lineSeparator(), out.toString(UTF_8));
-        assertEquals("\033[1;33mwarning: \033[m\033[34mwarn\033[m" + System.lineSeparator(), err.toString(UTF_8));
+        assertThat(out.toString(UTF_8), is("\033[34minfo\033[m" + System.lineSeparator()));
+        assertThat(err.toString(UTF_8), is("\033[1;33mwarning: \033[m\033[34mwarn\033[m" + System.lineSeparator()));
     }
 
     @Test
-    void eachVisibleEntryWritesAndFlushesItsDestinationOnce() {
-        TrackingOutputStream out = new TrackingOutputStream();
-        TrackingOutputStream err = new TrackingOutputStream();
-        Logger logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
+    void testFormatsOnce() {
+        var bytes = new ByteArrayOutputStream();
+        var out = new PrintStream(bytes, false, UTF_8);
+        var logger = Logger.create(out, PrintStreams.DEVNULL, Level.INFO, Formatter.plain());
+
+        logger.info("$(red %s) 100%%", "%s");
+
+        assertThat(bytes.toString(UTF_8), is("%s 100%" + System.lineSeparator()));
+    }
+
+    @Test
+    void testWritesEachEntryOnce() {
+        var out = new TrackingOutputStream();
+        var err = new TrackingOutputStream();
+        var logger = Logger.create(new PrintStream(out, false, UTF_8), new PrintStream(err, false, UTF_8),
                                       Level.INFO, Formatter.plain());
 
         logger.debug("hidden");
@@ -124,116 +139,169 @@ class LoggerTest {
         logger.warn("warning");
         logger.error("error");
 
-        String eol = System.lineSeparator();
-        assertEquals("information" + eol, out.toString(UTF_8));
-        assertEquals("WARNING: warning" + eol + "ERROR: error" + eol, err.toString(UTF_8));
-        assertEquals(1, out.writes);
-        assertEquals(2, err.writes);
-        assertEquals(1, out.flushes);
-        assertEquals(2, err.flushes);
+        var eol = System.lineSeparator();
+        assertThat(out.toString(UTF_8), is("information" + eol));
+        assertThat(err.toString(UTF_8), is("WARNING: warning" + eol + "ERROR: error" + eol));
+        assertThat(out.writes, is(1));
+        assertThat(err.writes, is(2));
+        assertThat(out.flushes, is(1));
+        assertThat(err.flushes, is(2));
     }
 
     @Test
-    void outputFactoryUsesTheSuppliedFormatter() {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        PrintStream out = new PrintStream(bytes, true, UTF_8);
-        Logger logger = Logger.create(out, PrintStreams.DEVNULL, Level.INFO,
+    void testUsesSuppliedFormatter() {
+        var bytes = new ByteArrayOutputStream();
+        var out = new PrintStream(bytes, true, UTF_8);
+        var logger = Logger.create(out, PrintStreams.DEVNULL, Level.INFO,
                 (level, thrown, message, args) -> level + " " + String.format(message, args));
 
         logger.info("hello %s", "world");
 
-        assertEquals("INFO hello world" + System.lineSeparator(), bytes.toString(UTF_8));
+        assertThat(bytes.toString(UTF_8), is("INFO hello world" + System.lineSeparator()));
     }
 
     @Test
-    void recorderCapturesTheGlobalDelegateBeforeBinding() {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        PrintStream err = new PrintStream(bytes, true, UTF_8);
-        Logger delegate = Logger.create(PrintStreams.DEVNULL, err, Level.WARN, Formatter.plain());
-        Logger global = Logger.global();
+    void testGlobalFormatterIsStable() {
+        assertThat(Formatter.global(), sameInstance(Formatter.global()));
+    }
+
+    @Test
+    void testPrefixesFollowAnsiState() {
+        AnsiState.disable();
+        try {
+            var formatter = Formatter.global();
+            var plain = Formatter.current();
+            assertThat(plain, sameInstance(Formatter.plain()));
+            assertThat(Formatter.ansi().format(Level.WARN, null, "message"), is("\033[1;33mwarning: \033[mmessage"));
+            assertThat(formatter.format(Level.WARN, null, "message"), is("WARNING: message"));
+            assertThat(formatter.format(Level.ERROR, null, "message"), is("ERROR: message"));
+
+            AnsiState.enable();
+            var ansi = Formatter.current();
+            assertThat(ansi, sameInstance(Formatter.ansi()));
+            assertThat(plain.format(Level.WARN, null, "message"), is("WARNING: message"));
+            assertThat(formatter.format(Level.WARN, null, "message"), is("\033[1;33mwarning: \033[mmessage"));
+            assertThat(formatter.format(Level.ERROR, null, "message"),
+                       is("\033[31merror: \033[m\033[3;31mmessage\033[m"));
+
+            AnsiState.disable();
+            assertThat(ansi.format(Level.WARN, null, "message"), is("\033[1;33mwarning: \033[mmessage"));
+            assertThat(formatter.format(Level.WARN, null, "message"), is("WARNING: message"));
+            assertThat(formatter.format(Level.ERROR, null, "message"), is("ERROR: message"));
+        } finally {
+            AnsiState.reset();
+        }
+    }
+
+    @Test
+    void testFormatsThrowables() {
+        var failure = new RuntimeException("failure");
+        var tracePrefix = "message" + System.lineSeparator() + "java.lang.RuntimeException: failure";
+
+        var plainFormatter = Formatter.plain();
+        var plain = plainFormatter.format(Level.DEBUG, failure, "message");
+        assertThat(plain, startsWith(tracePrefix));
+        assertThat(Ansi.isStyled(plain), is(false));
+        assertThat(plainFormatter.format(Level.VERBOSE, failure, "message"),
+                   is("message" + System.lineSeparator() + failure));
+
+        var ansiFormatter = Formatter.ansi();
+        var ansi = ansiFormatter.format(Level.DEBUG, failure, "message");
+        assertThat(ansi, startsWith("\033[3m" + tracePrefix));
+        assertThat(ansi, endsWith("\033[m"));
+        assertThat(ansiFormatter.format(Level.VERBOSE, failure, "message"),
+                   is("\033[3mmessage" + System.lineSeparator() + failure + "\033[m"));
+    }
+
+    @Test
+    void testRecorderCapturesDelegate() {
+        var bytes = new ByteArrayOutputStream();
+        var err = new PrintStream(bytes, true, UTF_8);
+        var delegate = Logger.create(PrintStreams.DEVNULL, err, Level.WARN, Formatter.plain());
+        var global = Logger.global();
         Formatter capture = (level, thrown, message, args) -> "captured " + message;
-        LoggerRecorder recorder = Logger.callWith(delegate, () -> LoggerRecorder.create(global, capture, Level.DEBUG));
+        var recorder = Logger.callWith(delegate, () -> LoggerRecorder.create(global, capture, Level.DEBUG));
 
         Logger.runWith(recorder, () -> {
             global.debug("debug");
             global.warn("warn");
         });
 
-        assertEquals(List.of("captured debug", "captured warn"), recorder.entries());
-        assertEquals("WARNING: warn" + System.lineSeparator(), bytes.toString(UTF_8));
+        assertThat(recorder.entries(), is(List.of("captured debug", "captured warn")));
+        assertThat(bytes.toString(UTF_8), is("WARNING: warn" + System.lineSeparator()));
     }
 
     @Test
-    void runWithRestoresBindingsAndUsesTheExplicitLevel() {
-        Logger outer = Logger.create(Level.ERROR);
-        Logger inner = Logger.create(Level.DEBUG);
-        Logger previous = Logger.current();
+    void testRunWithScopesTheLevel() {
+        var outer = Logger.create(Level.ERROR);
+        var inner = Logger.create(Level.DEBUG);
+        var previous = Logger.current();
         Logger.runWith(outer, () -> {
-            assertSame(outer, Logger.current());
+            assertThat(Logger.current(), sameInstance(outer));
             assertThrows(IllegalStateException.class, () -> Logger.runWith(inner, () -> {
-                assertEquals(Level.DEBUG, Logger.global().level());
+                assertThat(Logger.global().level(), is(Level.DEBUG));
                 throw new IllegalStateException("failed");
             }));
-            assertSame(outer, Logger.current());
-            assertEquals(Level.ERROR, Logger.global().level());
+            assertThat(Logger.current(), sameInstance(outer));
+            assertThat(Logger.global().level(), is(Level.ERROR));
         });
-        assertSame(previous, Logger.current());
+        assertThat(Logger.current(), sameInstance(previous));
     }
 
     @Test
-    void runWithRestoresTheLoggerAfterACheckedException() {
-        Logger previousLogger = Logger.current();
-        Logger logger = Logger.create(Level.DEBUG);
-        IOException failure = new IOException("failed");
+    void testRunWithRestoresOnFailure() {
+        var previousLogger = Logger.current();
+        var logger = Logger.create(Level.DEBUG);
+        var failure = new IOException("failed");
 
-        IOException thrown = assertThrows(IOException.class, () -> Logger.runWith(logger, () -> {
-            assertSame(logger, Logger.current());
+        var thrown = assertThrows(IOException.class, () -> Logger.runWith(logger, () -> {
+            assertThat(Logger.current(), sameInstance(logger));
             throw failure;
         }));
-        assertSame(failure, thrown);
-        assertSame(previousLogger, Logger.current());
+        assertThat(thrown, sameInstance(failure));
+        assertThat(Logger.current(), sameInstance(previousLogger));
     }
 
     @Test
-    void callWithReturnsTheResultAndRestoresTheBinding() {
-        Logger previous = Logger.current();
-        Logger logger = Logger.create(Level.DEBUG);
+    void testCallWithReturnsResult() {
+        var previous = Logger.current();
+        var logger = Logger.create(Level.DEBUG);
 
-        Level level = Logger.callWith(logger, () -> {
-            assertSame(logger, Logger.current());
+        var level = Logger.callWith(logger, () -> {
+            assertThat(Logger.current(), sameInstance(logger));
             return Logger.global().level();
         });
 
-        assertEquals(Level.DEBUG, level);
-        assertSame(previous, Logger.current());
+        assertThat(level, is(Level.DEBUG));
+        assertThat(Logger.current(), sameInstance(previous));
     }
 
     @Test
-    void callWithRestoresTheBindingAfterACheckedException() {
-        Logger previous = Logger.current();
-        Logger logger = Logger.create(Level.DEBUG);
-        IOException failure = new IOException("failed");
+    void testCallWithRestoresOnFailure() {
+        var previous = Logger.current();
+        var logger = Logger.create(Level.DEBUG);
+        var failure = new IOException("failed");
 
-        IOException thrown = assertThrows(IOException.class, () -> Logger.callWith(logger, () -> {
-            assertSame(logger, Logger.current());
+        var thrown = assertThrows(IOException.class, () -> Logger.callWith(logger, () -> {
+            assertThat(Logger.current(), sameInstance(logger));
             throw failure;
         }));
 
-        assertSame(failure, thrown);
-        assertSame(previous, Logger.current());
+        assertThat(thrown, sameInstance(failure));
+        assertThat(Logger.current(), sameInstance(previous));
     }
 
     private static void assertInitialLevel(Level expected, String... jvmArgs) throws Exception {
-        List<String> command = new ArrayList<>();
+        var command = new ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(List.of(jvmArgs));
         command.addAll(List.of("-cp", System.getProperty("java.class.path"), Startup.class.getName()));
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
         try {
-            assertTrue(process.waitFor(10, TimeUnit.SECONDS), "Logger startup process timed out");
-            String output = new String(process.getInputStream().readAllBytes(), UTF_8);
-            assertEquals(0, process.exitValue(), output);
-            assertEquals((expected.name() + System.lineSeparator()).repeat(2), output);
+            assertThat("Logger startup process timed out", process.waitFor(10, TimeUnit.SECONDS), is(true));
+            var output = new String(process.getInputStream().readAllBytes(), UTF_8);
+            assertThat(output, process.exitValue(), is(0));
+            assertThat(output, is((expected.name() + System.lineSeparator()).repeat(2)));
         } finally {
             process.destroyForcibly();
         }
@@ -241,7 +309,7 @@ class LoggerTest {
 
     public static final class Startup {
         public static void main(String[] args) {
-            Logger logger = Logger.global();
+            var logger = Logger.global();
             System.out.println(logger.level());
             System.setProperty(Logger.LEVEL_PROPERTY, "error");
             System.out.println(logger.level());

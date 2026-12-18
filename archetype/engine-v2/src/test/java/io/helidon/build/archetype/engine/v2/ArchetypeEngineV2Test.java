@@ -17,7 +17,6 @@ package io.helidon.build.archetype.engine.v2;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,7 +44,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testExternalDefault() {
-        Path outputDir = e2eDir("testExternalDefault",
+        var outputDir = e2eDir("testExternalDefault",
                 Map.of("theme", "colors",
                         "theme.base", "rainbow"),
                 Map.of("artifactId", "foo"));
@@ -54,7 +53,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testProjectName() {
-        Path outputDir = e2eDir("testProjectName", Map.of(
+        var outputDir = e2eDir("testProjectName", Map.of(
                 "theme", "colors",
                 "theme.base", "rainbow",
                 "artifactId", "foo"));
@@ -63,7 +62,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testRainbowColors() throws IOException {
-        Path outputDir = e2eDir("testRainbowColors", Map.of(
+        var outputDir = e2eDir("testRainbowColors", Map.of(
                 "theme", "colors",
                 "theme.base", "rainbow"));
 
@@ -74,7 +73,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testRainbowColorsClassic() throws IOException {
-        Path outputDir = e2eDir("testRainbowColorsClassic", Map.of(
+        var outputDir = e2eDir("testRainbowColorsClassic", Map.of(
                 "theme", "colors",
                 "theme.base", "rainbow",
                 "theme.base.style", "classic"));
@@ -86,7 +85,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomDefaultColors() throws IOException {
-        Path outputDir = e2eDir("testCustomDefaultColors", Map.of(
+        var outputDir = e2eDir("testCustomDefaultColors", Map.of(
                 "theme", "colors",
                 "theme.base", "custom"));
 
@@ -97,7 +96,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomColors() throws IOException {
-        Path outputDir = e2eDir("testCustomColors", Map.of(
+        var outputDir = e2eDir("testCustomColors", Map.of(
                 "theme", "colors",
                 "theme.base", "custom",
                 "theme.base.colors", "cyan,khaki"));
@@ -109,7 +108,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void test2dShapes() throws IOException {
-        Path outputDir = e2eDir("test2dShapes", Map.of(
+        var outputDir = e2eDir("test2dShapes", Map.of(
                 "theme", "shapes",
                 "theme.base", "2d"));
 
@@ -120,7 +119,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void test2dShapesClassic() throws IOException {
-        Path outputDir = e2eDir("test2dShapesClassic", Map.of(
+        var outputDir = e2eDir("test2dShapesClassic", Map.of(
                 "theme", "shapes",
                 "theme.base", "2d",
                 "theme.base.style", "classic"));
@@ -132,7 +131,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomDefaultShapes() throws IOException {
-        Path outputDir = e2eDir("testCustomDefaultShapes", Map.of(
+        var outputDir = e2eDir("testCustomDefaultShapes", Map.of(
                 "theme", "shapes",
                 "theme.base", "custom"));
 
@@ -143,7 +142,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomShapes() throws IOException {
-        Path outputDir = e2eDir("testCustomShapes", Map.of(
+        var outputDir = e2eDir("testCustomShapes", Map.of(
                 "theme", "shapes",
                 "theme.base", "custom",
                 "theme.base.shapes", "arrow,donut"));
@@ -155,7 +154,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testRainbowColorsZip() throws IOException {
-        Path outputDir = e2eZip("testRainbowColorsZip", Map.of(
+        var outputDir = e2eZip("testRainbowColorsZip", Map.of(
                 "theme", "colors",
                 "theme.base", "rainbow"));
 
@@ -166,7 +165,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testExternalDefaultZip() throws IOException {
-        Path outputDir = e2eZip("testExternalDefaultZip", null,
+        var outputDir = e2eZip("testExternalDefaultZip", null,
                 Map.of("theme", "colors",
                         "theme.base", "rainbow"),
                 Map.of("artifactId", "not-bar"));
@@ -175,7 +174,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testProjectNameZip() throws IOException {
-        Path outputDir = e2eZip("testProjectNameZip", Map.of(
+        var outputDir = e2eZip("testProjectNameZip", Map.of(
                 "theme", "colors",
                 "theme.base", "rainbow",
                 "artifactId", "bar"));
@@ -184,7 +183,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomDefaultColorsZip() throws IOException {
-        Path outputDir = e2eZip("testCustomDefaultColorsZip", Map.of(
+        var outputDir = e2eZip("testCustomDefaultColorsZip", Map.of(
                 "theme", "colors",
                 "theme.base", "custom"));
 
@@ -195,7 +194,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testRainbowColorsClassicZip() throws IOException {
-        Path outputDir = e2eZip("testRainbowColorsClassicZip", Map.of(
+        var outputDir = e2eZip("testRainbowColorsClassicZip", Map.of(
                 "theme", "colors",
                 "theme.base", "rainbow",
                 "theme.base.style", "classic"));
@@ -207,7 +206,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomColorsZip() throws IOException {
-        Path outputDir = e2eZip("testCustomColorsZip", Map.of(
+        var outputDir = e2eZip("testCustomColorsZip", Map.of(
                 "theme", "colors",
                 "theme.base", "custom",
                 "theme.base.colors", "cyan,khaki"));
@@ -219,7 +218,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void test2dShapesZip() throws IOException {
-        Path outputDir = e2eZip("test2dShapesZip", Map.of(
+        var outputDir = e2eZip("test2dShapesZip", Map.of(
                 "theme", "shapes",
                 "theme.base", "2d"));
 
@@ -230,7 +229,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void test2dShapesClassicZip() throws IOException {
-        Path outputDir = e2eZip("test2dShapesClassicZip", Map.of(
+        var outputDir = e2eZip("test2dShapesClassicZip", Map.of(
                 "theme", "shapes",
                 "theme.base", "2d",
                 "theme.base.style", "classic"));
@@ -242,7 +241,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomDefaultShapesZip() throws IOException {
-        Path outputDir = e2eZip("testCustomDefaultShapesZip", Map.of(
+        var outputDir = e2eZip("testCustomDefaultShapesZip", Map.of(
                 "theme", "shapes",
                 "theme.base", "custom"));
 
@@ -253,7 +252,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testOutputPropsFile() throws IOException {
-        Path outputDir = e2eZip("testOutputPropsFile", "output.properties",
+        var outputDir = e2eZip("testOutputPropsFile", "output.properties",
                 Map.of("theme", "shapes",
                         "theme.base", "custom"),
                 Map.of());
@@ -262,7 +261,7 @@ class ArchetypeEngineV2Test {
 
     @Test
     void testCustomShapesZip() throws IOException {
-        Path outputDir = e2eZip("testCustomShapesZip", Map.of(
+        var outputDir = e2eZip("testCustomShapesZip", Map.of(
                 "theme", "shapes",
                 "theme.base", "custom",
                 "theme.base.shapes", "arrow,donut"));
@@ -273,9 +272,9 @@ class ArchetypeEngineV2Test {
     }
 
     private void assert2dShapesReadme(Path outputDir) throws IOException {
-        Path readmeFile = outputDir.resolve("README.md");
+        var readmeFile = outputDir.resolve("README.md");
         assertThat(Files.exists(readmeFile), is(true));
-        String readme = readFile(readmeFile);
+        var readme = readFile(readmeFile);
         assertThat(readme, is("# my-project\n"
                               + "\n"
                               + "This the README\n"
@@ -295,7 +294,7 @@ class ArchetypeEngineV2Test {
     }
 
     private void assert2dShapes(Path outputDir) throws IOException {
-        Path shapesFiles = outputDir.resolve("shapes.txt");
+        var shapesFiles = outputDir.resolve("shapes.txt");
         assertThat(Files.exists(shapesFiles), is(true));
         assertThat(readFile(shapesFiles), is("Circle\n"
                                              + "Triangle\n"
@@ -303,21 +302,21 @@ class ArchetypeEngineV2Test {
     }
 
     private void assertCustomDefaultShapes(Path outputDir) throws IOException {
-        Path shapesFile = outputDir.resolve("shapes.txt");
+        var shapesFile = outputDir.resolve("shapes.txt");
         assertThat(Files.exists(shapesFile), is(true));
         assertThat(readFile(shapesFile), is("Circle\n"
                                             + "Triangle\n"));
     }
 
     private void assertCustomShapes(Path outputDir) throws IOException {
-        Path shapesFile = outputDir.resolve("shapes.txt");
+        var shapesFile = outputDir.resolve("shapes.txt");
         assertThat(Files.exists(shapesFile), is(true));
         assertThat(readFile(shapesFile), is("Arrow\n"
                                             + "Donut\n"));
     }
 
     private void assert2dModernStyle(Path outputDir) throws IOException {
-        Path modernFile = outputDir.resolve("modern.txt");
+        var modernFile = outputDir.resolve("modern.txt");
         assertThat(Files.exists(modernFile), is(true));
         assertThat(readFile(modernFile), is("Modern style.\n"
                                             + "\n"
@@ -327,7 +326,7 @@ class ArchetypeEngineV2Test {
     }
 
     private void asserCustomShapesModernStyle(Path outputDir) throws IOException {
-        Path modernFile = outputDir.resolve("modern.txt");
+        var modernFile = outputDir.resolve("modern.txt");
         assertThat(Files.exists(modernFile), is(true));
         assertThat(readFile(modernFile), is("Modern style.\n"
                                             + "\n"
@@ -336,17 +335,17 @@ class ArchetypeEngineV2Test {
     }
 
     private void assertOutputPropsFile(Path outputDir) throws IOException {
-        Path outputPropsFile = outputDir.resolve("output.properties");
+        var outputPropsFile = outputDir.resolve("output.properties");
         assertThat(Files.exists(outputPropsFile), is(true));
-        String props = readFile(outputPropsFile);
+        var props = readFile(outputPropsFile);
         assertThat(props, containsString("theme=shapes\n"));
         assertThat(props, containsString("theme.base=custom\n"));
     }
 
     private void assertCustomReadme(Path outputDir) throws IOException {
-        Path readmeFile = outputDir.resolve("README.md");
+        var readmeFile = outputDir.resolve("README.md");
         assertThat(Files.exists(readmeFile), is(true));
-        String readme = readFile(readmeFile);
+        var readme = readFile(readmeFile);
         assertThat(readme, is("# my-project\n"
                               + "\n"
                               + "This the README\n"
@@ -358,9 +357,9 @@ class ArchetypeEngineV2Test {
     }
 
     private void assertRainbowColorsReadme(Path outputDir) throws IOException {
-        Path readmeFile = outputDir.resolve("README.md");
+        var readmeFile = outputDir.resolve("README.md");
         assertThat(Files.exists(readmeFile), is(true));
-        String readme = readFile(readmeFile);
+        var readme = readFile(readmeFile);
         assertThat(readme, is("# my-project\n"
                               + "\n"
                               + "This the README\n"
@@ -380,14 +379,14 @@ class ArchetypeEngineV2Test {
     }
 
     static void assertCustomColors(Path outputDir) throws IOException {
-        Path colorsFile = outputDir.resolve("colors.txt");
+        var colorsFile = outputDir.resolve("colors.txt");
         assertThat(Files.exists(colorsFile), is(true));
         assertThat(readFile(colorsFile), is("Cyan\n"
                                             + "Khaki\n"));
     }
 
     static void assertDefaultCustomColors(Path outputDir) throws IOException {
-        Path colorsFile = outputDir.resolve("colors.txt");
+        var colorsFile = outputDir.resolve("colors.txt");
         assertThat(Files.exists(colorsFile), is(true));
         assertThat(readFile(colorsFile), is("Red\n"
                                             + "Green\n"
@@ -395,7 +394,7 @@ class ArchetypeEngineV2Test {
     }
 
     static void assertRainbowColors(Path outputDir) throws IOException {
-        Path colorsFile = outputDir.resolve("colors.txt");
+        var colorsFile = outputDir.resolve("colors.txt");
         assertThat(Files.exists(colorsFile), is(true));
         assertThat(readFile(colorsFile), is(""
                                             + "Rainbow colors:\n"
@@ -409,7 +408,7 @@ class ArchetypeEngineV2Test {
     }
 
     static void assertCustomColorsModernStyle(Path outputDir) throws IOException {
-        Path modernFile = outputDir.resolve("modern.txt");
+        var modernFile = outputDir.resolve("modern.txt");
         assertThat(Files.exists(modernFile), is(true));
         assertThat(readFile(modernFile), is(""
                                             + "Modern style.\n"
@@ -419,7 +418,7 @@ class ArchetypeEngineV2Test {
     }
 
     static void assertRainbowModernStyle(Path outputDir) throws IOException {
-        Path modernFile = outputDir.resolve("modern.txt");
+        var modernFile = outputDir.resolve("modern.txt");
         assertThat(Files.exists(modernFile), is(true));
         assertThat(readFile(modernFile), is(""
                                             + "Modern style.\n"
@@ -438,14 +437,14 @@ class ArchetypeEngineV2Test {
                 Map<String, String> externalValues,
                 Map<String, String> externalDefaults) throws IOException {
 
-        Path testClasses = location(ArchetypeEngineV2Test.class);
-        Path sourceDir = testClasses.resolve("e2e");
-        Path workDir = testClasses.resolve("../engine-ut");
-        Path zipFile = unique(workDir, "archetype", ".zip");
+        var testClasses = location(ArchetypeEngineV2Test.class);
+        var sourceDir = testClasses.resolve("e2e");
+        var workDir = testClasses.resolve("../engine-ut");
+        var zipFile = unique(workDir, "archetype", ".zip");
         zip(zipFile, sourceDir);
-        try (FileSystem fs = FileSystems.newFileSystem(zipFile, this.getClass().getClassLoader())) {
-            Path root = fs.getRootDirectories().iterator().next();
-            Path outputDir = unique(workDir, name);
+        try (var fs = FileSystems.newFileSystem(zipFile, this.getClass().getClassLoader())) {
+            var root = fs.getRootDirectories().iterator().next();
+            var outputDir = unique(workDir, name);
             return e2e(root, outputDir, outputPropsFile, externalValues, externalDefaults);
         }
     }
@@ -455,12 +454,12 @@ class ArchetypeEngineV2Test {
     }
 
     Path e2eDir(String name, Map<String, String> externalValues, Map<String, String> externalDefaults) {
-        Path testClasses = location(ArchetypeEngineV2Test.class);
-        Path sourceDir = testClasses.resolve("e2e");
-        Path workDir = testClasses.resolve("../engine-ut");
-        try (FileSystem fs = VirtualFileSystem.create(sourceDir)) {
-            Path root = fs.getRootDirectories().iterator().next();
-            Path outputDir = unique(workDir, name);
+        var testClasses = location(ArchetypeEngineV2Test.class);
+        var sourceDir = testClasses.resolve("e2e");
+        var workDir = testClasses.resolve("../engine-ut");
+        try (var fs = VirtualFileSystem.create(sourceDir)) {
+            var root = fs.getRootDirectories().iterator().next();
+            var outputDir = unique(workDir, name);
             return e2e(root, outputDir, null, externalValues, externalDefaults);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -473,7 +472,7 @@ class ArchetypeEngineV2Test {
              Map<String, String> externalValues,
              Map<String, String> externalDefaults) {
 
-        ArchetypeEngineV2 engine = ArchetypeEngineV2.builder()
+        var engine = ArchetypeEngineV2.builder()
                 .console(Console.quiet())
                 .cwd(cwd)
                 .batch(true)
@@ -483,7 +482,7 @@ class ArchetypeEngineV2Test {
                 .outputPropsFile(outputPropsFile)
                 .build();
 
-        Path projectDir = engine.generate();
+        var projectDir = engine.generate();
         assertThat(Files.exists(projectDir), is(true));
         return projectDir;
     }

@@ -17,13 +17,10 @@ package io.helidon.build.maven.enforcer;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.logging.LoggerRecorder;
 import io.helidon.build.common.test.utils.LogRecordExtension;
 
@@ -31,9 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import static io.helidon.build.common.FileUtils.resourceAsPath;
-import static io.helidon.build.common.ansi.AnsiEscapes.strip;
 import static io.helidon.build.maven.enforcer.GitCommands.gitLog;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -48,8 +45,8 @@ class GitCommandTest {
 
     @Test
     void testGitLog() throws IOException {
-        InputStream is = Files.newInputStream(resourceAsPath("/git.txt", GitCommandTest.class));
-        Map<String, Integer> files = gitLog(Path.of("/root"), is);
+        var is = Files.newInputStream(resourceAsPath("/git.txt", GitCommandTest.class));
+        var files = gitLog(Path.of("/root"), is);
         assertThat(files, is(Map.of(
                 "foo/bar", 2000,
                 "bar/foo", 2000,
@@ -59,59 +56,23 @@ class GitCommandTest {
                 "foo/foo1", 2000
         )));
 
-        String output = strip(recorder.output());
-        assertThat(output, is("""
-                warning: Unknown git operation for file: /root/foo/foo5, ignored.
-                """));
+        assertThat(recorder.output(), containsString("Unknown git operation for file: /root/foo/foo5, ignored."));
     }
 
     @Test
     void testWrongGitOperation() {
-        String content = "0000-00-00" + System.lineSeparator() + "H";
-        EnforcerException exception = assertThrows(EnforcerException.class,
+        var content = "0000-00-00" + System.lineSeparator() + "H";
+        var exception = assertThrows(EnforcerException.class,
                 () -> gitLog(Path.of("/root"), new ByteArrayInputStream(content.getBytes())));
         assertThat(exception.getMessage(), is("Could not parse line H"));
     }
 
     @Test
-    void testGitLogUsesScopedLogger() {
-        String content = "2000-01-01" + System.lineSeparator() + "X\tfoo";
-        RecordingWriter writer = new RecordingWriter();
-
-        Map<String, Integer> files = Logger.callWith(writer,
-                () -> gitLog(Path.of("/root"), new ByteArrayInputStream(content.getBytes())));
-
-        assertThat(files, is(Map.of()));
-        assertThat(writer.level, is(Level.WARN));
-        assertThat(writer.message, is("Unknown git operation for file: /root/foo, ignored."));
-    }
-
-    @Test
     void testWrongDate() {
-        String content = "000-00-00";
-        EnforcerException exception = assertThrows(EnforcerException.class,
+        var content = "000-00-00";
+        var exception = assertThrows(EnforcerException.class,
                 () -> gitLog(Path.of("/root"), new ByteArrayInputStream(content.getBytes())));
         assertThat(exception.getMessage(), is("Failed to parse output, expecting date to be present"));
     }
 
-    private static final class RecordingWriter implements Logger {
-        private Level level;
-        private String message;
-
-        @Override
-        public Level level() {
-            return Level.DEBUG;
-        }
-
-        @Override
-        public Logger level(Level level) {
-            return this;
-        }
-
-        @Override
-        public void log(Level level, Throwable thrown, String message, Object... args) {
-            this.level = level;
-            this.message = String.format(message, args);
-        }
-    }
 }

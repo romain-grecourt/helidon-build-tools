@@ -144,7 +144,7 @@ public class TestMonitor implements BuildMonitor {
     @Override
     public void onStopped() {
         log("onStopped");
-        try (OutputStream stdout = out; OutputStream stderr = err) {
+        try (var stdout = out; var stderr = err) {
             stopped = true;
         } catch (IOException e) {
             throw new UncheckedIOException(e);

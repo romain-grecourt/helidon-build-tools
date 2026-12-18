@@ -29,7 +29,6 @@ import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
@@ -146,7 +145,7 @@ public final class DevCommand extends BaseCommand {
         Verbosity verbosity = context.verbosity();
         boolean terminalMode = verbosity == NORMAL;
         Console console = Console.detach(context.console());
-        ConsoleOutput terminalOutput = console.out();
+        Console.Output terminalOutput = console.out();
         OutputStream stdOut;
         Predicate<String> filter;
         if (terminalMode) {
@@ -186,12 +185,12 @@ public final class DevCommand extends BaseCommand {
         }
     }
 
-    private void exiting(ConsoleOutput output) {
+    private void exiting(Console.Output output) {
         terminal.showCursor();
         printState(output, "exiting", true);
     }
 
-    private static void printState(ConsoleOutput output, String state, boolean newline) {
+    private static void printState(Console.Output output, String state, boolean newline) {
         String message = String.format("%n$(bold helidon dev) $(bold,bright,green %s)", state);
         if (newline) {
             message += System.lineSeparator();
@@ -217,7 +216,7 @@ public final class DevCommand extends BaseCommand {
                 "  . "
         };
 
-        private final ConsoleOutput output;
+        private final Console.Output output;
         private final TerminalControl terminal;
         private boolean debugger;
         private long lastProgressMillis;
@@ -234,7 +233,7 @@ public final class DevCommand extends BaseCommand {
         private boolean appendLine;
         private boolean insertLineIfError;
 
-        private TerminalModeOutput(ConsoleOutput output, TerminalControl terminal) {
+        private TerminalModeOutput(Console.Output output, TerminalControl terminal) {
             this.output = output;
             this.terminal = terminal;
         }

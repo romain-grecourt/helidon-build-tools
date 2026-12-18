@@ -23,8 +23,6 @@ import io.helidon.build.cli.harness.CommandModel.KeyValueInfo;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.Test;
 
@@ -62,12 +60,12 @@ class ExecTest {
     }
 
     @Test
-    void testHelpAlignmentFollowsAnsiConfiguration() {
-        String ansi = execRaw(execution(true), "simple", "--help");
+    void testStyledHelpKeepsAlignment() {
+        var ansi = execRaw(execution(true), "simple", "--help");
         assertThat(Ansi.isStyled(ansi), is(true));
         assertThat(strip(ansi), is(SIMPLE_CMD_HELP));
 
-        String plain = execRaw(execution(false), "simple", "--help");
+        var plain = execRaw(execution(false), "simple", "--help");
         assertThat(Ansi.isStyled(plain), is(false));
         assertThat(plain, is(SIMPLE_CMD_HELP));
     }
@@ -83,21 +81,21 @@ class ExecTest {
     void testCommonOptions() {
         assertThat(exec("common", "--key", "value"), is("value\n"));
         assertThat(exec("common", "--foo", "--key", "value"), is(equalTo("foo: value\n")));
-        TestExecution execution = execution(false);
+        var execution = execution(false);
         exec(execution, "common");
-        CommandContext context = execution.context;
+        var context = execution.context;
         assertThat(context.exitAction().status(), is(ExitStatus.FAILURE));
         assertThat(Strings.normalizeNewLines(context.exitAction().message()),
                 is("Missing required option: key\nSee 'test-cli common --help'"));
     }
 
     private static TestExecution execution(boolean ansi) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Console console = Console.builder()
-                .input(ConsoleInput.empty())
-                .output(ConsoleOutput.create(new PrintStream(out, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(ConsoleOutput.create(new PrintStream(err, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
+        var out = new ByteArrayOutputStream();
+        var err = new ByteArrayOutputStream();
+        var console = Console.builder()
+                .input(Console.Input.empty())
+                .output(Console.Output.create(new PrintStream(out, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(Console.Output.create(new PrintStream(err, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
         return new TestExecution(new CommandContext(REGISTRY, null, false, console), out);
     }
@@ -172,7 +170,7 @@ class ExecTest {
         @Override
         public CommandExecution createExecution(CommandParser.Resolver resolver) {
             return (context) -> {
-                String key = COMMON_OPTIONS.resolve(resolver).key;
+                var key = COMMON_OPTIONS.resolve(resolver).key;
                 if (resolver.resolve(FOO)) {
                     context.console().out().renderLine("foo: " + key);
                 } else {

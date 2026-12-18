@@ -36,7 +36,6 @@ import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.Time;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenVersion;
@@ -100,7 +99,7 @@ public class Metadata {
     private final Path versionsFile;
     private final long updateFrequencyMillis;
     private final boolean debugPlugin;
-    private final ConsoleOutput pluginStdOut;
+    private final Console.Output pluginStdOut;
     private final Map<Path, Long> lastChecked;
     private final AtomicReference<Throwable> archetypesDataFailure;
     private final AtomicReference<ArchetypesData> archetypesData;
@@ -544,7 +543,7 @@ public class Metadata {
     }
 
     private void execPlugin(List<String> args, String pluginName) throws UpdateFailed {
-        ConsoleOutput stdOut = pluginStdOut;
+        Console.Output stdOut = pluginStdOut;
         if (debugPlugin) {
             args.add("--debug");
             if (stdOut == null) {
@@ -632,7 +631,7 @@ public class Metadata {
         private String url = DEFAULT_URL;
         private long updateFrequency = DEFAULT_UPDATE_FREQUENCY;
         private boolean debugPlugin;
-        private ConsoleOutput pluginStdOut;
+        private Console.Output pluginStdOut;
         private TimeUnit updateFrequencyUnits = DEFAULT_UPDATE_FREQUENCY_UNITS;
 
         /**
@@ -702,7 +701,7 @@ public class Metadata {
          * @param pluginStdOut plugin output
          * @return this builder
          */
-        public Builder pluginStdOut(ConsoleOutput pluginStdOut) {
+        public Builder pluginStdOut(Console.Output pluginStdOut) {
             this.pluginStdOut = pluginStdOut;
             return this;
         }

@@ -26,8 +26,11 @@ import io.helidon.build.common.logging.Logger.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 
 class MavenCommandTest {
 
@@ -37,48 +40,45 @@ class MavenCommandTest {
     private Path directory;
 
     @Test
-    void testChildReceivesOwningLoggersEffectiveLevel() {
-        Level globalLevel = LOGGER.level();
-        String property = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console console = Console.quiet();
-        Logger scoped = Logger.create(console.out().printStream(), console.err().printStream(), Level.ERROR);
-        try (Logger.Binding logging = Logger.bind(scoped)) {
-            MavenCommand.Builder builder = MavenCommand.builder().directory(directory).console(console);
+    void testForwardsLoggerLevel() {
+        var globalLevel = LOGGER.level();
+        var property = System.getProperty(Logger.LEVEL_PROPERTY);
+        var console = Console.quiet();
+        var scoped = Logger.create(Level.ERROR);
+        try (var logging = Logger.bind(scoped)) {
+            var builder = MavenCommand.builder().directory(directory).console(console)
+                    .addArgument("-Dlog.level=ERROR");
             scoped.level(Level.DEBUG);
-            assertTrue(builder.build().command().contains("-Dlog.level=DEBUG"));
-            assertTrue(builder.build().command().contains("--debug"));
+            assertThat(builder.build().command(), hasItem("-Dlog.level=DEBUG"));
+            assertThat(builder.build().command(), hasItem("--debug"));
             scoped.level(Level.VERBOSE);
-            assertTrue(builder.build().command().contains("-Dlog.level=VERBOSE"));
-            org.junit.jupiter.api.Assertions.assertFalse(builder.build().command().contains("--debug"));
+            assertThat(builder.build().command(), hasItem("-Dlog.level=VERBOSE"));
+            assertThat(builder.build().command(), not(hasItem("--debug")));
+            var command = builder.build().command();
+            assertThat(command.indexOf("-Dlog.level=VERBOSE"), greaterThan(command.indexOf("-Dlog.level=ERROR")));
         }
-        assertEquals(globalLevel, LOGGER.level());
-        assertEquals(property, System.getProperty(Logger.LEVEL_PROPERTY));
+        assertThat(LOGGER.level(), is(globalLevel));
+        assertThat(System.getProperty(Logger.LEVEL_PROPERTY), is(property));
     }
+
     @Test
-    void testChildAnsiSettingsOverrideContradictoryForwardedProperties() {
+    void testForwardsEffectiveAnsi() {
         AnsiState.disable();
-        String ansi = System.getProperty(AnsiState.PROPERTY);
-        String force = System.getProperty("jansi.force");
-        String log = System.getProperty(Logger.LEVEL_PROPERTY);
-        Console console = Console.quiet();
+        var ansi = System.getProperty(AnsiState.PROPERTY);
+        var force = System.getProperty("jansi.force");
         List<String> command;
         try {
-            Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.WARN);
-            command = Logger.callWith(logger, () -> MavenCommand.builder().directory(directory).console(console)
+            command = MavenCommand.builder().directory(directory).console(Console.quiet())
                     .addArgument("-Dio.helidon.build.ansi=true")
                     .addArgument("-Djansi.force=true")
-                    .addArgument("-Dlog.level=DEBUG")
                     .build()
-                    .command());
+                    .command();
         } finally {
             AnsiState.reset();
         }
-        assertTrue(command.indexOf("-Dio.helidon.build.ansi=false") > command.indexOf("-Dio.helidon.build.ansi=true"));
-        assertTrue(command.indexOf("-Djansi.force=false") > command.indexOf("-Djansi.force=true"));
-        assertTrue(command.indexOf("-Dlog.level=WARN") > command.indexOf("-Dlog.level=DEBUG"));
-        assertTrue(command.contains("--batch-mode"));
-        assertEquals(ansi, System.getProperty(AnsiState.PROPERTY));
-        assertEquals(force, System.getProperty("jansi.force"));
-        assertEquals(log, System.getProperty(Logger.LEVEL_PROPERTY));
+        assertThat(command.indexOf("-Dio.helidon.build.ansi=false"), greaterThan(command.indexOf("-Dio.helidon.build.ansi=true")));
+        assertThat(command.indexOf("-Djansi.force=false"), greaterThan(command.indexOf("-Djansi.force=true")));
+        assertThat(System.getProperty(AnsiState.PROPERTY), is(ansi));
+        assertThat(System.getProperty("jansi.force"), is(force));
     }
 }

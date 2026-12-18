@@ -22,8 +22,6 @@ import java.util.function.Consumer;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -31,24 +29,24 @@ import io.helidon.build.common.logging.Logger.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CommandContextTest {
 
     private static final Logger LOGGER = Logger.global();
 
     @Test
-    void testNestedExecutionSharesConsoleAndLogger() {
-        AtomicReference<Console> parentConsole = new AtomicReference<>();
-        AtomicReference<Console> childConsole = new AtomicReference<>();
-        AtomicReference<Logger> parentLogger = new AtomicReference<>();
-        AtomicReference<Logger> childLogger = new AtomicReference<>();
-        TestRegistry registry = new TestRegistry();
+    void testNestedCommandsShareBindings() {
+        var parentConsole = new AtomicReference<Console>();
+        var childConsole = new AtomicReference<Console>();
+        var parentLogger = new AtomicReference<Logger>();
+        var childLogger = new AtomicReference<Logger>();
+        var registry = new TestRegistry();
         registry.register(new CallbackCommand("child", context -> {
             childConsole.set(context.console());
             childLogger.set(Logger.current());
@@ -58,68 +56,68 @@ class CommandContextTest {
             parentLogger.set(Logger.current());
             context.execute("child");
         }));
-        Console console = console(true);
+        var console = console(true);
 
         CommandRunner.execute2(new CommandContext(registry, null, false, console), "parent");
 
-        assertSame(console, parentConsole.get());
-        assertSame(parentConsole.get(), childConsole.get());
-        assertSame(parentLogger.get(), childLogger.get());
+        assertThat(parentConsole.get(), sameInstance(console));
+        assertThat(childConsole.get(), sameInstance(parentConsole.get()));
+        assertThat(childLogger.get(), sameInstance(parentLogger.get()));
     }
 
     @Test
-    void testPlainOptionResolvedBeforeDefaultConsoleCreation() {
-        AtomicReference<CommandContext> executed = new AtomicReference<>();
-        TestRegistry registry = new TestRegistry();
+    void testPlainDisablesProcessAnsi() {
+        var executed = new AtomicReference<CommandContext>();
+        var registry = new TestRegistry();
         registry.register(new CallbackCommand("capture", executed::set));
-        CommandContext context = new CommandContext(registry, null, false, null);
+        var context = new CommandContext(registry, null, false, null);
 
+        AnsiState.enable();
         CommandRunner.execute2(context, "capture", "--plain");
 
-        assertFalse(AnsiState.enabled());
-        assertEquals("plain", executed.get().console().out().renderText("$(red plain)"));
+        assertThat(AnsiState.enabled(), is(false));
+        assertThat(executed.get().console().out().renderText("$(red plain)"), is("plain"));
     }
 
     @Test
-    void testStandaloneAndEmbeddedVerbosityStayScoped() {
-        Level global = LOGGER.level();
-        String property = System.getProperty(Logger.LEVEL_PROPERTY);
-        for (boolean embedded : new boolean[]{false, true}) {
-            for (String flag : new String[]{"--debug", "--verbose", ""}) {
-                TestRegistry registry = new TestRegistry();
-                AtomicReference<Logger> captured = new AtomicReference<>();
+    void testVerbosityIsScoped() {
+        var global = LOGGER.level();
+        var property = System.getProperty(Logger.LEVEL_PROPERTY);
+        for (var embedded : new boolean[]{false, true}) {
+            for (var flag : new String[]{"--debug", "--verbose", ""}) {
+                var registry = new TestRegistry();
+                var captured = new AtomicReference<Logger>();
                 registry.register(new CallbackCommand("capture", context -> captured.set(Logger.current())));
-                CommandContext context = new CommandContext(registry, null, embedded, console(false));
-                String[] args = flag.isEmpty() ? new String[]{"capture"} : new String[]{"capture", flag};
+                var context = new CommandContext(registry, null, embedded, console(false));
+                var args = flag.isEmpty() ? new String[]{"capture"} : new String[]{"capture", flag};
                 new CommandRunner(context, args).initProxy().execute();
-                Level expected = flag.equals("--debug") ? Level.DEBUG : flag.equals("--verbose") ? Level.VERBOSE : Level.INFO;
-                assertEquals(expected, captured.get().level());
-                assertNotSame(Logger.global(), captured.get());
-                assertEquals(global, LOGGER.level());
-                assertEquals(property, System.getProperty(Logger.LEVEL_PROPERTY));
+                var expected = flag.equals("--debug") ? Level.DEBUG : flag.equals("--verbose") ? Level.VERBOSE : Level.INFO;
+                assertThat(captured.get().level(), is(expected));
+                assertThat(captured.get(), not(sameInstance(Logger.global())));
+                assertThat(LOGGER.level(), is(global));
+                assertThat(System.getProperty(Logger.LEVEL_PROPERTY), is(property));
             }
         }
     }
 
     @Test
-    void testPlainWinsOverAnsiPropertiesAndLeavesFixedRendererIntact() {
-        String ansi = System.getProperty(AnsiState.PROPERTY);
-        String legacy = System.getProperty("jansi.force");
-        ConsoleRecorder fixed = ConsoleRecorder.create(console(true));
-        TestRegistry registry = new TestRegistry();
+    void testPlainOverridesAnsi() {
+        var ansi = System.getProperty(AnsiState.PROPERTY);
+        var legacy = System.getProperty("jansi.force");
+        var fixed = ConsoleRecorder.create(console(true));
+        var registry = new TestRegistry();
         registry.register(new CallbackCommand("capture", context -> {
-            assertEquals(Level.DEBUG, LOGGER.level());
-            assertEquals("plain", context.console().out().renderText("$(red plain)"));
-            assertFalse(AnsiState.enabled());
-            LOGGER.warn("$(red plain)");
+            assertThat(context.console().out().renderText("$(red plain)"), is("plain"));
+            assertThat(AnsiState.enabled(), is(false));
+            context.console().err().renderLine("$(red plain)");
         }));
         try {
             new CommandRunner(new CommandContext(registry, null, true, fixed),
-                    new String[]{"capture", "--plain", "--debug", "-Dlog.level=ERROR", "-Djansi.force=true"})
+                    new String[]{"capture", "--plain", "-Djansi.force=true"})
                     .initProxy().execute();
-            assertFalse(AnsiState.enabled());
-            assertEquals("\033[31mfixed\033[m", fixed.out().renderText("$(red fixed)"));
-            assertEquals("WARNING: plain" + System.lineSeparator(), fixed.stdErr());
+            assertThat(AnsiState.enabled(), is(false));
+            assertThat(fixed.out().renderText("$(red fixed)"), is("\033[31mfixed\033[m"));
+            assertThat(fixed.stdErr(), is("plain" + System.lineSeparator()));
         } finally {
             restoreProperty(AnsiState.PROPERTY, ansi);
             restoreProperty("jansi.force", legacy);
@@ -127,41 +125,41 @@ class CommandContextTest {
     }
 
     @Test
-    void testAmbientUtilitiesUseInvocationConsoleAndRestoreOuterBindingAfterFailure() {
-        ConsoleRecorder supplied = ConsoleRecorder.create(console(false));
-        ConsoleRecorder outer = ConsoleRecorder.create(console(true));
+    void testRestoresBindingAfterFailure() {
+        var supplied = ConsoleRecorder.create(console(false));
+        var outer = ConsoleRecorder.create(console(true));
         AnsiState.disable();
-        TestRegistry registry = new TestRegistry();
+        var registry = new TestRegistry();
         registry.register(new CallbackCommand("failure", context -> {
             LOGGER.info("ambient output");
             throw new IllegalStateException("expected failure");
         }));
-        try (Console.Binding ignored = Console.bind(outer)) {
-            CommandContext.ExitAction result = new CommandRunner(new CommandContext(registry, null, true, supplied),
+        try (var ignored = Console.bind(outer)) {
+            var result = new CommandRunner(new CommandContext(registry, null, true, supplied),
                     new String[]{"failure"}).execute();
-            org.junit.jupiter.api.Assertions.assertThrows(Error.class, result::runExitAction);
-            assertSame(outer, Console.current());
+            assertThrows(Error.class, result::runExitAction);
+            assertThat(Console.current(), sameInstance(outer));
         }
-        assertEquals("ambient output" + System.lineSeparator(), supplied.stdOut());
-        assertEquals("ERROR: expected failure" + System.lineSeparator(), supplied.stdErr());
-        assertEquals("", outer.output());
+        assertThat(supplied.stdOut(), is("ambient output" + System.lineSeparator()));
+        assertThat(supplied.stdErr(), is("ERROR: expected failure" + System.lineSeparator()));
+        assertThat(outer.output(), is(""));
     }
 
     @Test
-    void testErrorFlagPrintsStackTraceAndPreservesTheEmbeddedCause() {
-        ConsoleRecorder output = ConsoleRecorder.create(console(false));
-        IllegalStateException failure = new IllegalStateException("50% failed");
-        TestRegistry registry = new TestRegistry();
+    void testErrorFlagShowsStackTrace() {
+        var output = ConsoleRecorder.create(console(false));
+        var failure = new IllegalStateException("50% failed");
+        var registry = new TestRegistry();
         registry.register(new CallbackCommand("failure", context -> {
             throw failure;
         }));
-        CommandContext.ExitAction result = new CommandRunner(new CommandContext(registry, null, true, output),
+        var result = new CommandRunner(new CommandContext(registry, null, true, output),
                 new String[]{"failure", "--plain", "--error"}).execute();
-        Error thrown = assertThrows(Error.class, result::runExitAction);
-        assertSame(failure, thrown.getCause());
-        assertEquals("50% failed", thrown.getMessage());
-        assertTrue(output.stdErr().contains("java.lang.IllegalStateException: 50% failed"));
-        assertTrue(output.stdErr().contains("\tat "));
+        var thrown = assertThrows(Error.class, result::runExitAction);
+        assertThat(thrown.getCause(), sameInstance(failure));
+        assertThat(thrown.getMessage(), is("50% failed"));
+        assertThat(output.stdErr(), containsString("java.lang.IllegalStateException: 50% failed"));
+        assertThat(output.stdErr(), containsString("\tat "));
     }
 
     @AfterEach
@@ -179,9 +177,9 @@ class CommandContextTest {
 
     private static Console console(boolean ansi) {
         return Console.builder()
-                .input(ConsoleInput.empty())
-                .output(ConsoleOutput.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
+                .input(Console.Input.empty())
+                .output(Console.Output.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(Console.Output.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
     }
 

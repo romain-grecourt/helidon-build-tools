@@ -32,7 +32,6 @@ import io.helidon.build.common.Unchecked.CheckedRunnable;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -371,8 +370,8 @@ public final class CommandContext {
             Console source = console == null ? Console.current() : Console.detach(console);
             console = plain ? Console.builder()
                     .from(source)
-                    .output(ConsoleOutput.create(source.out().outputStream(), Ansi.plain()))
-                    .error(ConsoleOutput.create(source.err().outputStream(), Ansi.plain()))
+                    .output(Console.Output.create(source.out().outputStream(), Ansi.plain()))
+                    .error(Console.Output.create(source.err().outputStream(), Ansi.plain()))
                     .build() : source;
             logger = Logger.create(console.out().printStream(), console.err().printStream(), level, Logger.Formatter.global());
         }

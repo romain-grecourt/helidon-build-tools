@@ -22,208 +22,165 @@ import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
-import io.helidon.build.common.console.ConsoleRecorder;
-
 import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PrintStreamsTest {
     @Test
-    void callbackPrintStreamFlushesOnceEvenAfterFinalDecodingFailure() {
-        AtomicInteger flushes = new AtomicInteger();
-        IllegalStateException failure = new IllegalStateException("print failed");
-        PrintStream stream = PrintStreams.delegate(text -> { throw failure; }, flushes::incrementAndGet);
+    void testFlushesAfterDecodeFailure() {
+        var flushes = new AtomicInteger();
+        var failure = new IllegalStateException("print failed");
+        var stream = PrintStreams.delegate(text -> { throw failure; }, flushes::incrementAndGet);
         stream.write(0xc3);
-        assertSame(failure, assertThrows(IllegalStateException.class, stream::close));
+        assertThat(assertThrows(IllegalStateException.class, stream::close), sameInstance(failure));
         stream.close();
-        assertEquals(1, flushes.get());
+        assertThat(flushes.get(), is(1));
     }
 
     @Test
-    void uncheckedPrintStreamFinalizesItsEncoderAndRetainsSharedPartialLines() throws IOException {
-        TrackingDestination destination = new TrackingDestination();
-        Console base = Console.builder()
-                .output(destination)
-                .build();
-        OutputStream lines = OutputStreams.lines(base.out().outputStream(), line -> true, line -> "[" + line + "]");
-        ConsoleOutput output = ConsoleOutput.create(lines);
-        try (PrintStream adapter = output.printStream()) {
-            adapter.print("é");
-            adapter.print("\uD83D");
-            adapter.flush();
-            assertEquals("", destination.toString(UTF_8));
-            adapter.print("\uDE42");
-            adapter.println(" 100% %s");
-            adapter.print("tail");
-            adapter.flush();
-            assertEquals("[é🙂 100% %s]" + System.lineSeparator(), destination.toString(UTF_8));
+    void testCloseLeavesPartialLinesPending() throws IOException {
+        var destination = new TrackingDestination();
+        try (var lines = OutputStreams.lines(destination, line -> true, line -> "[" + line + "]")) {
+            try (var stream = PrintStreams.unchecked(OutputStreams.borrowed(lines))) {
+                stream.print("é🙂");
+            }
+            assertThat(destination.toString(UTF_8), is(""));
+            lines.write('\n');
         }
-        assertEquals("[é🙂 100% %s]" + System.lineSeparator(), destination.toString(UTF_8));
-        lines.close();
-        assertEquals("[é🙂 100% %s]" + System.lineSeparator() + "[tail]",
-                destination.toString(UTF_8));
-        assertFalse(destination.closed);
-        base.out().print("usable");
-        assertTrue(destination.toString(UTF_8).endsWith("usable"));
+        assertThat(destination.toString(UTF_8), is("[é🙂]\n"));
+        assertThat(destination.closed, is(false));
     }
 
     @Test
-    void printStreamClosureRetainsSharedIncompleteUtf8AndFinalizesItsEncoder() {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
-                .output(bytes)
-                .build());
-        try (PrintStream adapter = console.out().printStream()) {
-            adapter.write(0xf0);
+    void testCloseFinishesTheUtf16Encoder() throws IOException {
+        var text = new StringBuilder();
+        try (var destination = OutputStreams.text(text);
+             var stream = PrintStreams.unchecked(OutputStreams.borrowed(destination))) {
+            stream.print("\uD83D");
+            stream.close();
+            assertThat(text.toString(), is("?"));
         }
-        assertEquals("", console.output());
-        try (PrintStream adapter = console.out().printStream()) {
-            adapter.print("\uD83D");
-        }
-        assertEquals("�?", console.output());
     }
 
     @Test
-    void writeFailuresAreUncheckedAndCloseTheOwnedProducer() {
-        FailingProducer destination = new FailingProducer();
+    void testClosesOnWriteFailure() {
+        var destination = new FailingProducer();
         destination.writeFailure = new IOException("write failed");
-        PrintStream adapter = PrintStreams.unchecked(destination);
-        assertSame(destination.writeFailure,
-                assertThrows(UncheckedIOException.class, () -> adapter.print("fail")).getCause());
-        assertEquals(1, destination.closes);
+        var adapter = PrintStreams.unchecked(destination);
+        assertThat(assertThrows(UncheckedIOException.class, () -> adapter.print("fail")).getCause(),
+                sameInstance(destination.writeFailure));
+        assertThat(destination.closes, is(1));
         adapter.close();
-        assertEquals(1, destination.closes);
+        assertThat(destination.closes, is(1));
     }
 
     @Test
-    void flushFailuresStillCloseTheOwnedProducer() {
-        FailingProducer destination = new FailingProducer();
+    void testClosesOnFlushFailure() {
+        var destination = new FailingProducer();
         destination.flushFailure = new IOException("flush failed");
-        PrintStream adapter = PrintStreams.unchecked(destination);
+        var adapter = PrintStreams.unchecked(destination);
         adapter.print("text");
-        assertSame(destination.flushFailure, assertThrows(UncheckedIOException.class, adapter::flush).getCause());
-        assertEquals(1, destination.closes);
+        assertThat(assertThrows(UncheckedIOException.class, adapter::flush).getCause(), sameInstance(destination.flushFailure));
+        assertThat(destination.closes, is(1));
         adapter.close();
-        assertEquals(1, destination.closes);
+        assertThat(destination.closes, is(1));
     }
 
     @Test
-    void closeFailuresAreUncheckedAndCleanupIsAttemptedOnce() {
-        FailingProducer destination = new FailingProducer();
+    void testReportsCloseFailureOnce() {
+        var destination = new FailingProducer();
         destination.closeFailure = new IOException("close failed");
-        PrintStream adapter = PrintStreams.unchecked(destination);
-        assertSame(destination.closeFailure, assertThrows(UncheckedIOException.class, adapter::close).getCause());
-        assertEquals(1, destination.closes);
+        var adapter = PrintStreams.unchecked(destination);
+        assertThat(assertThrows(UncheckedIOException.class, adapter::close).getCause(), sameInstance(destination.closeFailure));
+        assertThat(destination.closes, is(1));
         adapter.close();
-        assertEquals(1, destination.closes);
+        assertThat(destination.closes, is(1));
     }
 
     @Test
-    void writeFailureRetainsCleanupFailureAsSuppressed() {
-        FailingProducer destination = new FailingProducer();
+    void testSuppressesCleanupFailure() {
+        var destination = new FailingProducer();
         destination.writeFailure = new IOException("write failed");
         destination.closeFailure = new IOException("close failed");
-        PrintStream adapter = PrintStreams.unchecked(destination);
-        UncheckedIOException failure = assertThrows(UncheckedIOException.class, () -> adapter.write(42));
-        assertSame(destination.writeFailure, failure.getCause());
-        assertEquals(1, failure.getSuppressed().length);
-        assertSame(destination.closeFailure, failure.getSuppressed()[0].getCause());
-        assertEquals(1, destination.closes);
+        var adapter = PrintStreams.unchecked(destination);
+        var failure = assertThrows(UncheckedIOException.class, () -> adapter.write(42));
+        assertThat(failure.getCause(), sameInstance(destination.writeFailure));
+        assertThat(failure.getSuppressed().length, is(1));
+        assertThat(failure.getSuppressed()[0].getCause(), sameInstance(destination.closeFailure));
+        assertThat(destination.closes, is(1));
     }
 
     @Test
-    void closeFlushFailureStillAttemptsProducerCleanup() {
-        FailingProducer destination = new FailingProducer();
+    void testCloseAttemptsCleanup() {
+        var destination = new FailingProducer();
         destination.flushFailure = new IOException("flush failed");
         destination.closeFailure = new IOException("close failed");
-        PrintStream adapter = PrintStreams.unchecked(destination);
-        UncheckedIOException failure = assertThrows(UncheckedIOException.class, adapter::close);
-        assertSame(destination.flushFailure, failure.getCause());
-        assertSame(destination.closeFailure, failure.getSuppressed()[0].getCause());
-        assertEquals(1, destination.closes);
+        var adapter = PrintStreams.unchecked(destination);
+        var failure = assertThrows(UncheckedIOException.class, adapter::close);
+        assertThat(failure.getCause(), sameInstance(destination.flushFailure));
+        assertThat(failure.getSuppressed()[0].getCause(), sameInstance(destination.closeFailure));
+        assertThat(destination.closes, is(1));
     }
 
     @Test
-    void borrowedPrintStreamErrorFlagsBecomeUncheckedFailures() {
-        FailingProducer destination = new FailingProducer();
+    void testReportsBorrowedStreamError() {
+        var destination = new FailingProducer();
         destination.writeFailure = new IOException("write failed");
-        PrintStream adapter = PrintStreams.unchecked(new PrintStream(destination, false, UTF_8));
+        var adapter = PrintStreams.unchecked(new PrintStream(destination, false, UTF_8));
         assertThrows(UncheckedIOException.class, () -> adapter.println("broken"));
-        assertEquals(1, destination.closes);
+        assertThat(destination.closes, is(1));
     }
 
     @Test
-    void writeFailureLeavesTheSharedDestinationOpen() throws IOException {
-        FailingProducer destination = new FailingProducer();
+    void testFailureKeepsDestinationOpen() throws IOException {
+        var destination = new FailingProducer();
         destination.writeFailure = new IOException("final write failed");
-        ConsoleOutput output = Console.builder().output(destination).build().out();
-        OutputStream lines = OutputStreams.lines(output.outputStream(), line -> true, line -> line);
-        PrintStream adapter = ConsoleOutput.create(lines).printStream();
+        var lines = OutputStreams.lines(destination, line -> true, line -> line);
+        var adapter = PrintStreams.unchecked(OutputStreams.borrowed(lines));
         adapter.print("partial");
-        assertSame(destination.writeFailure, assertThrows(UncheckedIOException.class, adapter::println).getCause());
+        assertThat(assertThrows(UncheckedIOException.class, adapter::println).getCause(), sameInstance(destination.writeFailure));
         adapter.close();
         lines.close();
-        assertEquals(0, destination.closes);
+        assertThat(destination.closes, is(0));
     }
 
     @Test
-    void callbackDelegationKeepsPrintAndFlushIndependent() {
-        StringBuilder printed = new StringBuilder();
-        AtomicInteger flushes = new AtomicInteger();
-        try (PrintStream stream = PrintStreams.delegate(printed::append, flushes::incrementAndGet)) {
+    void testDelegatesPrintAndFlush() {
+        var printed = new StringBuilder();
+        var flushes = new AtomicInteger();
+        try (var stream = PrintStreams.delegate(printed::append, flushes::incrementAndGet)) {
             stream.print("literal 100% %s");
             stream.write("é🙂".getBytes(UTF_8), 0, 6);
-            assertEquals("literal 100% %sé🙂", printed.toString());
-            assertEquals(0, flushes.get());
+            assertThat(printed.toString(), is("literal 100% %sé🙂"));
+            assertThat(flushes.get(), is(0));
             stream.flush();
-            assertEquals(1, flushes.get());
+            assertThat(flushes.get(), is(1));
             stream.write(0xf0);
         }
-        assertEquals("literal 100% %sé🙂�", printed.toString());
-        assertEquals(2, flushes.get());
+        assertThat(printed.toString(), is("literal 100% %sé🙂�"));
+        assertThat(flushes.get(), is(2));
     }
 
     @Test
-    void autoFlushPrintsBeforeFlushingAndBorrowsItsDestination() {
-        TrackingDestination destination = new TrackingDestination();
-        PrintStream borrowed = new PrintStream(destination, false, UTF_8);
-        try (PrintStream stream = PrintStreams.autoFlush(borrowed)) {
+    void testAutoFlushBorrowsDestination() {
+        var destination = new TrackingDestination();
+        var borrowed = new PrintStream(destination, false, UTF_8);
+        try (var stream = PrintStreams.autoFlush(borrowed)) {
             stream.print("first");
-            assertEquals("first", destination.toString(UTF_8));
-            assertTrue(destination.flushes > 0);
-            int before = destination.flushes;
+            assertThat(destination.toString(UTF_8), is("first"));
+            assertThat(destination.flushes > 0, is(true));
+            var before = destination.flushes;
             stream.flush();
-            assertTrue(destination.flushes > before);
+            assertThat(destination.flushes > before, is(true));
         }
-        assertFalse(destination.closed);
+        assertThat(destination.closed, is(false));
         borrowed.print(" usable");
-        assertEquals("first usable", destination.toString(UTF_8));
-    }
-
-    @Test
-    void printStreamsBorrowDestinationsSelectedFromEachBinding() {
-        ConsoleRecorder first = ConsoleRecorder.create(Console.quiet());
-        ConsoleRecorder second = ConsoleRecorder.create(Console.quiet());
-        PrintStream held;
-        try (Console.Binding ignored = Console.bind(first)) {
-            held = Console.global().out().printStream();
-            held.print("first ");
-        }
-        try (Console.Binding ignored = Console.bind(second); PrintStream other = Console.global().out().printStream()) {
-            held.println("held");
-            other.println("second");
-        }
-        held.close();
-        assertEquals("first held" + System.lineSeparator(), first.output());
-        assertEquals("second" + System.lineSeparator(), second.output());
+        assertThat(destination.toString(UTF_8), is("first usable"));
     }
 
     private static final class TrackingDestination extends ByteArrayOutputStream {

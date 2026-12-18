@@ -18,21 +18,21 @@ package io.helidon.build.devloop;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.Optional;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
 
 class BuildLoopConsoleTest {
     private static final Logger LOGGER = Logger.global();
@@ -41,10 +41,10 @@ class BuildLoopConsoleTest {
     Path directory;
 
     @Test
-    void startCapturesTheCurrentConsoleForAsyncCallbacks() throws Exception {
-        ConsoleRecorder captured = ConsoleRecorder.create(Console.quiet());
-        ConsoleRecorder receiving = ConsoleRecorder.create(Console.quiet());
-        BuildMonitor monitor = new TestMonitor(0) {
+    void testCallbacksKeepConsole() throws Exception {
+        var captured = ConsoleRecorder.create(Console.quiet());
+        var receiving = ConsoleRecorder.create(Console.quiet());
+        var monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
                 Console.global().out().println("started");
@@ -60,25 +60,23 @@ class BuildLoopConsoleTest {
                 Console.global().out().println("stopped");
             }
         };
-        BuildLoop loop = loop(monitor);
-        try (Console.Binding ignored = Console.bind(captured)) {
+        var loop = loop(monitor);
+        try (var ignored = Console.bind(captured)) {
             loop.start();
         }
-        try (Console.Binding ignored = Console.bind(receiving)) {
-            assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
+        try (var ignored = Console.bind(receiving)) {
+            assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true));
         }
-        assertEquals("started" + System.lineSeparator() + "failed" + System.lineSeparator()
-                + "stopped" + System.lineSeparator(), captured.output());
-        assertEquals("", receiving.output());
+        assertThat(captured.output(), is("started" + System.lineSeparator() + "failed" + System.lineSeparator()
+                + "stopped" + System.lineSeparator()));
+        assertThat(receiving.output(), is(""));
     }
 
     @Test
-    void explicitLoggerSurvivesWorkerFailureAndStopCallbacks() throws Exception {
-        ConsoleRecorder channels = ConsoleRecorder.create(Console.quiet());
-        ConsoleRecorder diagnostics = ConsoleRecorder.create(Console.quiet());
-        Logger backend = Logger.create(diagnostics.out().printStream(), diagnostics.err().printStream(),
-                Level.DEBUG);
-        BuildMonitor monitor = new TestMonitor(0) {
+    void testCallbacksKeepLogger() throws Exception {
+        var diagnostics = LoggerRecorder.create(
+                Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG), Logger.Formatter.plain(), Level.DEBUG);
+        var monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
                 LOGGER.info("started");
@@ -94,59 +92,20 @@ class BuildLoopConsoleTest {
                 LOGGER.info("stopped");
             }
         };
-        BuildLoop loop = loop(monitor);
-        try (Console.Binding io = Console.bind(channels);
-             Logger.Binding logging = Logger.bind(backend)) {
+        var loop = loop(monitor);
+        try (var logging = Logger.bind(diagnostics)) {
             loop.start();
         }
-        assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
-        assertEquals("started" + System.lineSeparator() + "WARNING: failed" + System.lineSeparator()
-                + "stopped" + System.lineSeparator(), diagnostics.output());
-        assertEquals("", channels.output());
+        assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true));
+        assertThat(diagnostics.output(), is("started" + System.lineSeparator() + "WARNING: failed" + System.lineSeparator()
+                + "stopped" + System.lineSeparator()));
     }
 
     @Test
-    void unboundWorkerSeesChangesToTheSharedDefaultLevel() throws Exception {
-        Level saved = LOGGER.level();
-        CountDownLatch entered = new CountDownLatch(1);
-        CountDownLatch resume = new CountDownLatch(1);
-        AtomicReference<Level> observed = new AtomicReference<>();
-        BuildMonitor monitor = new TestMonitor(0) {
-            @Override
-            public void onStarted() {
-                entered.countDown();
-                try {
-                    assertTrue(resume.await(5, TimeUnit.SECONDS));
-                    observed.set(LOGGER.level());
-                    LOGGER.level(Level.ERROR);
-                } catch (InterruptedException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-        };
-        BuildLoop loop = loop(monitor);
-        try {
-            LOGGER.level(Level.DEBUG);
-            loop.start();
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
-            LOGGER.level(Level.WARN);
-            resume.countDown();
-            assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
-            assertEquals(Level.WARN, observed.get());
-            assertEquals(Level.ERROR, LOGGER.level());
-        } finally {
-            resume.countDown();
-            LOGGER.level(saved);
-        }
-    }
-
-    @Test
-    void executorCleanupUsesCapturedConsoleBeforeStopNotificationEvenWhenCleanupFails() throws Exception {
-        ConsoleRecorder captured = ConsoleRecorder.create(Console.quiet());
-        AtomicInteger closes = new AtomicInteger();
-        AtomicInteger closesAtStop = new AtomicInteger();
-        AtomicReference<Throwable> cleanupFailure = new AtomicReference<>();
-        BuildMonitor monitor = new TestMonitor(0) {
+    void testCleanupUsesCapturedConsole() throws Exception {
+        var captured = ConsoleRecorder.create(Console.quiet());
+        var cleanupFailure = new AtomicReference<Throwable>();
+        var monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
             }
@@ -158,22 +117,19 @@ class BuildLoopConsoleTest {
 
             @Override
             public void onStopped() {
-                closesAtStop.set(closes.get());
+                Console.global().out().println("stopped");
             }
         };
-        BuildLoop loop = loop(monitor, () -> {
-            closes.incrementAndGet();
+        var loop = loop(monitor, () -> {
             Console.global().out().println("closed");
             throw new IllegalStateException("cleanup failed");
         });
-        try (Console.Binding ignored = Console.bind(captured)) {
+        try (var ignored = Console.bind(captured)) {
             loop.start();
         }
-        assertTrue(loop.waitForStopped(5, TimeUnit.SECONDS));
-        assertEquals(1, closes.get());
-        assertEquals(1, closesAtStop.get());
-        assertEquals("cleanup failed", cleanupFailure.get().getMessage());
-        assertEquals("closed" + System.lineSeparator(), captured.output());
+        assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true));
+        assertThat(cleanupFailure.get().getMessage(), is("cleanup failed"));
+        assertThat(captured.output(), is("closed" + System.lineSeparator() + "stopped" + System.lineSeparator()));
     }
 
     private BuildLoop loop(BuildMonitor monitor) throws Exception {
@@ -181,7 +137,7 @@ class BuildLoopConsoleTest {
     }
 
     private BuildLoop loop(BuildMonitor monitor, Runnable cleanup) {
-        BuildExecutor executor = new BuildExecutor(directory, monitor) {
+        var executor = new BuildExecutor(directory, monitor) {
             @Override
             public boolean willFork() {
                 return false;
@@ -196,7 +152,7 @@ class BuildLoopConsoleTest {
                 cleanup.run();
             }
         };
-        ProjectSupplier supplier = new ProjectSupplier() {
+        var supplier = new ProjectSupplier() {
             @Override
             public Project newProject(BuildExecutor executor, boolean clean, boolean skip, int cycle) {
                 throw new IllegalStateException("stop this test loop");

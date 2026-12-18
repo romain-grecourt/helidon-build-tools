@@ -23,12 +23,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
 import io.helidon.build.common.logging.Logger;
@@ -75,17 +72,17 @@ class ServicesMojoTest {
 
     @BeforeAll
     static void compileModules() throws IOException {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        var compiler = ToolProvider.getSystemJavaCompiler();
         assertThat("Tests require a JDK compiler", compiler, notNullValue());
-        for (String module : List.of("providers", "empty")) {
-            Path source = Path.of("src/test/resources/modules", module);
-            Path output = Files.createDirectories(compiled.resolve(module));
-            DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-            try (Stream<Path> paths = Files.walk(source);
-                 StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, null, null)) {
-                List<Path> sources = paths.filter(path -> path.toString().endsWith(".java"))
+        for (var module : List.of("providers", "empty")) {
+            var source = Path.of("src/test/resources/modules", module);
+            var output = Files.createDirectories(compiled.resolve(module));
+            var diagnostics = new DiagnosticCollector<JavaFileObject>();
+            try (var paths = Files.walk(source);
+                 var manager = compiler.getStandardFileManager(diagnostics, null, null)) {
+                var sources = paths.filter(path -> path.toString().endsWith(".java"))
                         .collect(Collectors.toList());
-                boolean success = compiler.getTask(null,
+                var success = compiler.getTask(null,
                                                    manager,
                                                    diagnostics,
                                                    List.of("--release", "11", "-d", output.toString()),
@@ -175,7 +172,7 @@ class ServicesMojoTest {
     @Test
     void testCleanNoSource() throws Exception {
         module("providers");
-        Map<String, String> target = Map.of("target.Service", "target.Provider\n");
+        var target = Map.of("target.Service", "target.Provider\n");
         writeRecords(targetServices, target);
         execute("clean", "jar", "Mode is");
         assertThat("Clean must not create source service directory", Files.exists(sourceServices), is(false));
@@ -220,21 +217,21 @@ class ServicesMojoTest {
 
     private static void writeRecords(Path path, Map<String, String> records) throws IOException {
         Files.createDirectories(path);
-        for (Map.Entry<String, String> record : records.entrySet()) {
+        for (var record : records.entrySet()) {
             Files.writeString(path.resolve(record.getKey()), record.getValue());
         }
     }
 
     private static void verifyRecords(Path path, Map<String, String> expected) throws IOException {
-        Set<String> names = Set.of();
+        var names = Set.<String>of();
         if (Files.isDirectory(path)) {
-            try (Stream<Path> files = Files.list(path)) {
+            try (var files = Files.list(path)) {
                 names = files.map(file -> file.getFileName().toString()).collect(Collectors.toSet());
             }
         }
         assertThat("Service file names in " + path, names, is(expected.keySet()));
-        for (Map.Entry<String, String> record : expected.entrySet()) {
-            Path file = path.resolve(record.getKey());
+        for (var record : expected.entrySet()) {
+            var file = path.resolve(record.getKey());
             assertThat("Service descriptor must be a file: " + file, Files.isRegularFile(file), is(true));
             assertThat("Service descriptor contents: " + file,
                        normalizeNewLines(Files.readString(file)), is(record.getValue()));
@@ -243,27 +240,27 @@ class ServicesMojoTest {
 
     private void module(String name) throws IOException {
         Files.createDirectories(directory.resolve("src/main/java"));
-        Path output = Files.createDirectories(directory.resolve("target/classes"));
+        var output = Files.createDirectories(directory.resolve("target/classes"));
         Files.copy(compiled.resolve(name).resolve("module-info.class"), output.resolve("module-info.class"));
     }
 
     private void execute(String mode, String packaging, String diagnostic) throws Exception {
-        ServicesMojo mojo = configuration.mojo(directory, mode, packaging);
-        LoggerRecorder recorder = LoggerRecorder.create(Logger.create(Level.ERROR), Logger.Formatter.global(), Level.DEBUG);
-        configuration.logger(mojo, recorder);
+        var recorder = LoggerRecorder.create(Logger.create(Level.ERROR), Logger.Formatter.plain(), Level.DEBUG);
+        configuration.logger(recorder);
+        var mojo = configuration.mojo(directory, mode, packaging);
         mojo.execute();
         assertThat("Services diagnostic", recorder.output(), containsString(diagnostic));
     }
 
     private void verifyFailure(String mode, String diagnostic) throws Exception {
-        ServicesMojo mojo = configuration.mojo(directory, mode, "jar");
-        MojoExecutionException error = assertThrows(MojoExecutionException.class, mojo::execute);
+        var mojo = configuration.mojo(directory, mode, "jar");
+        var error = assertThrows(MojoExecutionException.class, mojo::execute);
         assertThat("Services failure diagnostic", error.getMessage(), containsString(diagnostic));
     }
 
     private void verifyValidateFailure(Map<String, String> target, String diagnostic) throws Exception {
         module("providers");
-        Map<String, String> source = Map.of(RUNNABLE, FIRST + "\n" + SECOND + "\n", TOOL, TOOL_PROVIDER + "\n");
+        var source = Map.of(RUNNABLE, FIRST + "\n" + SECOND + "\n", TOOL, TOOL_PROVIDER + "\n");
         writeRecords(sourceServices, source);
         writeRecords(targetServices, target);
         verifyFailure("validate", diagnostic);
@@ -273,7 +270,7 @@ class ServicesMojoTest {
 
     private void verifyCleanFailure(String module, Map<String, String> source, String diagnostic) throws Exception {
         module(module);
-        Map<String, String> target = Map.of("target.Service", "target.Provider\n");
+        var target = Map.of("target.Service", "target.Provider\n");
         writeRecords(sourceServices, source);
         writeRecords(targetServices, target);
         verifyFailure("clean", diagnostic);
@@ -287,41 +284,41 @@ class ServicesMojoTest {
             super.setUp();
         }
 
-        void logger(ServicesMojo mojo, Logger logger) throws Exception {
-            setVariableValueToObject(mojo, "logger", logger);
+        void logger(Logger logger) {
+            getContainer().addComponent(logger, Logger.class, "default");
         }
 
         ServicesMojo mojo(Path directory, String mode, String packaging) throws Exception {
-            Model model = new Model();
+            var model = new Model();
             model.setModelVersion("4.0.0");
             model.setGroupId("it");
             model.setArtifactId("services-test");
             model.setVersion("1");
             model.setPackaging(packaging);
-            Build build = new Build();
+            var build = new Build();
             build.setDirectory(directory.resolve("target").toString());
             build.setSourceDirectory(directory.resolve("src/main/java").toString());
             build.setOutputDirectory(directory.resolve("target/classes").toString());
             model.setBuild(build);
-            Plugin plugin = new Plugin();
+            var plugin = new Plugin();
             plugin.setGroupId("io.helidon.build-tools");
             plugin.setArtifactId("helidon-services-plugin");
-            Xpp3Dom configuration = new Xpp3Dom("configuration");
-            Map<String, String> parameters = Map.of("mode", mode,
+            var configuration = new Xpp3Dom("configuration");
+            var parameters = Map.of("mode", mode,
                                                    "javaDirectory", build.getSourceDirectory(),
                                                    "targetDirectory", build.getOutputDirectory(),
                                                    "baseDir", directory.toString(),
                                                    "resourceDirectory", directory.resolve("src/main/resources").toString());
             parameters.forEach((name, value) -> {
-                Xpp3Dom parameter = new Xpp3Dom(name);
+                var parameter = new Xpp3Dom(name);
                 parameter.setValue(value);
                 configuration.addChild(parameter);
             });
             plugin.setConfiguration(configuration);
             build.addPlugin(plugin);
-            MavenProject project = new MavenProject(model);
+            var project = new MavenProject(model);
             project.setFile(directory.resolve("pom.xml").toFile());
-            ServicesMojo mojo = (ServicesMojo) lookupConfiguredMojo(newMavenSession(project), newMojoExecution("services"));
+            var mojo = (ServicesMojo) lookupConfiguredMojo(newMavenSession(project), newMojoExecution("services"));
             assertThat("Configured services Mojo", mojo, notNullValue());
             return mojo;
         }

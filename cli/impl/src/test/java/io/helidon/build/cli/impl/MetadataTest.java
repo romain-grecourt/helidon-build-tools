@@ -21,14 +21,10 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import io.helidon.build.archetype.engine.v1.ArchetypeCatalog;
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog.ArchetypeEntry;
 import io.helidon.build.cli.impl.TestMetadata.TestVersion;
-import io.helidon.build.common.ConfigProperties;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.console.Console;
@@ -85,8 +81,6 @@ class MetadataTest {
     static final String RC2_ZIP = VERSION_RC2 + File.separator + CLI_DATA_FILE_NAME;
     static final String RC2_ZIP_URI = VERSION_RC2 + "/" + CLI_DATA_FILE_NAME;
 
-    private static final Logger LOGGER = Logger.global();
-
     @BeforeEach
     void beforeEach() {
         Plugins.reset(false);
@@ -95,13 +89,13 @@ class MetadataTest {
     @Test
     void smokeTest() throws Metadata.UpdateFailed {
         // Setup with RC1 as default
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(DEFAULT_UPDATE_FREQUENCY, DEFAULT_UPDATE_FREQUENCY_UNITS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(DEFAULT_UPDATE_FREQUENCY, DEFAULT_UPDATE_FREQUENCY_UNITS);
 
-            MavenVersion defaultVersion = meta.defaultVersion();
+            var defaultVersion = meta.defaultVersion();
             assertThat(defaultVersion, is(toMavenVersion(VERSION_RC1)));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
 
             assertThat(logEntries, not(hasItem(
                     containsString("Updating metadata for Helidon version " + VERSION_RC1))));
@@ -122,7 +116,7 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Check properties. Should not perform update.
-            ConfigProperties props = meta.propertiesOf(defaultVersion);
+            var props = meta.propertiesOf(defaultVersion);
             assertThat(props, is(not(nullValue())));
             assertThat(props.keySet().isEmpty(), is(false));
             assertThat(props.property("build-tools.version"), is(VERSION_RC1));
@@ -138,11 +132,11 @@ class MetadataTest {
                     containsString("stale check"), containsString("is false"), containsString(RC1_LAST_UPDATE))));
 
             // Check catalog. Should not perform update.
-            ArchetypeCatalog catalog = meta.catalogOf(defaultVersion);
+            var catalog = meta.catalogOf(defaultVersion);
             assertThat(catalog, is(not(nullValue())));
             assertThat(catalog.entries().size(), is(2));
 
-            Map<String, ArchetypeEntry> entriesById = Maps.from(catalog.entries(), ArchetypeEntry::artifactId);
+            var entriesById = Maps.from(catalog.entries(), ArchetypeEntry::artifactId);
             assertThat(entriesById.size(), is(2));
             assertThat(entriesById.get(HELIDON_BARE_SE), is(notNullValue()));
             assertThat(entriesById.get(HELIDON_BARE_SE).name(), is("bare"));
@@ -155,7 +149,7 @@ class MetadataTest {
                     containsString("stale check"), containsString("is false"), containsString(RC1_LAST_UPDATE))));
 
             // Check archetype. Should not perform update.
-            Path archetypeJar = meta.archetypeV1Of(entriesById.get("helidon-bare-se"));
+            var archetypeJar = meta.archetypeV1Of(entriesById.get("helidon-bare-se"));
             assertThat(archetypeJar, is(not(nullValue())));
             assertThat(Files.exists(archetypeJar), is(true));
             assertThat(archetypeJar.getFileName().toString(), is("helidon-bare-se-2.0.0-RC1.jar"));
@@ -166,13 +160,13 @@ class MetadataTest {
                     containsString("stale check"), containsString("is false"), containsString(RC1_LAST_UPDATE))));
 
             // Check that more calls do not update
-            MavenVersion defaultVersion2 = meta.defaultVersion();
+            var defaultVersion2 = meta.defaultVersion();
             assertThat(defaultVersion2, is(defaultVersion));
 
-            ConfigProperties props2 = meta.propertiesOf(defaultVersion);
+            var props2 = meta.propertiesOf(defaultVersion);
             assertThat(props2, is(props));
 
-            ArchetypeCatalog catalog2 = meta.catalogOf(defaultVersion);
+            var catalog2 = meta.catalogOf(defaultVersion);
             assertThat(catalog2, is(catalog));
 
             logEntries = ctx.recorder.entries();
@@ -184,25 +178,25 @@ class MetadataTest {
 
             // Check the CLI plugin and CLI versions; the plugin should be the current build
             // version because the helidon version is pre CLI plugin
-            MavenVersion expectedCliPluginVersion = toMavenVersion(Config.buildVersion());
+            var expectedCliPluginVersion = toMavenVersion(Config.buildVersion());
 
-            MavenVersion cliVersion = meta.cliVersionOf(defaultVersion, false);
+            var cliVersion = meta.cliVersionOf(defaultVersion, false);
             assertThat(cliVersion, is(MAVEN_VERSION_RC1));
 
-            MavenVersion cliPluginVersion = meta.cliPluginVersion(defaultVersion, false);
+            var cliPluginVersion = meta.cliPluginVersion(defaultVersion, false);
             assertThat(cliPluginVersion, is(expectedCliPluginVersion));
         }
     }
 
     @Test
     void smokeTestRc2() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC2).start()) {
-            Metadata meta = ctx.metadata(24, TimeUnit.HOURS);
+        try (var ctx = new TestContext(RC2).start()) {
+            var meta = ctx.metadata(24, TimeUnit.HOURS);
 
             // Do the initial catalog request for RC2
             meta.catalogOf(VERSION_RC2);
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
 
             assertThat(logEntries, not(hasItem(
                     containsString("Looking up default Helidon version"))));
@@ -230,7 +224,7 @@ class MetadataTest {
                     containsString("stale check"), containsString("is false"), containsString(VERSIONS_FILE_NAME))));
 
             // Check properties. Should not perform update.
-            ConfigProperties props = meta.propertiesOf(VERSION_RC2);
+            var props = meta.propertiesOf(VERSION_RC2);
             assertThat(props, is(not(nullValue())));
             assertThat(props.keySet().isEmpty(), is(false));
             assertThat(props.property("build-tools.version"), is("2.0.0-RC2"));
@@ -244,10 +238,10 @@ class MetadataTest {
                     containsString(RC2_LAST_UPDATE))));
 
             // Check catalog again. Should not perform update.
-            ArchetypeCatalog catalog = meta.catalogOf(VERSION_RC2);
+            var catalog = meta.catalogOf(VERSION_RC2);
             assertThat(catalog, is(not(nullValue())));
 
-            Map<String, ArchetypeEntry> entries = Maps.from(catalog.entries(), ArchetypeEntry::artifactId);
+            var entries = Maps.from(catalog.entries(), ArchetypeEntry::artifactId);
             assertThat(entries.size() >= 2, is(true));
             assertThat(entries.get(HELIDON_BARE_SE), is(notNullValue()));
             assertThat(entries.get(HELIDON_BARE_SE).name(), is("bare"));
@@ -260,7 +254,7 @@ class MetadataTest {
                     containsString("stale check"), containsString("is false"), containsString(RC2_LAST_UPDATE))));
 
             // Check archetype. Should not perform update.
-            Path archetypeJar = meta.archetypeV1Of(entries.get("helidon-bare-se"));
+            var archetypeJar = meta.archetypeV1Of(entries.get("helidon-bare-se"));
             assertThat(archetypeJar, is(not(nullValue())));
             assertThat(Files.exists(archetypeJar), is(true));
             assertThat(archetypeJar.getFileName().toString(), is("helidon-bare-se-2.0.0-RC2.jar"));
@@ -271,10 +265,10 @@ class MetadataTest {
                     containsString("stale check"), containsString("is false"), containsString(RC2_LAST_UPDATE))));
 
             // Check that more calls do not update
-            ConfigProperties props2 = meta.propertiesOf(VERSION_RC2);
+            var props2 = meta.propertiesOf(VERSION_RC2);
             assertThat(props2, is(props));
 
-            ArchetypeCatalog catalog2 = meta.catalogOf(VERSION_RC2);
+            var catalog2 = meta.catalogOf(VERSION_RC2);
             assertThat(catalog2, is(catalog));
 
             logEntries = ctx.recorder.entries();
@@ -287,20 +281,20 @@ class MetadataTest {
 
     @Test
     void testCheckForCliUpdate() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC2).start()) {
-            Metadata meta = ctx.metadata(DEFAULT_UPDATE_FREQUENCY, DEFAULT_UPDATE_FREQUENCY_UNITS);
+        try (var ctx = new TestContext(RC2).start()) {
+            var meta = ctx.metadata(DEFAULT_UPDATE_FREQUENCY, DEFAULT_UPDATE_FREQUENCY_UNITS);
 
             // Simulate different cli versions
-            MavenVersion cliVersionRc1 = MAVEN_VERSION_RC1;
-            MavenVersion cliVersionRc2 = MAVEN_VERSION_RC2;
-            MavenVersion cliVersionRc2Updated = toMavenVersion("2.0.0");
+            var cliVersionRc1 = MAVEN_VERSION_RC1;
+            var cliVersionRc2 = MAVEN_VERSION_RC2;
+            var cliVersionRc2Updated = toMavenVersion("2.0.0");
 
             assertThat(meta.checkForCliUpdate(cliVersionRc2, false).isPresent(), is(false));
             assertThat(meta.checkForCliUpdate(cliVersionRc1, false).isPresent(), is(true));
             assertThat(meta.checkForCliUpdate(cliVersionRc1, false).orElseThrow(), is(cliVersionRc2));
 
             // Now change the metadata for RC2 such that the cli version returned is newer
-            byte[] data = readCliDataFile(VERSION_RC2 + "-updated" + File.separator + CLI_DATA_FILE_NAME);
+            var data = readCliDataFile(VERSION_RC2 + "-updated" + File.separator + CLI_DATA_FILE_NAME);
             ctx.server.setupCliData(RC2, data);
 
             // Make sure it doesn't update now, since the update period has not expired
@@ -316,8 +310,8 @@ class MetadataTest {
 
     @Test
     void testCliPluginVersion() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC2).start()) {
-            Metadata meta = ctx.metadata(0, TimeUnit.SECONDS);
+        try (var ctx = new TestContext(RC2).start()) {
+            var meta = ctx.metadata(0, TimeUnit.SECONDS);
 
             // Helidon Version   metadata.properties
             // ---------------   -------------------
@@ -325,22 +319,22 @@ class MetadataTest {
             // 2.0.2             cli.latest.plugin.version=2.0.3
             // 2.0.3             cli.latest.plugin.version=2.2.0, cli.2.1.0.plugin.version=2.0.9, cli.2.0.3.plugin.version=2.0.3
 
-            MavenVersion helidon201 = toMavenVersion("2.0.1");
-            MavenVersion helidon202 = toMavenVersion("2.0.2");
-            MavenVersion helidon203 = toMavenVersion("2.0.3");
+            var helidon201 = toMavenVersion("2.0.1");
+            var helidon202 = toMavenVersion("2.0.2");
+            var helidon203 = toMavenVersion("2.0.3");
 
-            MavenVersion cli203 = toMavenVersion("2.0.3");
-            MavenVersion cli204 = toMavenVersion("2.0.4");
-            MavenVersion cli205 = toMavenVersion("2.0.5");
-            MavenVersion cli210 = toMavenVersion("2.1.0");
-            MavenVersion cli211 = toMavenVersion("2.1.1");
-            MavenVersion cli212 = toMavenVersion("2.1.2");
-            MavenVersion cli220 = toMavenVersion("2.2.0");
-            MavenVersion cli221 = toMavenVersion("2.2.1");
+            var cli203 = toMavenVersion("2.0.3");
+            var cli204 = toMavenVersion("2.0.4");
+            var cli205 = toMavenVersion("2.0.5");
+            var cli210 = toMavenVersion("2.1.0");
+            var cli211 = toMavenVersion("2.1.1");
+            var cli212 = toMavenVersion("2.1.2");
+            var cli220 = toMavenVersion("2.2.0");
+            var cli221 = toMavenVersion("2.2.1");
 
-            MavenVersion plugin203 = toMavenVersion("2.0.3");
-            MavenVersion plugin209 = toMavenVersion("2.0.9");
-            MavenVersion plugin220 = toMavenVersion("2.2.0");
+            var plugin203 = toMavenVersion("2.0.3");
+            var plugin209 = toMavenVersion("2.0.9");
+            var plugin220 = toMavenVersion("2.2.0");
 
             // Ensure that CLI plugin version for Helidon 2.0.1 is cliVersion with all CLI versions
             assertThat(meta.cliPluginVersion(helidon201, cli203, false), is(cli203));
@@ -376,16 +370,16 @@ class MetadataTest {
 
     @Test
     void testReleaseNotes() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(0, TimeUnit.SECONDS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(0, TimeUnit.SECONDS);
 
-            MavenVersion helidonVersion = MAVEN_VERSION_RC2;
+            var helidonVersion = MAVEN_VERSION_RC2;
 
             // Check from M1
-            Map<MavenVersion, String> notes = meta.cliReleaseNotesOf(helidonVersion, toMavenVersion("2.0.0-M1"));
+            var notes = meta.cliReleaseNotesOf(helidonVersion, toMavenVersion("2.0.0-M1"));
             assertThat(notes, is(not(nullValue())));
 
-            List<MavenVersion> keys = new ArrayList<>(notes.keySet());
+            var keys = new ArrayList<MavenVersion>(notes.keySet());
             assertThat(keys.size(), is(4));
             assertThat(keys.get(0), is(toMavenVersion("2.0.0-RC2")));
             assertThat(keys.get(1), is(toMavenVersion("2.0.0-RC1")));
@@ -413,13 +407,13 @@ class MetadataTest {
 
     @Test
     void testDefaultVersionUpdatesAfterDelay() throws Metadata.UpdateFailed, InterruptedException {
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(1, TimeUnit.SECONDS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(1, TimeUnit.SECONDS);
 
-            MavenVersion defaultVersion = meta.defaultVersion();
+            var defaultVersion = meta.defaultVersion();
             assertThat(defaultVersion, is(toMavenVersion(VERSION_RC1)));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
 
             assertThat(logEntries, not(hasItem(
                     containsString("Updating metadata for Helidon version " + VERSION_RC1))));
@@ -440,7 +434,6 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Wait 1.25 seconds and check version. Should perform update.
-            LOGGER.info("sleeping 1.25 seconds before recheck");
             Thread.sleep(1250);
             assertThat(meta.defaultVersion(), is(defaultVersion));
 
@@ -457,13 +450,13 @@ class MetadataTest {
 
     @Test
     void testPropertiesUpdatesAfterDelay() throws Metadata.UpdateFailed, InterruptedException {
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(1, TimeUnit.SECONDS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(1, TimeUnit.SECONDS);
 
-            MavenVersion defaultVersion = meta.defaultVersion();
+            var defaultVersion = meta.defaultVersion();
             assertThat(defaultVersion, is(toMavenVersion(VERSION_RC1)));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
 
             assertThat(logEntries, not(hasItem(
                     containsString("Updating metadata for Helidon version " + VERSION_RC1))));
@@ -484,10 +477,9 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Wait 1.25 seconds and check properties. Should perform update.
-            LOGGER.info("sleeping 1.25 seconds before recheck");
             Thread.sleep(1250);
 
-            ConfigProperties props = meta.propertiesOf(defaultVersion);
+            var props = meta.propertiesOf(defaultVersion);
             assertThat(props, is(not(nullValue())));
 
             logEntries = ctx.recorder.entries();
@@ -505,13 +497,13 @@ class MetadataTest {
 
     @Test
     void testCatalogUpdatesAfterDelay() throws Metadata.UpdateFailed, InterruptedException {
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(1, TimeUnit.SECONDS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(1, TimeUnit.SECONDS);
 
-            MavenVersion defaultVersion = meta.defaultVersion();
+            var defaultVersion = meta.defaultVersion();
             assertThat(defaultVersion, is(toMavenVersion(VERSION_RC1)));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
             assertThat(logEntries, not(hasItem(
                     containsString("Updating metadata for Helidon version " + VERSION_RC1))));
 
@@ -531,10 +523,9 @@ class MetadataTest {
                     allOf(containsString("wrote"), containsString(VERSIONS_FILE_NAME))));
 
             // Wait 1.25 seconds and check catalog. Should perform update.
-            LOGGER.info("sleeping 1.25 seconds before recheck");
             Thread.sleep(1250);
 
-            ArchetypeCatalog catalog = meta.catalogOf(defaultVersion);
+            var catalog = meta.catalogOf(defaultVersion);
             assertThat(catalog, is(not(nullValue())));
 
             logEntries = ctx.recorder.entries();
@@ -553,13 +544,13 @@ class MetadataTest {
 
     @Test
     void testZipIsNotDownloadedWhenEtagMatches() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(0, TimeUnit.NANOSECONDS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(0, TimeUnit.NANOSECONDS);
 
-            MavenVersion defaultVersion = meta.defaultVersion();
+            var defaultVersion = meta.defaultVersion();
             assertThat(defaultVersion, is(toMavenVersion(VERSION_RC1)));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
             assertThat(logEntries, not(hasItem(
                     containsString("Updating metadata for Helidon version " + VERSION_RC1))));
 
@@ -580,7 +571,7 @@ class MetadataTest {
 
             // Now get the properties again and make sure we skip the zip download but still
             // updated the version
-            ConfigProperties props = meta.propertiesOf(defaultVersion);
+            var props = meta.propertiesOf(defaultVersion);
             assertThat(props, is(not(nullValue())));
 
             logEntries = ctx.recorder.entries();
@@ -595,13 +586,13 @@ class MetadataTest {
 
     @Test
     void testUpdateWhenDefaultChanges() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC2).start()) {
-            Metadata meta = ctx.metadata(0, TimeUnit.NANOSECONDS);
+        try (var ctx = new TestContext(RC2).start()) {
+            var meta = ctx.metadata(0, TimeUnit.NANOSECONDS);
 
-            MavenVersion defaultVersion = meta.defaultVersion();
+            var defaultVersion = meta.defaultVersion();
             assertThat(defaultVersion, is(toMavenVersion(VERSION_RC2)));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
             assertThat(logEntries, not(hasItem(
                     containsString("Updating metadata for Helidon version " + VERSION_RC2))));
 
@@ -622,7 +613,7 @@ class MetadataTest {
 
             // Now get the properties again and make sure we skip the zip download but still updated the default version.
             // Note that the update is forced here because we used a zero frequency.
-            ConfigProperties props = meta.propertiesOf(defaultVersion);
+            var props = meta.propertiesOf(defaultVersion);
             assertThat(props, is(not(nullValue())));
 
             logEntries = ctx.recorder.entries();
@@ -666,13 +657,13 @@ class MetadataTest {
 
     @Test
     void testCatalogUpdatesWhenUnseenVersionRequested() throws Metadata.UpdateFailed {
-        try (TestContext ctx = new TestContext(RC1).start()) {
-            Metadata meta = ctx.metadata(DEFAULT_UPDATE_FREQUENCY, DEFAULT_UPDATE_FREQUENCY_UNITS);
+        try (var ctx = new TestContext(RC1).start()) {
+            var meta = ctx.metadata(DEFAULT_UPDATE_FREQUENCY, DEFAULT_UPDATE_FREQUENCY_UNITS);
 
-            ArchetypeCatalog catalog = meta.catalogOf(VERSION_RC2);
+            var catalog = meta.catalogOf(VERSION_RC2);
             assertThat(catalog, is(not(nullValue())));
 
-            List<String> logEntries = ctx.recorder.entries();
+            var logEntries = ctx.recorder.entries();
             assertThat(logEntries, not(hasItem(
                     containsString("Looking up default Helidon version"))));
 
@@ -703,7 +694,7 @@ class MetadataTest {
             assertThat(logEntries, hasItem(
                     allOf(containsString("stale check"), containsString("is false"), containsString(RC2_LAST_UPDATE))));
 
-            ConfigProperties props = meta.propertiesOf(VERSION_RC2);
+            var props = meta.propertiesOf(VERSION_RC2);
             assertThat(props, is(not(nullValue())));
 
             logEntries = ctx.recorder.entries();
@@ -747,9 +738,7 @@ class MetadataTest {
                     .updateFrequency(frequency)
                     .updateFrequencyUnits(frequencyUnit)
                     .debugPlugin(true)
-                    .pluginStdOut(Console.builder()
-                            .output(PrintStreams.accept(STDOUT, recorder::addEntry))
-                            .build().out())
+                    .pluginStdOut(Console.Output.create(PrintStreams.accept(STDOUT, recorder::addEntry)))
                     .build();
         }
 
@@ -757,7 +746,7 @@ class MetadataTest {
         public void close() {
             server.stop();
             logging.close();
-            UserConfig config = THREAD_LOCAL.get().pop();
+            var config = THREAD_LOCAL.get().pop();
             Config.setUserConfig(config);
             Config.setUserHome(config.homeDir());
         }

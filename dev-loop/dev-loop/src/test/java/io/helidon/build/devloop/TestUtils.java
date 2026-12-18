@@ -24,7 +24,8 @@ import io.helidon.build.devloop.maven.DefaultProjectSupplier;
 import io.helidon.build.devloop.maven.EmbeddedMavenExecutor;
 import io.helidon.build.devloop.maven.ForkedMavenExecutor;
 
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
 
 /**
  * Class TestUtils.
@@ -73,10 +74,11 @@ class TestUtils {
     static <T extends BuildMonitor> T run(BuildLoop loop, int maxWaitSeconds) throws InterruptedException {
         loop.start();
         LOGGER.info("Waiting up to %d seconds for build loop completion", maxWaitSeconds);
-        if (!loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS)) {
+        var stopped = loop.waitForStopped(maxWaitSeconds, TimeUnit.SECONDS);
+        if (!stopped) {
             loop.stop(0L);
-            fail("Timeout");
         }
+        assertThat("build loop stopped within the timeout", stopped, is(true));
         return (T) loop.monitor();
     }
 }

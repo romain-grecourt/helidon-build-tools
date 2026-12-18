@@ -15,7 +15,6 @@
  */
 package io.helidon.build.common.ansi;
 
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -27,7 +26,6 @@ public final class AnsiState {
      */
     public static final String PROPERTY = "io.helidon.build.ansi";
 
-    private static final String LEGACY_PROPERTY = "jansi.force";
     private static final AtomicInteger ANSI = new AtomicInteger();
 
     private AnsiState() {
@@ -62,7 +60,7 @@ public final class AnsiState {
     public static boolean enabled() {
         int state = ANSI.get();
         if (state == 0) {
-            boolean resolved = "true".equalsIgnoreCase(System.getProperty(LEGACY_PROPERTY));
+            boolean resolved = "true".equalsIgnoreCase(System.getProperty("jansi.force"));
             if (!resolved) {
                 String configured = System.getProperty(PROPERTY);
                 resolved = "true".equalsIgnoreCase(configured);
@@ -79,15 +77,5 @@ public final class AnsiState {
             state = currentState == 0 ? configuredState : currentState;
         }
         return state == 1;
-    }
-
-    /**
-     * Create JVM arguments that apply the resolved ANSI mode in a child process.
-     *
-     * @param enabled effective ANSI mode
-     * @return property arguments
-     */
-    public static List<String> childArguments(boolean enabled) {
-        return List.of("-D" + PROPERTY + "=" + enabled, "-D" + LEGACY_PROPERTY + "=" + enabled);
     }
 }

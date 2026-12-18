@@ -18,7 +18,6 @@ package io.helidon.build.common.ansi;
 import java.util.List;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * ANSI demo.
@@ -58,11 +57,11 @@ public final class AnsiDemo {
     }
 
     private static void printTable(Console console, List<String> names, boolean background) {
-        String header = background ? "Background Color" : "Text Color";
-        String example = " Example 1234 !@#$% ";
-        String rowFormat = "│ %-19s│ %22s │ %22s │ %22s │ %22s │";
+        var header = background ? "Background Color" : "Text Color";
+        var example = " Example 1234 !@#$% ";
+        var rowFormat = "│ %-19s│ %22s │ %22s │ %22s │ %22s │";
 
-        ConsoleOutput out = console.out();
+        var out = console.out();
         out.renderLine("┌────────────────────┬──────────────────────┬──────────────────────"
                            + "┬──────────────────────┬──────────────────────┐");
         out.render("│ %-19s│        Plain         │        Italic        │         Bold         "
@@ -70,31 +69,31 @@ public final class AnsiDemo {
         out.render("├────────────────────┼──────────────────────┼──────────────────────"
                            + "┼──────────────────────┼──────────────────────┤");
 
-        names.forEach(name -> {
-            String textColor = background ? "default" : name;
-            String backgroundColor = background ? name : "bg_default";
-            String textColorBright = background ? textColor : textColor + "!";
-            String backgroundColorBright = background ? backgroundColor + "!" : backgroundColor;
+        for (var name : names) {
+            var textColor = background ? "default" : name;
+            var backgroundColor = background ? name : "bg_default";
+            var textColorBright = background ? textColor : textColor + "!";
+            var backgroundColorBright = background ? backgroundColor + "!" : backgroundColor;
 
-            String plain = style(backgroundColor, textColor, "", example);
-            String italic = style(backgroundColor, textColor, "italic", example);
-            String bold = style(backgroundColor, textColor, "bold", example);
-            String italicBold = style(backgroundColor, textColor, "ITALIC", example);
-            String plainBright = style(backgroundColorBright, textColorBright, "", example);
-            String italicBright = style(backgroundColorBright, textColorBright, "italic", example);
-            String boldBright = style(backgroundColorBright, textColorBright, "bold", example);
-            String italicBoldBright = style(backgroundColorBright, textColorBright, "ITALIC", example);
+            var plain = style(backgroundColor, textColor, "", example);
+            var italic = style(backgroundColor, textColor, "italic", example);
+            var bold = style(backgroundColor, textColor, "bold", example);
+            var italicBold = style(backgroundColor, textColor, "ITALIC", example);
+            var plainBright = style(backgroundColorBright, textColorBright, "", example);
+            var italicBright = style(backgroundColorBright, textColorBright, "italic", example);
+            var boldBright = style(backgroundColorBright, textColorBright, "bold", example);
+            var italicBoldBright = style(backgroundColorBright, textColorBright, "ITALIC", example);
 
             out.render(rowFormat + "%n", name, pad(plain), pad(italic), pad(bold), pad(italicBold));
             out.render(rowFormat + "%n",
-                       name + "!", pad(plainBright), pad(italicBright), pad(boldBright), pad(italicBoldBright));
-        });
+                    name + "!", pad(plainBright), pad(italicBright), pad(boldBright), pad(italicBoldBright));
+        }
         out.renderLine("└────────────────────┴──────────────────────┴──────────────────────"
                             + "┴──────────────────────┴──────────────────────┘");
     }
 
     private static String style(String background, String foreground, String modifier, String example) {
-        String modifiers = modifier.isEmpty() ? "" : "," + modifier;
+        var modifiers = modifier.isEmpty() ? "" : "," + modifier;
         return "$(" + background + "," + foreground + modifiers + " " + example + ")";
     }
 

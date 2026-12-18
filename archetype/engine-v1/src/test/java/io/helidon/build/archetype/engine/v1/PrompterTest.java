@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
 
 import org.junit.jupiter.api.Test;
 
@@ -35,35 +34,35 @@ class PrompterTest {
 
     @Test
     void testPromptWithDefaultAnswer() {
-        String result = prompter("\n").prompt("Enter your name", "defaultName");
+        var result = prompter("\n").prompt("Enter your name", "defaultName");
         assertThat(result, is("defaultName"));
     }
 
     @Test
     void testPromptWithValidator() {
         Predicate<String> validator = s -> s.equals("validInput");
-        String result = prompter("validInput\n").prompt("Enter valid input", null, validator);
+        var result = prompter("validInput\n").prompt("Enter valid input", null, validator);
         assertThat(result, is("validInput"));
     }
 
     @Test
     void testPromptSelection() {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        List<String> options = List.of("Option 1", "Option 2", "Option 3");
-        int result = prompter("2\n", output).prompt("Choose an option", options, 0);
+        var output = new ByteArrayOutputStream();
+        var options = List.of("Option 1", "Option 2", "Option 3");
+        var result = prompter("2\n", output).prompt("Choose an option", options, 0);
         assertThat(result, is(1));
         assertThat(output.toString(UTF_8), containsString("  (1) Option 1 "));
     }
 
     @Test
     void testPromptYesNo() {
-        boolean result = prompter("y\n").promptYesNo("Do you agree?", false);
+        var result = prompter("y\n").promptYesNo("Do you agree?", false);
         assertThat(result, is(true));
     }
 
     @Test
     void testPromptsShareReader() {
-        Prompter prompter = prompter("first\nsecond\n");
+        var prompter = prompter("first\nsecond\n");
         assertThat(prompter.prompt("First", null), is("first"));
         assertThat(prompter.prompt("Second", null), is("second"));
     }
@@ -73,9 +72,9 @@ class PrompterTest {
     }
 
     private static Prompter prompter(String input, ByteArrayOutputStream output) {
-        PrintStream stream = new PrintStream(output, false, UTF_8);
+        var stream = new PrintStream(output, false, UTF_8);
         return new Prompter(Console.builder()
-                .input(ConsoleInput.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
+                .input(Console.Input.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
                 .output(stream)
                 .error(stream)
                 .build());

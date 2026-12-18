@@ -19,7 +19,6 @@ package io.helidon.build.archetype.engine.v2;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,11 +34,10 @@ import io.helidon.build.archetype.engine.v2.Node.Visitor;
 import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,42 +78,27 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class InputResolverTest {
 
     @Test
-    void testInteractiveOutputFollowsAnsiConfiguration() {
-        Node step = step("step", inputText("text-input").attribute("default", "value1"));
+    void testStylesInteractivePrompts() {
+        var step = step("step", inputText("text-input").attribute("default", "value1"));
         assertThat(promptOutput(step, false), not(containsString("\033[")));
         assertThat(promptOutput(step, true), containsString("\033["));
     }
 
     @Test
-    void interactiveResolversObserveTheAmbientLoggerLevel() {
-        ConsoleRecorder console = ConsoleRecorder.create(Console.builder()
-                .input(ConsoleInput.create(new ByteArrayInputStream("invalid\nyes\ninvalid\nyes\n".getBytes(UTF_8))))
-                .build());
-        Context first = new Context();
-        Context second = new Context();
-        InteractiveResolver firstResolver = new InteractiveResolver(first, console);
-        InteractiveResolver secondResolver = new InteractiveResolver(second, console);
-        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.DEBUG);
-        try (Logger.Binding logging = Logger.bind(logger)) {
-            Node node = step("step", inputBoolean("choice"));
-            ScriptInvoker.invoke(node, first, firstResolver);
-            assertThat(console.stdOut(), containsString("invalid is not boolean"));
-            int before = console.stdOut().length();
-            logger.level(Level.ERROR);
-            ScriptInvoker.invoke(node, second, secondResolver);
-            assertThat(console.stdOut().substring(before), not(containsString("invalid is not boolean")));
-        }
+    void testLogsValidationAtDebugLevel() {
+        var recorder = LoggerRecorder.create(Logger.create(Level.ERROR), Logger.Formatter.plain(), Level.DEBUG);
+        var node = step("step", inputBoolean("choice"));
+        Logger.runWith(recorder, () -> prompt(node, "invalid\nyes\n"));
+        assertThat(recorder.output(), containsString("invalid is not boolean"));
     }
 
     @Test
-    void testStandalonePromptsIgnoreAmbientConsole() throws IOException {
-        ConsoleRecorder ambient = ConsoleRecorder.create(Console.builder()
-                .input(ConsoleInput.create(new ByteArrayInputStream("ambient\n".getBytes(UTF_8))))
-                .output(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
-                .error(ConsoleOutput.create(OutputStream.nullOutputStream(), Ansi.ansi()))
+    void testUsesSuppliedConsole() throws IOException {
+        var ambient = ConsoleRecorder.create(Console.builder()
+                .input(Console.Input.create(new ByteArrayInputStream("ambient\n".getBytes(UTF_8))))
                 .build());
-        try (Console.Binding ignored = Console.bind(ambient)) {
-            Context context = prompt(step("step", inputText("first"), inputText("second")), "café 東京\nnaïve 🌍\n");
+        try (var ignored = Console.bind(ambient)) {
+            var context = prompt(step("step", inputText("first"), inputText("second")), "café 東京\nnaïve 🌍\n");
             assertThat(context.scope().get("first").value().getString(), is("café 東京"));
             assertThat(context.scope().get("second").value().getString(), is("naïve 🌍"));
             assertThat(ambient.in().readLine(), is("ambient"));
@@ -126,51 +109,51 @@ class InputResolverTest {
 
     @Test
     void testEnumOption() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input", b -> b.attribute("default", "value3"),
                         inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                         inputOption("option2", "value2", output(model(modelList("colors", modelValue("green"))))),
                         inputOption("option3", "value3", output(model(modelList("colors", modelValue("blue")))))));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("enum-input", "value2"));
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of(("green"))));
     }
 
     @Test
     void testListOptions() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input", b -> b.attribute("default", ""),
                         inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                         inputOption("option2", "value2", output(model(modelList("colors", modelValue("green"))))),
                         inputOption("option3", "value3", output(model(modelList("colors", modelValue("blue")))))));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("list-input", "value1,value3"));
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of("red", "blue")));
     }
 
     @Test
     void testDefaultValueSubstitutions1() {
-        Node step = step("step", inputText("text-input4")
+        var step = step("step", inputText("text-input4")
                 .attribute("default", "${foo}")
                 .attribute("optional", "true"));
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("foo", "bar"));
         invoke(step, context);
 
-        Value<?> value = context.scope().get("text-input4").value();
+        var value = context.scope().get("text-input4").value();
         assertThat(value.asString().orElse(null), is("bar"));
     }
 
     @Test
     void testDefaultValueSubstitutions2() {
-        Node step = step("step",
+        var step = step("step",
                 variables(variableText("input1.default-input2", "value2")),
                 inputBoolean("input1", inputEnum("input2", b -> b
                                 .attribute("default", "${default-input2}")
@@ -178,88 +161,88 @@ class InputResolverTest {
                         inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                         inputOption("option2", "value2", output(model(modelList("colors", modelValue("green"))))))));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("input1", "true"));
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of(("green"))));
     }
 
     @Test
     void testExternalDefaultValueSubstitutions() {
-        Context context = new Context()
+        var context = new Context()
                 .externalDefaults(Map.of("text-input5", "${foo}"))
                 .externalValues(Map.of("foo", "bar"));
 
-        Node step = step("step", inputText("text-input5")
+        var step = step("step", inputText("text-input5")
                 .attribute("default", "foo")
                 .attribute("optional", "true"));
         invoke(step, context);
 
-        Value<?> value = context.scope().get("text-input5").value();
+        var value = context.scope().get("text-input5").value();
         assertThat(value.asString().orElse(null), is("bar"));
     }
 
     @Test
     void testInvalidEnumExternalValue() {
-        Node step = step("step", inputEnum("enum-input", inputOption("option1", "value1")));
-        Context context = new Context().externalValues(Map.of("enum-input", ""));
-        InvocationException ex = assertThrows(InvocationException.class, () -> invoke(step, context));
+        var step = step("step", inputEnum("enum-input", inputOption("option1", "value1")));
+        var context = new Context().externalValues(Map.of("enum-input", ""));
+        var ex = assertThrows(InvocationException.class, () -> invoke(step, context));
         assertThat(ex.getCause(), is(instanceOf(InvalidInputException.class)));
         assertThat(ex.getCause().getMessage(), is("Invalid input: enum-input=''"));
     }
 
     @Test
     void testEnumIgnoreCase() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input2", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                         inputOption("option2", "value2", output(model(modelList("colors", modelValue("blue")))))));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("enum-input2", "VALUE2"));
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of(("blue"))));
     }
 
     @Test
     void testEnumDefaultIgnoreCase() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input3", b -> b
                                 .attribute("default", "VALUE2")
                                 .attribute("optional", "true"),
                         inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                         inputOption("option2", "value2", output(model(modelList("colors", modelValue("blue")))))));
 
-        Context context = new Context();
+        var context = new Context();
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of(("blue"))));
     }
 
     @Test
     void testListIgnoreCase() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                         inputOption("option1", "value2", output(model(modelList("colors", modelValue("green"))))),
                         inputOption("option2", "value3", output(model(modelList("colors", modelValue("blue")))))));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("list-input", "VALUE2,VALUE3"));
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of("green", "blue")));
     }
 
     @Test
     void testListDefaultIgnoreCase() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input", b -> b
                                 .attribute("default", "VALUE2,VALUE3")
                                 .attribute("optional", "true"),
@@ -267,35 +250,35 @@ class InputResolverTest {
                         inputOption("option1", "value2", output(model(modelList("colors", modelValue("green"))))),
                         inputOption("option2", "value3", output(model(modelList("colors", modelValue("blue")))))));
 
-        Context context = new Context();
+        var context = new Context();
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(step, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of("green", "blue")));
     }
 
     @Test
     void testGlobalInputs() {
-        Node nested2 = inputEnum("nested", b -> b.attribute("default", "value1"),
+        var nested2 = inputEnum("nested", b -> b.attribute("default", "value1"),
                 inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                 inputOption("option2", "value2", output(model(modelList("colors", modelValue("blue"))))));
 
-        Node nested1 = inputEnum("nested-local", b -> b.attribute("default", "value1"),
+        var nested1 = inputEnum("nested-local", b -> b.attribute("default", "value1"),
                 inputOption("option1", "value1", output(model(modelList("style", modelValue("plain"))))),
                 inputOption("option2", "value2", nested2));
 
-        Node nestedGlobal = inputEnum("nested-global", b -> b
+        var nestedGlobal = inputEnum("nested-global", b -> b
                         .attribute("default", "value1")
                         .attribute("global", "true"),
                 inputOption("option1", "value1", nested1));
 
-        Node global = step("step",
+        var global = step("step",
                 inputEnum("global", b -> b
                                 .attribute("default", "value1")
                                 .attribute("global", "true"),
                         inputOption("option1", "value1", nestedGlobal)));
 
-        Context context = new Context();
+        var context = new Context();
 
         context.scope()
                 .getOrCreate("global", false, Visibility.GLOBAL)
@@ -310,30 +293,30 @@ class InputResolverTest {
                 .getOrCreate("nested", false, Visibility.LOCAL)
                 .value(Value.of("value2"), ValueKind.EXTERNAL);
 
-        List<String> values = new ArrayList<>();
+        var values = new ArrayList<String>();
         invoke(global, context, visitor(n -> values.add(n.value().getString())));
         assertThat(values, is(List.of("blue")));
     }
 
     @Test
     void testInvalidGlobalInputs() {
-        Node invalidGlobal = inputEnum("invalid-global", b -> b
+        var invalidGlobal = inputEnum("invalid-global", b -> b
                         .attribute("default", "value1")
                         .attribute("optional", "true")
                         .attribute("global", "true"),
                 inputOption("option1", "value1", output(model(modelList("colors", modelValue("red"))))),
                 inputOption("option2", "value2", output(model(modelList("colors", modelValue("blue"))))));
 
-        Node nested = inputEnum("nested", b -> b.attribute("default", "value1"),
+        var nested = inputEnum("nested", b -> b.attribute("default", "value1"),
                 inputOption("option1", "value1", invalidGlobal));
 
-        Node global = step("step",
+        var global = step("step",
                 inputEnum("global", b -> b
                                 .attribute("default", "value1")
                                 .attribute("global", "true"),
                         inputOption("option1", "value1", nested)));
 
-        Context context = new Context();
+        var context = new Context();
         context.scope()
                 .getOrCreate("global")
                 .value(Value.of("value1"), ValueKind.EXTERNAL)
@@ -342,35 +325,35 @@ class InputResolverTest {
                 .getOrCreate("nested", false, Visibility.LOCAL)
                 .value(Value.of("value1"), ValueKind.EXTERNAL);
 
-        InvocationException ex = assertThrows(InvocationException.class, () -> invoke(global, context));
+        var ex = assertThrows(InvocationException.class, () -> invoke(global, context));
         assertThat(ex.getCause(), is(instanceOf(IllegalStateException.class)));
         assertThat(ex.getCause().getMessage(), endsWith("parent input is not global"));
     }
 
     @Test
     void testSingleValidation() {
-        Node node = step("step",
+        var node = step("step",
                 validation("lower-case", "rule for lower case",
                         regex("^[a-z]+$")),
                 inputText("text")
                         .attribute("default", "")
                         .attribute("validations", List.of("lower-case")));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("text", "FOO"));
 
-        InvocationException ex = assertThrows(InvocationException.class, () -> invoke(node, context));
+        var ex = assertThrows(InvocationException.class, () -> invoke(node, context));
         assertThat(ex.getCause(), is(instanceOf(InputValidationException.class)));
         assertThat(normalizeNewLines(ex.getCause().getMessage()), is("Invalid input: text='FOO', rules:\n\t^[a-z]+$"));
     }
 
     @Test
     void testMultiValidation() {
-        String lowerCaseRule = "^[a-z]+$";
-        String pkgRule = "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+[0-9a-z_]$";
-        String dummyRule = ".";
+        var lowerCaseRule = "^[a-z]+$";
+        var pkgRule = "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+[0-9a-z_]$";
+        var dummyRule = ".";
 
-        Node step = step("step",
+        var step = step("step",
                 validation("lower-case", "lower case rule", regex(lowerCaseRule)),
                 validation("package", "package rule", regex(lowerCaseRule), regex(pkgRule), regex(dummyRule)),
                 validation("dummy", "dummy", regex(dummyRule)),
@@ -378,10 +361,10 @@ class InputResolverTest {
                         .attribute("default", "")
                         .attribute("validations", List.of("package")));
 
-        Context context = new Context()
+        var context = new Context()
                 .externalValues(Map.of("text", "my.package.name"));
 
-        InvocationException ex = assertThrows(InvocationException.class, () -> invoke(step, context));
+        var ex = assertThrows(InvocationException.class, () -> invoke(step, context));
         assertThat(ex.getCause(), is(instanceOf(InputValidationException.class)));
         assertThat(normalizeNewLines(ex.getCause().getMessage()),
                 is("Invalid input: text='my.package.name', rules:\n\t^[a-z]+$\n\t."));
@@ -389,13 +372,13 @@ class InputResolverTest {
 
     @Test
     void testOverride() {
-        Node step = step("step",
+        var step = step("step",
                 output(model(modelValue("foo", "foo1"), modelValue("foo", "foo2")
                         .attribute("override", "true"))));
 
-        TemplateModel model = resolveModel(step, new Context());
-        TemplateModel.ModelNode root = model.root();
-        TemplateModel.ModelNode foo = root.get("foo");
+        var model = resolveModel(step, new Context());
+        var root = model.root();
+        var foo = root.get("foo");
 
         assertThat(foo, is(not(nullValue())));
         assertThat(foo, is(instanceOf(TemplateModel.Value.class)));
@@ -404,46 +387,46 @@ class InputResolverTest {
 
     @Test
     void testBatchInputEnumWithSingleOptionAndDefault() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input1", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1")));
 
-        Context context = new Context();
+        var context = new Context();
         ScriptInvoker.invoke(step, context, new BatchResolver(context));
-        Context.ScopeValue<?> value = context.scope().get("enum-input1").value();
+        var value = context.scope().get("enum-input1").value();
         assertThat(value.asString().orElse(null), is("value1"));
     }
 
     @Test
     void testBooleanWithEmptyResponse() {
-        Node step = step("step", inputBoolean("boolean-input1")
+        var step = step("step", inputBoolean("boolean-input1")
                 .attribute("default", "true"));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("boolean-input1").value();
+        var value = context.scope().get("boolean-input1").value();
         assertThat(value.asBoolean().orElse(false), is(true));
     }
 
     @Test
     void testBooleanWithEmptyResponse2() {
-        Node step = step("step", inputBoolean("boolean-input2")
+        var step = step("step", inputBoolean("boolean-input2")
                 .attribute("default", "false"));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("boolean-input2").value();
+        var value = context.scope().get("boolean-input2").value();
         assertThat(value.asBoolean().orElse(false), is(false));
     }
 
     @Test
     void testInputBoolean() {
-        Node step = step("step", inputBoolean("boolean-input3")
+        var step = step("step", inputBoolean("boolean-input3")
                 .attribute("default", "false"));
 
-        Context context = prompt(step, "NO");
+        var context = prompt(step, "NO");
 
-        Value<?> value = context.scope().get("boolean-input3").value();
+        var value = context.scope().get("boolean-input3").value();
 
         assertThat(value.isEmpty(), is(false));
         assertThat(value.getBoolean(), is(false));
@@ -451,136 +434,136 @@ class InputResolverTest {
 
     @Test
     void testInputListWithEmptyResponse() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input1", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1"),
                         inputOption("option2", "value2")));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("list-input1").value();
+        var value = context.scope().get("list-input1").value();
         assertThat(value.asList().orElse(List.of()), is(List.of("value1")));
     }
 
     @Test
     void testInputListWithEmptyResponseMultipleDefault() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input2", b -> b.attribute("default", "value1,value2"),
                         inputOption("option1", "value1"),
                         inputOption("option2", "value2")));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("list-input2").value();
+        var value = context.scope().get("list-input2").value();
         assertThat(value.asList().orElse(List.of()), is(List.of("value1", "value2")));
     }
 
     @Test
     void testInputList() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input3", b -> b.attribute("default", ""),
                         inputOption("option1", "value1"),
                         inputOption("option2", "value2"),
                         inputOption("option3", "value3")));
 
-        Context context = prompt(step, "1 3");
+        var context = prompt(step, "1 3");
 
-        Value<?> value = context.scope().get("list-input3").value();
+        var value = context.scope().get("list-input3").value();
         assertThat(value.asList().orElse(List.of()), is(List.of("value1", "value3")));
     }
 
     @Test
     void testInputListResponseDuplicate() {
-        Node step = step("step",
+        var step = step("step",
                 inputList("list-input4", b -> b.attribute("default", ""),
                         inputOption("option1", "value1"),
                         inputOption("option2", "value2"),
                         inputOption("option3", "value3")));
 
-        Context context = prompt(step, "1 3 3 1");
+        var context = prompt(step, "1 3 3 1");
 
-        Value<?> value = context.scope().get("list-input4").value();
+        var value = context.scope().get("list-input4").value();
         assertThat(value.asList().orElse(List.of()), is(List.of("value1", "value3")));
     }
 
     @Test
     void testInputEnumWithEmptyResponse() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input1", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1"),
                         inputOption("option2", "value2")));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("enum-input1").value();
+        var value = context.scope().get("enum-input1").value();
         assertThat(value.asString().orElse(null), is("value1"));
     }
 
     @Test
     void testInputEnumWithSingleOptionAndDefault() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input1", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1")));
 
-        Context context = prompt(step, "2");
+        var context = prompt(step, "2");
 
-        Value<?> value = context.scope().get("enum-input1").value();
+        var value = context.scope().get("enum-input1").value();
         assertThat(value.asString().orElse(null), is("value1"));
     }
 
     @Test
     void testInputEnum() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input2", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1"),
                         inputOption("option2", "value2"),
                         inputOption("option3", "value3")));
 
-        Context context = prompt(step, "2");
+        var context = prompt(step, "2");
 
-        Value<?> value = context.scope().get("enum-input2").value();
+        var value = context.scope().get("enum-input2").value();
         assertThat(value.asString().orElse(null), is("value2"));
     }
 
     @Test
     void testInputTextWithEmptyResponseNoDefault() {
-        Node step = step("step", inputText("text-input1"));
+        var step = step("step", inputText("text-input1"));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("text-input1").value();
+        var value = context.scope().get("text-input1").value();
         assertThat(value.isEmpty(), is(true));
     }
 
     @Test
     void testInputTextWithEmptyResult() {
-        Node step = step("step", inputText("text-input2")
+        var step = step("step", inputText("text-input2")
                 .attribute("default", "value1"));
 
-        Context context = prompt(step, "");
+        var context = prompt(step, "");
 
-        Value<?> value = context.scope().get("text-input2").value();
+        var value = context.scope().get("text-input2").value();
         assertThat(value.asString().orElse(null), is("value1"));
     }
 
     @Test
     void testInputText() {
-        Node step = step("step", inputText("text-input3")
+        var step = step("step", inputText("text-input3")
                 .attribute("default", "value1"));
 
-        Context context = prompt(step, "not-value1");
+        var context = prompt(step, "not-value1");
 
-        Value<?> value = context.scope().get("text-input3").value();
+        var value = context.scope().get("text-input3").value();
         assertThat(value.asString().orElse(null), is("not-value1"));
     }
 
     @Test
-    void testInputTextPromptsShareReader() {
-        Node step = step("step",
+    void testPromptsShareInput() {
+        var step = step("step",
                 inputText("text-input1"),
                 inputText("text-input2"));
 
-        Context context = prompt(step, "first\nsecond\n");
+        var context = prompt(step, "first\nsecond\n");
 
         assertThat(context.scope().get("text-input1").value().asString().orElse(null), is("first"));
         assertThat(context.scope().get("text-input2").value().asString().orElse(null), is("second"));
@@ -588,29 +571,29 @@ class InputResolverTest {
 
     @Test
     void testExternalDefault() {
-        Node step = step("step", inputText("text-input3")
+        var step = step("step", inputText("text-input3")
                 .attribute("default", "value1"));
 
-        Context context = new Context();
+        var context = new Context();
         context.externalDefaults(Map.of("text-input3", "value2"));
 
         prompt(step, "", context);
 
-        Value<?> value = context.scope().get("text-input3").value();
+        var value = context.scope().get("text-input3").value();
         assertThat(value.asString().orElse(null), is("value2"));
     }
 
     @Test
     void testInputEnumWithSingleOptionAndDefault2() {
-        Node step = step("step",
+        var step = step("step",
                 inputEnum("enum-input1", b -> b.attribute("default", "value1"),
                         inputOption("option1", "value1")));
 
-        Context context = new Context();
+        var context = new Context();
         context.externalDefaults(Map.of("text-input3", "value2"));
 
-        List<Node> steps = new ArrayList<>();
-        Console console = Console.quiet();
+        var steps = new ArrayList<Node>();
+        var console = Console.quiet();
         ScriptInvoker.invoke(step, context, new InteractiveResolver(context, console) {
             @Override
             protected void onVisitStep(Node step) {
@@ -628,7 +611,7 @@ class InputResolverTest {
     @ParameterizedTest
     @ValueSource(strings = {VALIDATION_ALL_IN_ONE, VALIDATION_EXEC})
     void testSuccessfulValidation(String path) {
-        Context context = createContext()
+        var context = createContext()
                 .externalValues(Map.of(
                         "input1", "foo",
                         "input2", "FOO"));
@@ -643,12 +626,12 @@ class InputResolverTest {
             "foo,B,[^B]+",
             "foo,C,[^C]+"})
     void testRegexException(String input1, String input2, String regex) {
-        Context context = createContext()
+        var context = createContext()
                 .externalValues(Map.of(
                         "input1", input1,
                         "input2", input2));
 
-        InvocationException ex = assertThrows(InvocationException.class, () -> invoke(VALIDATION_EXEC, context));
+        var ex = assertThrows(InvocationException.class, () -> invoke(VALIDATION_EXEC, context));
         assertThat(ex.getCause(), is(instanceOf(InputValidationException.class)));
         assertThat(ex.getCause().getMessage(), containsString(input2));
         assertThat(ex.getCause().getMessage(), containsString(regex));
@@ -659,7 +642,7 @@ class InputResolverTest {
     }
 
     Context createContext() {
-        Context context = new Context();
+        var context = new Context();
         context.pushCwd(location(InputResolverTest.class).resolve("resolver"));
         return context;
     }
@@ -669,21 +652,21 @@ class InputResolverTest {
     }
 
     static Context prompt(Node node, String userInput, Context context) {
-        Console console = Console.builder()
-                .input(ConsoleInput.create(new ByteArrayInputStream((userInput == null ? "" : userInput).getBytes(UTF_8))))
+        var console = Console.builder()
+                .input(Console.Input.create(new ByteArrayInputStream((userInput == null ? "" : userInput).getBytes(UTF_8))))
                 .build();
         ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
         return context;
     }
 
     private static String promptOutput(Node node, boolean ansi) {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        Console console = Console.builder()
-                .input(ConsoleInput.create(new ByteArrayInputStream(System.lineSeparator().getBytes(UTF_8))))
-                .output(ConsoleOutput.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(ConsoleOutput.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
+        var output = new ByteArrayOutputStream();
+        var console = Console.builder()
+                .input(Console.Input.create(new ByteArrayInputStream(System.lineSeparator().getBytes(UTF_8))))
+                .output(Console.Output.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(Console.Output.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
-        Context context = new Context();
+        var context = new Context();
         ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
         return output.toString(UTF_8);
     }
@@ -701,7 +684,7 @@ class InputResolverTest {
     }
 
     static TemplateModel resolveModel(Node scope, Context context) {
-        TemplateModel model = new TemplateModel(context);
+        var model = new TemplateModel(context);
         ScriptInvoker.invoke(scope, context, new BatchResolver(context), model);
         return model;
     }

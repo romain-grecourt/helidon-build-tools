@@ -31,6 +31,7 @@ final class Formatters {
     static final Formatter ANSI = Formatters::formatAnsi;
     static final Formatter PLAIN = Formatters::formatPlain;
     static final Formatter GLOBAL = Formatters::formatGlobal;
+
     private static final String EOL = System.lineSeparator();
 
     private Formatters() {

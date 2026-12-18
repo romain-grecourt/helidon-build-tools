@@ -21,7 +21,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
 
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
@@ -56,19 +55,19 @@ final class CliInvocation extends ProcessInvocation {
         if (bin == null) {
             throw new IllegalStateException("bin is null");
         }
-        List<String> cmd = new ArrayList<>();
+        var cmd = new ArrayList<String>();
         cmd.add(bin.toString());
         cmd.addAll(args);
         ensureDirectory(cwd);
-        Recorder recorder = new Recorder();
-        Path logFile = unique(logDir != null ? logDir : cwd, "cli", ".log");
+        var recorder = new Recorder();
+        var logFile = unique(logDir != null ? logDir : cwd, "cli", ".log");
         try {
-            PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-            ProcessBuilder builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+            var printStream = new PrintStream(Files.newOutputStream(logFile));
+            var builder = new ProcessBuilder(cmd).directory(cwd.toFile());
             if (inputFile != null) {
                 builder.redirectInput(inputFile.toFile());
             }
-            ProcessMonitor processMonitor = ProcessMonitor.builder()
+            var processMonitor = ProcessMonitor.builder()
                     .processBuilder(builder)
                     .console(Console.builder()
                             .output(PrintStreams.accept(printStream, recorder::record))

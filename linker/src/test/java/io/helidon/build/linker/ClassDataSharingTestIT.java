@@ -64,10 +64,10 @@ class ClassDataSharingTestIT {
     // relativize on Windows requires a shared root which is not true for this test.
     @DisabledOnOs(OS.WINDOWS)
     void testQuickstartMp(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
-        Path archiveFile = Files.createTempFile("start", "jsa");
-        String exitOnStarted = "!";
-        ClassDataSharing cds = ClassDataSharing.builder()
+        var mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
+        var archiveFile = Files.createTempFile("start", "jsa");
+        var exitOnStarted = "!";
+        var cds = ClassDataSharing.builder()
                                                .jri(JAVA_HOME)
                                                .applicationJar(mainJar)
                                                .createArchive(false)
@@ -97,7 +97,7 @@ class ClassDataSharingTestIT {
                               .exitOnStartedValue(exitOnStarted)
                               .build();
 
-        Path archive = cds.archiveFile();
+        var archive = cds.archiveFile();
         assertThat(archive, is(not(nullValue())));
         assertThat(Files.exists(archive), is(true));
         assertThat(Files.isRegularFile(archive), is(true));

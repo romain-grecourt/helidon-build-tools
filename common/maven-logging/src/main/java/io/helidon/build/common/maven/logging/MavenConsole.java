@@ -19,8 +19,6 @@ import java.util.Objects;
 
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 
 /**
  * Fixed console backed by a native Maven logger.
@@ -44,17 +42,17 @@ public final class MavenConsole implements Console {
     }
 
     @Override
-    public ConsoleInput in() {
+    public Console.Input in() {
         return channels.in();
     }
 
     @Override
-    public ConsoleOutput out() {
+    public Console.Output out() {
         return channels.out();
     }
 
     @Override
-    public ConsoleOutput err() {
+    public Console.Output err() {
         return channels.err();
     }
 }

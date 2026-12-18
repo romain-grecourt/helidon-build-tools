@@ -23,7 +23,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 
 /**
- * Tests process ANSI policy.
+ * Tests {@link AnsiState}.
  */
 @SuppressWarnings("SpellCheckingInspection")
 class AnsiStateTest {
@@ -60,37 +60,37 @@ class AnsiStateTest {
     }
 
     @Test
-    void testUnsetConfigurationUsesSystemConsole() {
+    void testDefaultsToTerminalDetection() {
         configure(null, null);
         assertThat(AnsiState.enabled(), is(System.console() != null));
     }
 
     @Test
-    void testInvalidConfigurationUsesSystemConsole() {
+    void testInvalidConfigUsesTerminal() {
         configure("invalid", "invalid");
         assertThat(AnsiState.enabled(), is(System.console() != null));
     }
 
     @Test
-    void testLegacyForceEnablesAndTakesPrecedence() {
+    void testLegacyForceWins() {
         configure("false", "true");
         assertThat(AnsiState.enabled(), is(true));
     }
 
     @Test
-    void testLegacyFalseDoesNotOverrideConfiguration() {
+    void testLegacyFalseKeepsConfig() {
         configure("true", "false");
         assertThat(AnsiState.enabled(), is(true));
     }
 
     @Test
-    void testLegacyFalseUsesSystemConsoleWhenConfigurationIsUnset() {
+    void testLegacyFalseUsesTerminal() {
         configure(null, "false");
         assertThat(AnsiState.enabled(), is(System.console() != null));
     }
 
     @Test
-    void testResolvedConfigurationIsCached() {
+    void testCachesResolvedMode() {
         configure("true", null);
         assertThat(AnsiState.enabled(), is(true));
 

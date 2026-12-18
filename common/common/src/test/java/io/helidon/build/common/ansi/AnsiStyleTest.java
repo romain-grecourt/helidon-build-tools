@@ -29,7 +29,6 @@ import static org.hamcrest.Matchers.is;
 /**
  * Tests {@link AnsiStyle}.
  */
-@SuppressWarnings("SpellCheckingInspection")
 class AnsiStyleTest {
 
     private static final Map<AnsiStyle, String> CODES_BY_STYLE = buildCodesByStyle();
@@ -40,7 +39,7 @@ class AnsiStyleTest {
     }
 
     @Test
-    void testExactBytesAndOrderIgnoreStateTransitions() {
+    void testStyleCodesStayFixed() {
         AnsiState.disable();
         assertStyles();
         AnsiState.enable();
@@ -49,14 +48,15 @@ class AnsiStyleTest {
 
     private static void assertStyles() {
         assertThat(List.of(AnsiStyle.values()), is(List.copyOf(CODES_BY_STYLE.keySet())));
-        CODES_BY_STYLE.forEach((style, code) -> {
-            assertThat(style.name(), style.apply("example"),
-                    is(code + "example\033[m"));
-        });
+        for (var entry : CODES_BY_STYLE.entrySet()) {
+            var style = entry.getKey();
+            var code = entry.getValue();
+            assertThat(style.name(), style.apply("example"),  is(code + "example\033[m"));
+        }
     }
 
     private static Map<AnsiStyle, String> buildCodesByStyle() {
-        Map<AnsiStyle, String> codes = new LinkedHashMap<>();
+        var codes = new LinkedHashMap<AnsiStyle, String>();
         codes.put(AnsiStyle.Default, "\033[39m");
         codes.put(AnsiStyle.Plain, "\033[m");
         codes.put(AnsiStyle.Bold, "\033[1m");

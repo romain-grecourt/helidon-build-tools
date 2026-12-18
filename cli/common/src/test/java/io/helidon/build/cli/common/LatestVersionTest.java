@@ -15,14 +15,8 @@
  */
 package io.helidon.build.cli.common;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
-import io.helidon.build.common.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 
@@ -38,51 +32,41 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Unit test for class {@link LatestVersion}.
  */
 class LatestVersionTest {
-    private static final Logger LOGGER = Logger.global();
     private static final String RULE_HELIDON_2 = "cli.[2-alpha,3-alpha).latest=[2-alpha,3-alpha)";
     private static final String RULE_HELIDON_3 = "cli.[3-alpha,).latest=[3-alpha,)";
 
     private static Path latestFile(String fileName) {
-        Path file = resourceAsPath("/latest-files/" + fileName, LatestVersionTest.class);
-        LOGGER.info("%n----- Testing latest file '" + fileName + "' -----%n");
-        try {
-            Files.readAllLines(file, StandardCharsets.UTF_8)
-                 .forEach(line -> LOGGER.info("    " + line));
-            LOGGER.info("%n-------------------------------------------");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return file;
+        return resourceAsPath("/latest-files/" + fileName, LatestVersionTest.class);
     }
 
     @Test
     void testEmpty() {
-        Exception e = assertThrows(IllegalStateException.class, () -> LatestVersion.create(List.of()));
+        var e = assertThrows(IllegalStateException.class, () -> LatestVersion.create(List.of()));
         assertThat(e.getMessage(), is("No versions found."));
     }
 
     @Test
     void testUnknownEntry() {
-        Exception e = assertThrows(IllegalStateException.class, () -> LatestVersion.create(List.of("foo")));
+        var e = assertThrows(IllegalStateException.class, () -> LatestVersion.create(List.of("foo")));
         assertThat(e.getMessage(), is("Unknown entry: foo"));
     }
 
     @Test
     void testNoMatchingVersionForRule() {
-        Exception e = assertThrows(IllegalStateException.class,
+        var e = assertThrows(IllegalStateException.class,
                                    () -> LatestVersion.create(List.of("2.4.2", "2.5.0", RULE_HELIDON_2, RULE_HELIDON_3)));
         assertThat(e.getMessage(), is("Rule '" + RULE_HELIDON_3 + "' does not match any version: [2.5.0, 2.4.2]"));
     }
 
     @Test
     void testDuplicateProperties() {
-        Exception e = assertThrows(IllegalStateException.class, () -> LatestVersion.create(List.of("2.4.1", "k1=v1", "k1=v2")));
+        var e = assertThrows(IllegalStateException.class, () -> LatestVersion.create(List.of("2.4.1", "k1=v1", "k1=v2")));
         assertThat(e.getMessage(), is("Duplicate property 'k1'"));
     }
 
     @Test
     void testSingleVersion() {
-        LatestVersion latest = LatestVersion.create(List.of("2.4.1"));
+        var latest = LatestVersion.create(List.of("2.4.1"));
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(1));
         assertThat(latest.rules().size(), is(0));
@@ -92,7 +76,7 @@ class LatestVersionTest {
 
     @Test
     void testMultipleVersionsNoRules() {
-        LatestVersion latest = LatestVersion.create(List.of("2.4.1", "3.0.0"));
+        var latest = LatestVersion.create(List.of("2.4.1", "3.0.0"));
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(2));
         assertThat(latest.rules().size(), is(0));
@@ -102,7 +86,7 @@ class LatestVersionTest {
 
     @Test
     void testNoMatchingRule() {
-        LatestVersion latest = LatestVersion.create(List.of("2.4.2", "3.0.1", RULE_HELIDON_2));
+        var latest = LatestVersion.create(List.of("2.4.2", "3.0.1", RULE_HELIDON_2));
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(2));
         assertThat(latest.rules().size(), is(1));
@@ -113,7 +97,7 @@ class LatestVersionTest {
 
     @Test
     void testProperties() {
-        LatestVersion latest = LatestVersion.create(List.of("2.4.1", "k1=v1", "k2=v2", "k3=foo=bar"));
+        var latest = LatestVersion.create(List.of("2.4.1", "k1=v1", "k2=v2", "k3=foo=bar"));
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(1));
         assertThat(latest.rules().size(), is(0));
@@ -126,7 +110,7 @@ class LatestVersionTest {
 
     @Test
     void testRulesMatch() {
-        LatestVersion latest = LatestVersion.create(List.of("2.4.2", "3.0.1", RULE_HELIDON_2, RULE_HELIDON_3));
+        var latest = LatestVersion.create(List.of("2.4.2", "3.0.1", RULE_HELIDON_2, RULE_HELIDON_3));
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(2));
         assertThat(latest.rules().size(), is(2));
@@ -137,8 +121,8 @@ class LatestVersionTest {
 
     @Test
     void testHelidon3LatestFile() {
-        Path latestFile = latestFile("latest-3x");
-        LatestVersion latest = LatestVersion.create(latestFile);
+        var latestFile = latestFile("latest-3x");
+        var latest = LatestVersion.create(latestFile);
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(2));
         assertThat(latest.rules().size(), is(2));
@@ -149,8 +133,8 @@ class LatestVersionTest {
 
     @Test
     void testHelidon3LatestFileWithLimitForSpecificCLIVersion() {
-        Path latestFile = latestFile("latest-3x-limit-3.5");
-        LatestVersion latest = LatestVersion.create(latestFile);
+        var latestFile = latestFile("latest-3x-limit-3.5");
+        var latest = LatestVersion.create(latestFile);
         assertThat(latest, is(not(nullValue())));
         assertThat(latest.versions().size(), is(3));
         assertThat(latest.rules().size(), is(3));

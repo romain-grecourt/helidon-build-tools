@@ -19,8 +19,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.Test;
 
@@ -34,22 +32,22 @@ import static org.hamcrest.Matchers.is;
 class AnsiDemoTest {
 
     @Test
-    void testSummaryTablesWithAnsiEnabled() {
+    void testStyledTables() {
         assertThat(Ansi.isStyled(output(true)), is(true));
     }
 
     @Test
-    void testSummaryTablesWithAnsiDisabled() {
+    void testPlainTables() {
         assertThat(Ansi.isStyled(output(false)), is(false));
     }
 
     private static String output(boolean ansi) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        PrintStream stream = new PrintStream(bytes, false, UTF_8);
-        Console console = Console.builder()
-                .input(ConsoleInput.empty())
-                .output(ConsoleOutput.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(ConsoleOutput.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
+        var bytes = new ByteArrayOutputStream();
+        var stream = new PrintStream(bytes, false, UTF_8);
+        var console = Console.builder()
+                .input(Console.Input.empty())
+                .output(Console.Output.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
+                .error(Console.Output.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
         AnsiDemo.run(console);
         return bytes.toString(UTF_8);

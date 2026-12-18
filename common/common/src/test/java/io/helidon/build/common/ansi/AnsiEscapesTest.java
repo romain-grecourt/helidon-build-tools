@@ -26,31 +26,31 @@ import static org.hamcrest.Matchers.is;
 class AnsiEscapesTest {
 
     @Test
-    void testStripControlSequenceIntroducer() {
+    void testStripCsi() {
         assertThat(AnsiEscapes.strip("before\033[1;31mstyled\033[mafter"), is("beforestyledafter"));
         assertThat(AnsiEscapes.strip("before\033[?25lhidden\033[?25hafter"), is("beforehiddenafter"));
     }
 
     @Test
-    void testStripOperatingSystemCommands() {
+    void testStripOsc() {
         assertThat(AnsiEscapes.strip("before\033]0;title\007after"), is("beforeafter"));
         assertThat(AnsiEscapes.strip("before\033]0;title\033\\after"), is("beforeafter"));
     }
 
     @Test
-    void testStripCharacterSetSelection() {
+    void testStripCharsetSelection() {
         assertThat(AnsiEscapes.strip("before\033(Bafter"), is("beforeafter"));
         assertThat(AnsiEscapes.strip("before\033)0after"), is("beforeafter"));
     }
 
     @Test
-    void testPreserveUnknownEscapeSequence() {
+    void testPreserveUnknownEscape() {
         assertThat(AnsiEscapes.strip("before\033xafter"), is("before\033xafter"));
     }
 
     @Test
-    void testStripSequenceAfterLongPlainPrefix() {
-        String prefix = "x".repeat(2048);
+    void testStripAfterPlainPrefix() {
+        var prefix = "x".repeat(2048);
         assertThat(AnsiEscapes.strip(prefix + "\033[31mstyled\033[m"), is(prefix + "styled"));
     }
 }

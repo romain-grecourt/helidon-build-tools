@@ -24,8 +24,6 @@ import io.helidon.build.cli.harness.CommandRunner;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
-import io.helidon.build.common.console.ConsoleOutput;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -52,26 +50,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class EmbeddedModeTest {
 
     @Test
-    void testValidCommand() {
-        List<String> output = execute(true, "version").outLines();
-        assertThat(output, is(not(empty())));
-        assertThat(output.get(0), isStyled());
-        assertThat(output, hasItems(
-                containsString("build."),
-                containsString("build."),
-                containsString("build.")));
+    void testStyledVersionOutput() {
+        var output = execute(true, "version").out();
+        assertThat(output, allOf(isStyled(), containsString("build.")));
     }
 
     @Test
-    void testValidCommandWithAnsiDisabled() {
-        TestConsole output = execute(false, "version");
-        assertThat(output.outLines(), is(not(empty())));
-        assertThat(output.out(), isNotStyled());
+    void testPlainVersionOutput() {
+        var output = execute(false, "version").out();
+        assertThat(output, allOf(isNotStyled(), containsString("build.")));
     }
 
     @Test
-    void testPlainOptionOverridesInjectedConsoleForThisInvocation() {
-        TestConsole output = execute(true, "version", "--plain");
+    void testPlainOverridesConsole() {
+        var output = execute(true, "version", "--plain");
         assertThat(output.out(), isNotStyled());
         assertThat(output.console.out().renderText("$(red fixed)"), isStyled());
         assertThat(AnsiState.enabled(), is(false));
@@ -79,8 +71,8 @@ class EmbeddedModeTest {
 
     @Test
     void testUnknownCommand() {
-        TestConsole output = new TestConsole(true);
-        Error e = assertThrows(Error.class, () -> execute(output, "foo"));
+        var output = new TestConsole(true);
+        var e = assertThrows(Error.class, () -> execute(output, "foo"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), startsWith("'foo' is not a valid command."));
@@ -91,8 +83,8 @@ class EmbeddedModeTest {
 
     @Test
     void testInvalidCommand() {
-        TestConsole output = new TestConsole(true);
-        Error e = assertThrows(Error.class, () -> execute(output, "*"));
+        var output = new TestConsole(true);
+        var e = assertThrows(Error.class, () -> execute(output, "*"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Invalid command name: *"));
@@ -100,28 +92,28 @@ class EmbeddedModeTest {
     }
 
     @Test
-    void testStyledExceptionThrown() {
-        TestConsole output = new TestConsole(true);
-        Error e = assertThrows(Error.class,
+    void testStyledErrorOutput() {
+        var output = new TestConsole(true);
+        var e = assertThrows(Error.class,
                 () -> execute(output, "init", "--version", "99.99", "--url", "file:///jabberwocky"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        List<String> errorLines = output.outLines();
+        var errorLines = output.outLines();
         assertThat(errorLines, is(not(empty())));
         assertThat(errorLines.get(errorLines.size() - 1),
                 allOf(isStyled(), equalToIgnoringStyle("Helidon version 99.99 not found.")));
     }
 
     @Test
-    void testStyledExceptionThrownWithAnsiDisabled() {
-        TestConsole output = new TestConsole(false);
-        Error e = assertThrows(Error.class,
+    void testPlainErrorOutput() {
+        var output = new TestConsole(false);
+        var e = assertThrows(Error.class,
                 () -> execute(output, "init", "--version", "99.99", "--url", "file:///jabberwocky"));
 
         assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        assertThat(output.err(), isNotStyled());
+        assertThat(output.out(), allOf(isNotStyled(), containsString("Helidon version 99.99 not found.")));
     }
 
     @Test
@@ -129,7 +121,7 @@ class EmbeddedModeTest {
         try {
             System.setProperty("format", "%s");
 
-            List<String> output = execute(false, "info", "--verbose").outLines();
+            var output = execute(false, "info", "--verbose").outLines();
 
             assertThat(output, hasItems(
                     allOf(containsString("%s"), containsString("format"), containsString("formatEnv")),
@@ -145,7 +137,7 @@ class EmbeddedModeTest {
     }
 
     private static TestConsole execute(boolean ansi, String... args) {
-        TestConsole output = new TestConsole(ansi);
+        var output = new TestConsole(ansi);
         execute(output, args);
         return output;
     }
@@ -176,9 +168,9 @@ class EmbeddedModeTest {
                 AnsiState.disable();
             }
             console = Console.builder()
-                    .input(ConsoleInput.empty())
-                    .output(ConsoleOutput.create(new PrintStream(stdout, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
-                    .error(ConsoleOutput.create(new PrintStream(stderr, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
+                    .input(Console.Input.empty())
+                    .output(Console.Output.create(new PrintStream(stdout, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
+                    .error(Console.Output.create(new PrintStream(stderr, false, UTF_8), ansi ? Ansi.ansi() : Ansi.plain()))
                     .build();
         }
 

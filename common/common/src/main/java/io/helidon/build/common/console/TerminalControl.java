@@ -30,14 +30,14 @@ public final class TerminalControl {
     private static final String HIDE_CURSOR = ESC + "?25l";
     private static final String RESET = ESC + "m";
     private static final Ansi PLAIN_TEXT = Ansi.plain();
-    private final ConsoleOutput output;
+    private final Console.Output output;
 
     /**
      * Create terminal controls for the given output.
      *
      * @param output terminal output
      */
-    public TerminalControl(ConsoleOutput output) {
+    public TerminalControl(Console.Output output) {
         this.output = Objects.requireNonNull(output);
     }
 

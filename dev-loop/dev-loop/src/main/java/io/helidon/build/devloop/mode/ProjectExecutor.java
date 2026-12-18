@@ -28,7 +28,6 @@ import io.helidon.build.common.OSType;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.TerminalControl;
 import io.helidon.build.devloop.Project;
 
@@ -184,7 +183,7 @@ public class ProjectExecutor {
             stateChanged("bold,bright,green", "starting");
             console.out().println();
             console.out().flush();
-            ConsoleOutput destination = console.err();
+            Console.Output destination = console.err();
             OutputStream error = OutputStreams.lines((line, terminator) -> {
                 observeStdErr(line);
                 destination.print(line + terminator);

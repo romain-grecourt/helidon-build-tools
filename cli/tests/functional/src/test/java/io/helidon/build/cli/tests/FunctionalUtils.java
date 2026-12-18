@@ -49,7 +49,7 @@ class FunctionalUtils {
     private static final Logger LOGGER = Logger.global();
 
     static String requiredProperty(String key) {
-        String value = System.getProperty(key);
+        var value = System.getProperty(key);
         if (value == null) {
             throw new IllegalStateException(String.format("System property %s is not set", key));
         }
@@ -57,7 +57,7 @@ class FunctionalUtils {
     }
 
     static Path cliInstallDir() {
-        Path installDir = unique(location(FunctionalUtils.class).resolve("../install"), "helidon-cli");
+        var installDir = unique(location(FunctionalUtils.class).resolve("../install"), "helidon-cli");
         LOGGER.debug("Unzipping " + CLI_ZIP.get());
         unzip(CLI_ZIP.get(), installDir);
         return installDir;

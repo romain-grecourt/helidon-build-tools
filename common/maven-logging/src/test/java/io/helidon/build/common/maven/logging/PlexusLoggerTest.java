@@ -24,8 +24,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -45,16 +46,16 @@ class PlexusLoggerTest {
     }
 
     @Test
-    void testScopedLoggerCapturesRendererAndUsesNativeThreshold() {
-        org.codehaus.plexus.logging.Logger firstPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
+    void testHonorsNativeThreshold() {
+        var firstPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
         when(firstPlexusLogger.isWarnEnabled()).thenReturn(true);
 
-        Logger firstLogger = new PlexusLoggerProvider(firstPlexusLogger).get();
+        var firstLogger = new PlexusLoggerProvider(firstPlexusLogger).get();
 
-        org.codehaus.plexus.logging.Logger secondPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
+        var secondPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
         when(secondPlexusLogger.isDebugEnabled()).thenReturn(true);
         AnsiState.enable();
-        Logger secondLogger = new PlexusLoggerProvider(secondPlexusLogger).get();
+        var secondLogger = new PlexusLoggerProvider(secondPlexusLogger).get();
         when(firstPlexusLogger.isDebugEnabled()).thenReturn(true);
         when(firstPlexusLogger.isInfoEnabled()).thenReturn(true);
 
@@ -69,31 +70,48 @@ class PlexusLoggerTest {
     }
 
     @Test
-    void testNativeThresholdMapping() {
-        ConsoleLogger nativeLogger = new ConsoleLogger(org.codehaus.plexus.logging.Logger.LEVEL_WARN, "test");
-        PlexusLoggerProvider provider = new PlexusLoggerProvider(nativeLogger);
-        Logger logger = provider.get();
-        assertSame(logger, provider.get());
-        assertEquals(Level.WARN, logger.level());
-        assertSame(logger, logger.level(Level.DEBUG));
-        assertEquals(org.codehaus.plexus.logging.Logger.LEVEL_DEBUG, nativeLogger.getThreshold());
-        org.junit.jupiter.api.Assertions.assertTrue(nativeLogger.isDebugEnabled());
+    void testMapsNativeThresholds() {
+        var nativeLogger = new ConsoleLogger(org.codehaus.plexus.logging.Logger.LEVEL_WARN, "test");
+        var provider = new PlexusLoggerProvider(nativeLogger);
+        var logger = provider.get();
+        assertThat(provider.get(), sameInstance(logger));
+        assertThat(logger.level(), is(Level.WARN));
+        assertThat(logger.level(Level.DEBUG), sameInstance(logger));
+        assertThat(nativeLogger.getThreshold(), is(org.codehaus.plexus.logging.Logger.LEVEL_DEBUG));
+        assertThat(nativeLogger.isDebugEnabled(), is(true));
         logger.level(Level.WARN);
-        for (Level level : Level.values()) {
+        for (var level : Level.values()) {
             logger.level(level);
-            int expected = level == Level.DEBUG || level == Level.VERBOSE ? org.codehaus.plexus.logging.Logger.LEVEL_DEBUG
+            var expected = level == Level.DEBUG || level == Level.VERBOSE ? org.codehaus.plexus.logging.Logger.LEVEL_DEBUG
                     : level == Level.INFO ? org.codehaus.plexus.logging.Logger.LEVEL_INFO
                     : level == Level.WARN ? org.codehaus.plexus.logging.Logger.LEVEL_WARN
                     : org.codehaus.plexus.logging.Logger.LEVEL_ERROR;
-            assertEquals(expected, nativeLogger.getThreshold());
+            assertThat(nativeLogger.getThreshold(), is(expected));
         }
     }
 
     @Test
-    void testSuppressedEntriesAndThrowablePropagation() {
-        org.codehaus.plexus.logging.Logger plexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
-        Logger logger = new PlexusLoggerProvider(plexusLogger).get().level(Level.WARN);
-        IllegalStateException thrown = new IllegalStateException("failure");
+    void testMapsNativeLogCalls() {
+        var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
+        when(nativeLogger.isDebugEnabled()).thenReturn(true);
+        var logger = new PlexusLogger(nativeLogger);
+
+        logger.debug("debug");
+        logger.verbose("verbose");
+        logger.info("info");
+        logger.warn("warning");
+
+        verify(nativeLogger).debug("debug");
+        verify(nativeLogger).debug("verbose");
+        verify(nativeLogger).info("info");
+        verify(nativeLogger).warn("WARNING: warning");
+    }
+
+    @Test
+    void testForwardsThrowables() {
+        var plexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
+        var logger = new PlexusLoggerProvider(plexusLogger).get().level(Level.WARN);
+        var thrown = new IllegalStateException("failure");
 
         logger.debug("$(blue hidden) %s", "entry");
         logger.error(thrown, "$(red failed) %s", "operation");

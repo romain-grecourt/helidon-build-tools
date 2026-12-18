@@ -141,7 +141,7 @@ public class JLinkImageMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         try (Logger.Binding logging = Logger.bind(logger);
-             Console.Binding channels = Console.bind(console)) {
+                Console.Binding channels = Console.bind(console)) {
             if (skipJavaImage) {
                 LOGGER.info("Skipping execution.");
                 return;
@@ -151,25 +151,25 @@ public class JLinkImageMojo extends AbstractMojo {
             final Path outputDir = buildDir.resolve(finalName + "-jri");
             try {
                 Configuration config = Configuration.builder()
-                                                    .verbose(getLog().isDebugEnabled())
-                                                    .mainJar(mainJar)
-                                                    .defaultJvmOptions(defaultJvmOptions)
-                                                    .defaultArgs(defaultArgs)
-                                                    .defaultDebugOptions(defaultDebugOptions)
-                                                    .additionalJlinkArgs(additionalJlinkArgs)
-                                                    .additionalModules(additionalModules)
-                                                    .cacheType(determinCacheType())
-                                                    .stripDebug(stripDebug)
-                                                    .test(testImage)
-                                                    .jriDirectory(outputDir)
-                                                    .maxAppStartSeconds(maxAppStartSeconds)
-                                                    .replace(true)
-                                                    .build();
+                        .verbose(getLog().isDebugEnabled())
+                        .mainJar(mainJar)
+                        .defaultJvmOptions(defaultJvmOptions)
+                        .defaultArgs(defaultArgs)
+                        .defaultDebugOptions(defaultDebugOptions)
+                        .additionalJlinkArgs(additionalJlinkArgs)
+                        .additionalModules(additionalModules)
+                        .cacheType(determinCacheType())
+                        .stripDebug(stripDebug)
+                        .test(testImage)
+                        .jriDirectory(outputDir)
+                        .maxAppStartSeconds(maxAppStartSeconds)
+                        .replace(true)
+                        .build();
                 Linker.linker(config, console).link();
             } catch (Exception e) {
                 throw new MojoExecutionException("Image generation error", e);
             }
-            }
+        }
     }
 
     private Path mainJar(Path buildDir) throws MojoFailureException {

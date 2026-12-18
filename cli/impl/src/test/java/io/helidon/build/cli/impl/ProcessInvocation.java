@@ -32,7 +32,6 @@ import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -78,25 +77,25 @@ class ProcessInvocation {
     }
 
     Monitor start() {
-        List<String> cmd = new ArrayList<>();
+        var cmd = new ArrayList<String>();
         cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-jar", CLI_JAR.get()));
         cmd.addAll(args);
         ensureDirectory(cwd);
-        Recorder recorder = new Recorder();
-        Path logFile = unique(cwd, "cli", ".log");
+        var recorder = new Recorder();
+        var logFile = unique(cwd, "cli", ".log");
         try {
-            ProcessBuilder builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+            var builder = new ProcessBuilder(cmd).directory(cwd.toFile());
             if (pathPrefix != null) {
                 builder.environment().compute("PATH", (key, value) -> pathPrefix + File.pathSeparator + value);
             }
             if (stdIn != null) {
                 builder.redirectInput(stdIn.toFile());
             }
-            PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-            ProcessMonitor processMonitor = ProcessMonitor.builder()
+            var printStream = new PrintStream(Files.newOutputStream(logFile));
+            var processMonitor = ProcessMonitor.builder()
                     .processBuilder(builder)
                     .console(Console.builder()
-                            .input(ConsoleInput.empty())
+                            .input(Console.Input.empty())
                             .output(PrintStreams.accept(printStream, recorder::record))
                             .error(PrintStreams.accept(printStream, recorder::record))
                             .build())

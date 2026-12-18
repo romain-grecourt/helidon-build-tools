@@ -15,7 +15,9 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.PrintStream;
+import java.io.ByteArrayInputStream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.ansi.AnsiState;
 
@@ -25,9 +27,10 @@ import org.junit.jupiter.api.Test;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Tests process fallback initialization.
+ * Tests {@link GlobalConsole}.
  */
 class GlobalConsoleTest {
 
@@ -37,29 +40,136 @@ class GlobalConsoleTest {
     }
 
     @Test
-    void processChannelsAndTheirCopiesFollowAnsiState() {
-        Console fallback = Console.current();
+    void testProcessOutputFollowsAnsi() {
+        var fallback = Console.current();
         AnsiState.enable();
-        Console copy = Console.builder().from(Console.global()).build();
         assertThat(fallback.out().renderText("$(red live)"), is("\033[31mlive\033[m"));
         assertThat(fallback.err().renderText("$(red live)"), is("\033[31mlive\033[m"));
 
         AnsiState.disable();
         assertThat(fallback.out().renderText("$(red live)"), is("live"));
         assertThat(fallback.err().renderText("$(red live)"), is("live"));
-        assertThat(copy.out().renderText("$(red live)"), is("live"));
-        assertThat(copy.err().renderText("$(red live)"), is("live"));
     }
 
     @Test
-    void resolvingTheProcessConsoleKeepsTheSystemStreams() {
-        PrintStream out = System.out;
-        PrintStream err = System.err;
+    void testKeepsSystemStreams() {
+        var out = System.out;
+        var err = System.err;
 
         AnsiState.enable();
         Console.current();
 
         assertThat(System.out, sameInstance(out));
         assertThat(System.err, sameInstance(err));
+    }
+
+    @Test
+    void testBindsGlobalToFallback() {
+        var fallback = Console.current();
+        try (var ignored = Console.bind(Console.global())) {
+            assertThat(Console.current(), sameInstance(fallback));
+        }
+        assertThat(Console.current(), sameInstance(fallback));
+    }
+
+    @Test
+    void testRestoresNestedBinding() {
+        var global = Console.global();
+        var original = Console.current();
+        var first = Console.builder().build();
+        var second = Console.builder().build();
+        try (var outer = Console.bind(first);
+             var captured = Console.bind(global)) {
+            assertThat(Console.current(), sameInstance(first));
+            assertThat(global.out(), sameInstance(first.out()));
+            try (var inner = Console.bind(second)) {
+                assertThat(global.out(), sameInstance(second.out()));
+                assertThat(global.err(), sameInstance(second.err()));
+            }
+            assertThat(global.out(), sameInstance(first.out()));
+        }
+        assertThat(Console.current(), sameInstance(original));
+    }
+
+    @Test
+    void testReturnsCustomConsole() {
+        var global = Console.global();
+        var first = Console.builder().build();
+        var second = Console.builder().build();
+        var custom = new CustomConsole(first);
+        try (var ignored = Console.bind(custom)) {
+            assertThat(Console.current(), sameInstance(custom));
+            assertThat(global.out(), sameInstance(first.out()));
+            custom.console = second;
+            assertThat(global.out(), sameInstance(second.out()));
+        }
+    }
+
+    @Test
+    void testCachedChannelsStayBound() throws Exception {
+        var recorded = ConsoleRecorder.create(Console.builder()
+                .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
+                .build());
+        var global = Console.global();
+        Console.Input in;
+        Console.Output out;
+        Console.Output err;
+        try (var ignored = Console.bind(recorded)) {
+            in = global.in();
+            out = global.out();
+            err = global.err();
+        }
+        try (var ignored = Console.bind(Console.quiet())) {
+            assertThat(global.in().read(), is(-1));
+            assertThat(in.read(), is(42));
+            out.print("output");
+            err.print("error");
+        }
+        assertThat(recorded.stdOut(), is("output"));
+        assertThat(recorded.stdErr(), is("error"));
+    }
+
+    @Test
+    void testRejectsInvalidBindingClosure() throws Exception {
+        var outer = Console.bind(Console.quiet());
+        try (outer; var inner = Console.bind(Console.builder().build())) {
+            assertThrows(IllegalStateException.class, outer::close);
+            CompletableFuture.runAsync(() -> assertThrows(IllegalStateException.class, inner::close))
+                    .get(5, TimeUnit.SECONDS);
+        }
+        assertThrows(IllegalStateException.class, outer::close);
+    }
+
+    @Test
+    void testBindingsStayOnTheirThread() throws Exception {
+        var fallback = Console.current();
+        var inherited = new CompletableFuture<Console>();
+        try (var ignored = Console.bind(Console.quiet())) {
+            new Thread(() -> inherited.complete(Console.current())).start();
+            assertThat(inherited.get(5, TimeUnit.SECONDS), sameInstance(fallback));
+        }
+    }
+
+    private static final class CustomConsole implements Console {
+        private Console console;
+
+        private CustomConsole(Console console) {
+            this.console = console;
+        }
+
+        @Override
+        public Console.Input in() {
+            return console.in();
+        }
+
+        @Override
+        public Console.Output out() {
+            return console.out();
+        }
+
+        @Override
+        public Console.Output err() {
+            return console.err();
+        }
     }
 }

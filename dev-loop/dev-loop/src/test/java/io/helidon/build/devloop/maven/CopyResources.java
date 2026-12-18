@@ -19,10 +19,8 @@ package io.helidon.build.devloop.maven;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
-import io.helidon.build.common.console.ConsoleOutput;
-import io.helidon.build.devloop.BuildComponent;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildStep;
 import io.helidon.build.devloop.DirectoryType;
@@ -36,33 +34,33 @@ public class CopyResources implements BuildStep {
 
     @Override
     public void incrementalBuild(BuildRoot.Changes changes,
-                                 ConsoleOutput stdOut,
-                                 ConsoleOutput stdErr) throws Exception {
+                                 Console.Output stdOut,
+                                 Console.Output stdErr) throws Exception {
         if (!changes.isEmpty()) {
-            final BuildRoot sources = changes.root();
+            final var sources = changes.root();
             if (sources.buildType().directoryType() == DirectoryType.Resources) {
-                final BuildComponent component = sources.component();
-                final Path srcDir = sources.path();
-                final Path outDir = component.outputRoot().path();
+                final var component = sources.component();
+                final var srcDir = sources.path();
+                final var outDir = component.outputRoot().path();
 
                 // Copy any changes
 
-                final Set<Path> changed = changes.addedOrModified();
+                final var changed = changes.addedOrModified();
                 if (!changed.isEmpty()) {
                     stdOut.println("Copying " + changed.size() + " resource files");
                     stdOut.flush();
-                    for (final Path srcFile : changed) {
-                        final Path outFile = toOutputFile(srcDir, srcFile, outDir);
+                    for (final var srcFile : changed) {
+                        final var outFile = toOutputFile(srcDir, srcFile, outDir);
                         copy(srcFile, outFile, stdOut);
                     }
                 }
 
                 // Remove any removed files
 
-                final Set<Path> removed = changes.removed();
+                final var removed = changes.removed();
                 if (!removed.isEmpty()) {
-                    for (final Path srcFile : removed) {
-                        final Path outFile = toOutputFile(srcDir, srcFile, outDir);
+                    for (final var srcFile : removed) {
+                        final var outFile = toOutputFile(srcDir, srcFile, outDir);
                         remove(outFile, stdOut);
                     }
                 }
@@ -70,13 +68,13 @@ public class CopyResources implements BuildStep {
         }
     }
 
-    private void copy(Path srcFile, Path outFile, ConsoleOutput stdOut) throws IOException {
+    private void copy(Path srcFile, Path outFile, Console.Output stdOut) throws IOException {
         stdOut.println("Copying resource " + srcFile);
         stdOut.flush();
         Files.copy(srcFile, outFile, REPLACE_EXISTING);
     }
 
-    private void remove(Path outFile, ConsoleOutput stdOut) throws IOException {
+    private void remove(Path outFile, Console.Output stdOut) throws IOException {
         if (Files.exists(outFile)) {
             stdOut.println("Removing resource " + outFile);
             stdOut.flush();
@@ -85,7 +83,7 @@ public class CopyResources implements BuildStep {
     }
 
     private Path toOutputFile(Path srcDir, Path srcFile, Path outDir) {
-        final Path relativePath = srcDir.relativize(srcFile);
+        final var relativePath = srcDir.relativize(srcFile);
         return outDir.resolve(relativePath);
     }
 

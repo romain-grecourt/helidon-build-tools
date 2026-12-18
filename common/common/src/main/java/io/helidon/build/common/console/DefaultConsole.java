@@ -15,37 +15,31 @@
  */
 package io.helidon.build.common.console;
 
-import io.helidon.build.common.LazyValue;
-
 final class DefaultConsole implements Console {
-    private static final LazyValue<Console> QUIET = new LazyValue<>(() -> Console.builder().build());
+    static final Console QUIET = Console.builder().build();
 
-    private final ConsoleInput input;
-    private final ConsoleOutput output;
-    private final ConsoleOutput error;
+    private final Console.Input input;
+    private final Console.Output output;
+    private final Console.Output error;
 
-    static Console quiet() {
-        return QUIET.get();
-    }
-
-    DefaultConsole(ConsoleInput input, ConsoleOutput output, ConsoleOutput error) {
+    DefaultConsole(Console.Input input, Console.Output output, Console.Output error) {
         this.input = input;
         this.output = output;
         this.error = error;
     }
 
     @Override
-    public ConsoleInput in() {
+    public Console.Input in() {
         return input;
     }
 
     @Override
-    public ConsoleOutput out() {
+    public Console.Output out() {
         return output;
     }
 
     @Override
-    public ConsoleOutput err() {
+    public Console.Output err() {
         return error;
     }
 }

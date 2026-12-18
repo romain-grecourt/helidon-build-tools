@@ -15,10 +15,16 @@
  */
 package io.helidon.build.common.console;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.util.Objects;
 
+import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Unchecked.CheckedRunnable;
+import io.helidon.build.common.ansi.Ansi;
 
 /**
  * Input, output, and rendering for one execution context.
@@ -50,7 +56,7 @@ public interface Console {
      * @return quiet console
      */
     static Console quiet() {
-        return DefaultConsole.quiet();
+        return DefaultConsole.QUIET;
     }
 
     /**
@@ -103,21 +109,21 @@ public interface Console {
      *
      * @return input
      */
-    ConsoleInput in();
+    Input in();
 
     /**
      * Get standard output.
      *
      * @return output
      */
-    ConsoleOutput out();
+    Output out();
 
     /**
      * Get standard error.
      *
      * @return error output
      */
-    ConsoleOutput err();
+    Output err();
 
     /**
      * Flush both output channels.
@@ -136,12 +142,216 @@ public interface Console {
     }
 
     /**
+     * Console input channel for bytes and UTF-8 lines.
+     */
+    interface Input {
+        /**
+         * Create console input from a stream.
+         *
+         * @param source input stream
+         * @return console input
+         */
+        static Input create(InputStream source) {
+            return new ConsoleInput(source);
+        }
+
+        /**
+         * Get the shared empty input.
+         *
+         * @return empty input
+         */
+        static Input empty() {
+            return ConsoleInput.EMPTY;
+        }
+
+        /**
+         * Read one byte.
+         *
+         * @return unsigned byte, or -1 at EOF
+         * @throws IOException if input fails
+         */
+        int read() throws IOException;
+
+        /**
+         * Read bytes from the source.
+         *
+         * @param bytes  destination
+         * @param offset first destination byte
+         * @param length maximum byte count
+         * @return byte count, or -1 at EOF
+         * @throws IOException if input fails
+         */
+        int read(byte[] bytes, int offset, int length) throws IOException;
+
+        /**
+         * Read a UTF-8 line without reading beyond LF or CRLF.
+         *
+         * @return line, or null at EOF
+         * @throws IOException if input fails
+         */
+        String readLine() throws IOException;
+
+        /**
+         * Open a view of the source stream.
+         * Closing the view leaves the source open.
+         *
+         * @return input stream view
+         */
+        InputStream stream();
+    }
+
+    /**
+     * Console output channel for UTF-8 text and rich-text rendering.
+     */
+    interface Output {
+        /**
+         * Create console output with plain-text rendering.
+         *
+         * @param destination output stream
+         * @return console output
+         */
+        static Output create(OutputStream destination) {
+            return create(destination, Ansi.plain());
+        }
+
+        /**
+         * Create console output with the given renderer.
+         *
+         * @param destination output stream
+         * @param renderer    rich-text renderer
+         * @return console output
+         */
+        static Output create(OutputStream destination, Ansi renderer) {
+            return new ConsoleOutput(destination, renderer);
+        }
+
+        /**
+         * Print literal text to this channel's destination.
+         *
+         * @param text literal text
+         * @throws UncheckedIOException if writing fails
+         */
+        void print(String text);
+
+        /**
+         * Flush without finalizing UTF-8 or partial-line state.
+         *
+         * @throws UncheckedIOException if flushing fails
+         */
+        void flush();
+
+        /**
+         * Open a view of the destination stream.
+         * Closing the view flushes the destination and leaves it open.
+         *
+         * @return output stream view
+         */
+        OutputStream outputStream();
+
+        /**
+         * Get the renderer used by this output.
+         * Pass it to {@link #create(OutputStream, Ansi)} to reuse the rendering policy with another stream.
+         *
+         * @return rich-text renderer
+         */
+        Ansi renderer();
+
+        /**
+         * Print one platform line separator.
+         */
+        default void println() {
+            print(System.lineSeparator());
+        }
+
+        /**
+         * Print literal text and one platform line separator.
+         *
+         * @param text literal text
+         */
+        default void println(String text) {
+            print(text + System.lineSeparator());
+        }
+
+        /**
+         * Format and print literal text without applying rich-text rendering.
+         *
+         * @param format format
+         * @param args   arguments
+         * @return this output
+         */
+        default Output printf(String format, Object... args) {
+            print(String.format(format, args));
+            return this;
+        }
+
+        /**
+         * Render text for this output without writing it.
+         *
+         * @param text text to render
+         * @return rendered text
+         */
+        default String renderText(String text) {
+            return renderer().render(text);
+        }
+
+        /**
+         * Render and print text without interpreting percent signs as formatting.
+         *
+         * @param text text
+         */
+        default void render(String text) {
+            print(renderText(text));
+        }
+
+        /**
+         * Format once, then render and print text.
+         *
+         * @param format format
+         * @param args   arguments
+         */
+        default void render(String format, Object... args) {
+            render(String.format(format, args));
+        }
+
+        /**
+         * Render and print text followed by one platform line separator.
+         * Percent signs in the text are literal.
+         *
+         * @param text text
+         */
+        default void renderLine(String text) {
+            print(renderText(text) + System.lineSeparator());
+        }
+
+        /**
+         * Format once, then render and print text followed by one platform line separator.
+         *
+         * @param format format
+         * @param args   arguments
+         */
+        default void renderLine(String format, Object... args) {
+            renderLine(String.format(format, args));
+        }
+
+        /**
+         * Open a UTF-8 print stream.
+         * Closing the print stream flushes the destination and leaves it open.
+         * The print stream reports I/O failures as {@link UncheckedIOException}.
+         *
+         * @return print stream
+         */
+        default PrintStream printStream() {
+            return PrintStreams.unchecked(outputStream());
+        }
+    }
+
+    /**
      * Console builder.
      */
     final class Builder {
-        private ConsoleInput input = ConsoleInput.empty();
-        private ConsoleOutput output = ConsoleOutput.create(OutputStream.nullOutputStream());
-        private ConsoleOutput error = ConsoleOutput.create(OutputStream.nullOutputStream());
+        private Input input = Input.empty();
+        private Output output = Output.create(OutputStream.nullOutputStream());
+        private Output error = Output.create(OutputStream.nullOutputStream());
 
         private Builder() {
         }
@@ -167,7 +377,7 @@ public interface Console {
          * @param value input
          * @return this builder
          */
-        public Builder input(ConsoleInput value) {
+        public Builder input(Input value) {
             input = Objects.requireNonNull(value);
             return this;
         }
@@ -179,7 +389,7 @@ public interface Console {
          * @return this builder
          */
         public Builder output(OutputStream value) {
-            return output(ConsoleOutput.create(value, output.renderer()));
+            return output(Output.create(value, output.renderer()));
         }
 
         /**
@@ -188,7 +398,7 @@ public interface Console {
          * @param value destination
          * @return this builder
          */
-        public Builder output(ConsoleOutput value) {
+        public Builder output(Output value) {
             output = Objects.requireNonNull(value);
             return this;
         }
@@ -200,7 +410,7 @@ public interface Console {
          * @return this builder
          */
         public Builder error(OutputStream value) {
-            return error(ConsoleOutput.create(value, error.renderer()));
+            return error(Output.create(value, error.renderer()));
         }
 
         /**
@@ -209,7 +419,7 @@ public interface Console {
          * @param value destination
          * @return this builder
          */
-        public Builder error(ConsoleOutput value) {
+        public Builder error(Output value) {
             error = Objects.requireNonNull(value);
             return this;
         }

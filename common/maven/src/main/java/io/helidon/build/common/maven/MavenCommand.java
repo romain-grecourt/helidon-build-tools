@@ -483,7 +483,10 @@ public class MavenCommand {
          */
         public MavenCommand build() {
             boolean ansi = AnsiState.enabled();
-            List<String> ansiArguments = AnsiState.childArguments(ansi);
+            List<String> ansiArguments = new ArrayList<>();
+            ansiArguments.add("-D" + AnsiState.PROPERTY + "=" + ansi);
+            ansiArguments.add("-Djansi.force=" + ansi);
+
             Logger.Level level = LOGGER.level();
             prepare();
 

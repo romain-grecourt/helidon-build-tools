@@ -16,8 +16,6 @@
 package io.helidon.build.cli.tests;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
@@ -33,7 +31,6 @@ import io.helidon.build.common.OSType;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Proxies;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleInput;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenCommand;
@@ -66,19 +63,19 @@ class MavenInvocation extends ProcessInvocation {
         if (cwd == null) {
             throw new IllegalStateException("cwd is not set");
         }
-        Recorder recorder = new Recorder();
-        Path distDir = downloadMaven(mavenVersion);
-        Path logFile = unique(logDir != null ? logDir : cwd, "maven", ".log");
+        var recorder = new Recorder();
+        var distDir = downloadMaven(mavenVersion);
+        var logFile = unique(logDir != null ? logDir : cwd, "maven", ".log");
         try {
-            Logger logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, Logger.Formatter.current());
+            var logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, Logger.Formatter.current());
             return Logger.callWith(logger, () -> {
-                PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-                MavenCommand cmd = MavenCommand.builder()
+                var printStream = new PrintStream(Files.newOutputStream(logFile));
+                var cmd = MavenCommand.builder()
                         .executable(mavenBin(distDir.resolve("bin")))
                         .directory(cwd)
                         .console(Console.builder()
                                 .from(Console.global())
-                                .input(ConsoleInput.empty())
+                                .input(Console.Input.empty())
                                 .output(PrintStreams.accept(printStream, recorder::record))
                                 .error(PrintStreams.accept(printStream, recorder::record))
                                 .build())
@@ -100,10 +97,10 @@ class MavenInvocation extends ProcessInvocation {
 
     static Path downloadMaven(String version) {
         ensureDirectory(MAVEN_DOWNLOADS);
-        Path distDir = MAVEN_DOWNLOADS.resolve("apache-maven-" + version);
+        var distDir = MAVEN_DOWNLOADS.resolve("apache-maven-" + version);
         if (!Files.exists(distDir)) {
-            Path distZip = MAVEN_DOWNLOADS.resolve("apache-maven-" + version + "-bin.zip");
-            URL url = downloadUrl(version);
+            var distZip = MAVEN_DOWNLOADS.resolve("apache-maven-" + version + "-bin.zip");
+            var url = downloadUrl(version);
 
             LOGGER.info("Downloading " + url);
             download(distZip, url);
@@ -128,12 +125,12 @@ class MavenInvocation extends ProcessInvocation {
     }
 
     static void download(Path destination, URL url) {
-        try (InputStream is = NetworkConnection.builder()
+        try (var is = NetworkConnection.builder()
                 .url(url)
                 .connectTimeout(100 * 60 * 1000)
                 .readTimeout(100 * 60 * 1000)
                 .open();
-                OutputStream os = Files.newOutputStream(destination)) {
+                var os = Files.newOutputStream(destination)) {
             is.transferTo(os);
         } catch (IOException e) {
             throw new UncheckedIOException("Download failed at URL : " + url, e);
@@ -141,8 +138,8 @@ class MavenInvocation extends ProcessInvocation {
     }
 
     static Path mavenBin(Path dir) {
-        for (String executable : IS_WINDOWS ? List.of("mvn.bat", "mvn.cmd") : List.of("mvn")) {
-            Path file = dir.resolve(executable);
+        for (var executable : IS_WINDOWS ? List.of("mvn.bat", "mvn.cmd") : List.of("mvn")) {
+            var file = dir.resolve(executable);
             if (Files.exists(dir.resolve(executable))) {
                 if (!FileUtils.setExecutable(file, true, true)) {
                     LOGGER.warn("Unable to make %s executable", file);
@@ -154,7 +151,7 @@ class MavenInvocation extends ProcessInvocation {
     }
 
     static String localRepoArg() {
-        String localRepository = System.getProperty(TEST_LOCAL_REPOSITORY_PROPERTY,
+        var localRepository = System.getProperty(TEST_LOCAL_REPOSITORY_PROPERTY,
                 System.getProperty("localRepository"));
         return localRepository != null ? "-Dmaven.repo.local=" + localRepository : null;
     }

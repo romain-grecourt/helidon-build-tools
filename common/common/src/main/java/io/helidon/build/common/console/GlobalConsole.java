@@ -28,9 +28,9 @@ final class GlobalConsole implements Console {
     static final Console INSTANCE = new GlobalConsole();
 
     private static final LazyValue<Console> FALLBACK = new LazyValue<>(() -> Console.builder()
-            .input(ConsoleInput.create(new FileInputStream(FileDescriptor.in)))
-            .output(ConsoleOutput.create(PrintStreams.STDOUT, Ansi.global()))
-            .error(ConsoleOutput.create(PrintStreams.STDERR, Ansi.global()))
+            .input(Console.Input.create(new FileInputStream(FileDescriptor.in)))
+            .output(Console.Output.create(PrintStreams.STDOUT, Ansi.global()))
+            .error(Console.Output.create(PrintStreams.STDERR, Ansi.global()))
             .build());
     private static final ThreadLocal<Deque<Scope>> BINDINGS = ThreadLocal.withInitial(() -> {
         Deque<Scope> stack = new ArrayDeque<>();
@@ -52,17 +52,17 @@ final class GlobalConsole implements Console {
     }
 
     @Override
-    public ConsoleInput in() {
+    public Console.Input in() {
         return current().in();
     }
 
     @Override
-    public ConsoleOutput out() {
+    public Console.Output out() {
         return current().out();
     }
 
     @Override
-    public ConsoleOutput err() {
+    public Console.Output err() {
         return current().err();
     }
 

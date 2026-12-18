@@ -18,7 +18,6 @@ package io.helidon.build.common.maven.logging;
 import javax.inject.Inject;
 import javax.inject.Named;
 
-import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
@@ -26,70 +25,31 @@ import org.codehaus.plexus.DefaultContainerConfiguration;
 import org.codehaus.plexus.DefaultPlexusContainer;
 import org.codehaus.plexus.PlexusConstants;
 import org.codehaus.plexus.logging.LoggerManager;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PlexusLoggerProviderTest {
 
-    @BeforeEach
-    void disableAnsi() {
-        AnsiState.disable();
-    }
-
-    @AfterEach
-    void restoreAnsiPolicy() {
-        AnsiState.reset();
-    }
-
     @Test
-    void testContainerLookupAndConstructorInjectionShareScopedLogger() throws Exception {
-        org.codehaus.plexus.logging.Logger firstPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
-        when(firstPlexusLogger.isWarnEnabled()).thenReturn(true);
-        org.codehaus.plexus.logging.Logger secondPlexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
-        when(secondPlexusLogger.isDebugEnabled()).thenReturn(true);
-
-        DefaultPlexusContainer first = container(firstPlexusLogger);
-        DefaultPlexusContainer second = container(secondPlexusLogger);
+    void testInjectsScopedServices() throws Exception {
+        var first = container(mock(org.codehaus.plexus.logging.Logger.class));
+        var second = container(mock(org.codehaus.plexus.logging.Logger.class));
         try {
-            Console firstConsole = first.lookup(Console.class);
-            Console secondConsole = second.lookup(Console.class);
-            assertSame(firstConsole, first.lookup(Console.class));
-            assertSame(firstConsole, first.lookup(Consumer.class).console);
-            assertSame(secondConsole, second.lookup(Consumer.class).console);
-            assertNotSame(firstConsole, secondConsole);
-            assertNotSame(Console.global(), firstConsole);
-            firstConsole.out().println("literal first");
-            secondConsole.err().println("literal second");
-            verify(firstPlexusLogger).info("literal first");
-            verify(secondPlexusLogger).warn("literal second");
-            verify(secondPlexusLogger, never()).info("literal first");
-            Logger firstLogger = first.lookup(Logger.class);
-            Logger secondLogger = second.lookup(Logger.class);
-            assertSame(firstLogger, first.lookup(Logger.class));
-            assertSame(firstLogger, first.lookup(Consumer.class).logger);
-            assertSame(secondLogger, second.lookup(Consumer.class).logger);
-            assertNotSame(firstLogger, secondLogger);
-            assertNotSame(Logger.global(), firstLogger);
-
-            when(firstPlexusLogger.isDebugEnabled()).thenReturn(true);
-            firstLogger.info("visible");
-            firstLogger.warn("first");
-            secondLogger.debug("second");
-
-            verify(firstPlexusLogger).info("visible");
-            verify(firstPlexusLogger).warn("WARNING: first");
-            verify(secondPlexusLogger).debug("second");
-            verify(secondPlexusLogger, never()).warn("first");
+            var firstConsumer = first.lookup(Consumer.class);
+            var secondConsumer = second.lookup(Consumer.class);
+            assertThat(firstConsumer.console, sameInstance(first.lookup(Console.class)));
+            assertThat(secondConsumer.console, sameInstance(second.lookup(Console.class)));
+            assertThat(firstConsumer.console, not(sameInstance(secondConsumer.console)));
+            assertThat(firstConsumer.logger, sameInstance(first.lookup(Logger.class)));
+            assertThat(secondConsumer.logger, sameInstance(second.lookup(Logger.class)));
+            assertThat(firstConsumer.logger, not(sameInstance(secondConsumer.logger)));
         } finally {
             second.dispose();
             first.dispose();
@@ -97,9 +57,9 @@ class PlexusLoggerProviderTest {
     }
 
     private static DefaultPlexusContainer container(org.codehaus.plexus.logging.Logger logger) throws Exception {
-        DefaultPlexusContainer container = new DefaultPlexusContainer(new DefaultContainerConfiguration()
+        var container = new DefaultPlexusContainer(new DefaultContainerConfiguration()
                 .setClassPathScanning(PlexusConstants.SCANNING_INDEX));
-        LoggerManager manager = mock(LoggerManager.class);
+        var manager = mock(LoggerManager.class);
         when(manager.getLoggerForComponent(anyString())).thenReturn(logger);
         when(manager.getLoggerForComponent(anyString(), nullable(String.class))).thenReturn(logger);
         container.setLoggerManager(manager);

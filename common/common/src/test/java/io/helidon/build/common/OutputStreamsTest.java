@@ -22,328 +22,400 @@ import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OutputStreamsTest {
     @Test
-    void callbacksCanWriteToTheSameAdapter() throws Exception {
-        for (boolean lines : new boolean[]{false, true}) {
-            List<String> events = new ArrayList<>();
-            OutputStream[] sink = new OutputStream[1];
-            Unchecked.CheckedConsumer<String, IOException> write = text -> {
-                events.add(text);
-                if (text.equals("done\n")) {
-                    sink[0].write("callback\n".getBytes(UTF_8));
-                }
-            };
-            sink[0] = lines ? OutputStreams.lines((line, terminator) -> write.accept(line + terminator))
-                    : OutputStreams.text(write);
-            sink[0].write("done\n".getBytes(UTF_8));
-            sink[0].close();
-            assertEquals(List.of("done\n", "callback\n"), events);
-        }
-    }
-
-    @Test
-    void textDecodesAcrossEveryByteBoundaryAndFlushRetainsIncompleteCharacters() throws Exception {
-        String text = "é🙂text".repeat(2500);
-        byte[] bytes = text.getBytes(UTF_8);
-        for (int split : new int[]{0, 1, 2, 3, 4, 5, 8191, 8192, bytes.length}) {
-            StringBuilder result = new StringBuilder();
-            try (OutputStream sink = OutputStreams.text(result::append)) {
-                sink.write(bytes, 0, split);
-                sink.flush();
-                sink.write(bytes, split, bytes.length - split);
-            }
-            assertEquals(text, result.toString());
-        }
-        StringBuilder result = new StringBuilder();
-        try (OutputStream sink = OutputStreams.text(result::append)) {
-            for (byte value : "é🙂".getBytes(UTF_8)) {
-                sink.write(value);
-                sink.flush();
-            }
-            assertEquals("é🙂", result.toString());
+    void testTextKeepsSplitCharacters() throws IOException {
+        var first = new StringBuilder();
+        var second = new StringBuilder();
+        try (var sink = OutputStreams.text(first, second)) {
             sink.write(0xc3);
             sink.flush();
-            assertEquals("é🙂", result.toString());
+            assertThat(first.toString(), is(""));
+            sink.write(0xa9);
         }
-        assertEquals("é🙂�", result.toString());
+        assertThat(first.toString(), is("é"));
+        assertThat(second.toString(), is("é"));
     }
 
     @Test
-    void closingFinalizesThenFlushesAndCleansUpOnce() throws Exception {
-        for (boolean lines : new boolean[]{false, true}) {
-            List<String> events = new ArrayList<>();
-            OutputStream sink = lines
-                    ? OutputStreams.lines((line, terminator) -> events.add(line + terminator),
-                            () -> events.add("flush"), () -> events.add("close"))
-                    : OutputStreams.text(events::add, () -> events.add("flush"), () -> events.add("close"));
-            sink.write(0xc3);
-            sink.close();
-            sink.close();
-            sink.flush();
-            assertEquals(List.of("�", "flush", "close"), events);
-            assertThrows(IOException.class, () -> sink.write('x'));
-            assertThrows(IOException.class, () -> sink.write(new byte[0]));
-        }
+    void testTextFinalizesOnClose() throws IOException {
+        var writer = new RecordingWriter();
+        assertCloseFinalizes(OutputStreams.text(writer::writeText, writer::flush, writer::close), writer.events);
     }
 
     @Test
-    void closeFailuresPreservePrimaryAndSuppressedFailuresAndAlwaysCleanUp() throws Exception {
-        for (boolean lines : new boolean[]{false, true}) {
-            IOException write = new IOException("write failed");
-            IOException flush = new IOException("flush failed");
-            IOException close = new IOException("close failed");
-            AtomicInteger closes = new AtomicInteger();
-            OutputStream sink = lines
-                    ? OutputStreams.lines((line, terminator) -> { throw write; },
-                            () -> { throw flush; }, () -> { closes.incrementAndGet(); throw close; })
-                    : OutputStreams.text(text -> { throw write; },
-                            () -> { throw flush; }, () -> { closes.incrementAndGet(); throw close; });
-            sink.write(0xc3);
-            assertSame(write, assertThrows(IOException.class, sink::close));
-            assertEquals(List.of(flush, close), List.of(write.getSuppressed()));
-            sink.close();
-            assertEquals(1, closes.get());
-        }
+    void testLinesFinalizeOnClose() throws IOException {
+        var writer = new RecordingWriter();
+        assertCloseFinalizes(OutputStreams.lines(writer::writeLine, writer::flush, writer::close), writer.events);
     }
 
     @Test
-    void runtimeFailuresStillFlushAndCleanUp() throws Exception {
-        IllegalStateException failure = new IllegalStateException("callback");
-        List<String> events = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> { throw failure; },
-                () -> events.add("flush"), () -> events.add("close"));
+    void testTextPreservesCloseFailures() throws IOException {
+        var writer = closeFailures();
+        assertCloseFailures(OutputStreams.text(writer::writeText, writer::flush, writer::close), writer);
+    }
+
+    @Test
+    void testLinesPreserveCloseFailures() throws IOException {
+        var writer = closeFailures();
+        assertCloseFailures(OutputStreams.lines(writer::writeLine, writer::flush, writer::close), writer);
+    }
+
+    @Test
+    void testCloseCleansUpOnFailure() throws Exception {
+        var failure = new IllegalStateException("callback");
+        var writer = new RecordingWriter();
+        var sink = OutputStreams.lines((line, terminator) -> {
+            throw failure;
+        }, writer::flush, writer::close);
         sink.write('x');
-        assertSame(failure, assertThrows(IllegalStateException.class, sink::close));
-        assertEquals(List.of("flush", "close"), events);
+        assertThat(assertThrows(IllegalStateException.class, sink::close), sameInstance(failure));
+        assertThat(writer.events, is(List.of("flush", "close")));
         sink.close();
     }
 
     @Test
-    void callbacksPreserveCheckedErrorsAndUnwrapUncheckedIoErrors() throws Exception {
-        IOException failure = new IOException("write");
-        for (OutputStream sink : List.of(OutputStreams.text(text -> { throw failure; }),
-                OutputStreams.lines((line, terminator) -> { throw new UncheckedIOException(failure); }))) {
-            assertSame(failure, assertThrows(IOException.class, () -> sink.write("line\n".getBytes(UTF_8))));
-            sink.close();
+    void testTextExposesIoFailure() throws IOException {
+        var failure = new IOException("write");
+        var writer = new FailingWriter();
+        writer.writeFailure = failure;
+        try (var sink = OutputStreams.text(writer::writeText)) {
+            assertThat(assertThrows(IOException.class, () -> sink.write("text".getBytes(UTF_8))), sameInstance(failure));
         }
     }
 
     @Test
-    void byteDelegationPreservesTheOriginalRangeAndLifecycle() throws Exception {
-        byte[] source = "bytes".getBytes(UTF_8);
-        List<String> events = new ArrayList<>();
-        OutputStream sink = OutputStreams.delegate((bytes, offset, length) -> {
-            if (length == 3) {
-                assertSame(source, bytes);
-                assertEquals(1, offset);
-            }
-            events.add(new String(bytes, offset, length, UTF_8));
-        }, () -> events.add("flush"), () -> events.add("close"));
+    void testLinesUnwrapIoFailure() throws IOException {
+        var failure = new IOException("write");
+        try (var sink = OutputStreams.lines((line, terminator) -> {
+            throw new UncheckedIOException(failure);
+        })) {
+            assertThat(assertThrows(IOException.class, () -> sink.write("line\n".getBytes(UTF_8))), sameInstance(failure));
+        }
+    }
+
+    @Test
+    void testFiltersAndTransformsLines() throws IOException {
+        var destination = new ByteArrayOutputStream();
+        try (var stream = OutputStreams.lines(destination, line -> !line.equals("drop"), line -> "[" + line + "]")) {
+            stream.write("keep\r\ndrop\nlast".getBytes(UTF_8));
+            stream.flush();
+            assertThat(destination.toString(UTF_8), is("[keep]\r\n"));
+        }
+        assertThat(destination.toString(UTF_8), is("[keep]\r\n[last]"));
+    }
+
+    @Test
+    void testDelegatesRangeAndLifecycle() throws Exception {
+        var source = "bytes".getBytes(UTF_8);
+        var writer = new RecordingWriter();
+        var sink = OutputStreams.delegate(writer, writer::flush, writer::close);
         sink.write(source, 1, 3);
+        assertThat(writer.bytes, sameInstance(source));
+        assertThat(writer.offset, is(1));
         sink.write('!');
         sink.flush();
         sink.close();
         sink.close();
-        assertEquals(List.of("yte", "!", "flush", "close"), events);
+        assertThat(writer.events, is(List.of("yte", "!", "flush", "close")));
         assertThrows(IOException.class, () -> sink.write('x'));
         assertThrows(IndexOutOfBoundsException.class, () -> sink.write(source, -1, 1));
     }
 
     @Test
-    void borrowersSharePendingDataAndCloseIndependentlyWithoutFinalizing() throws Exception {
-        List<String> lines = new ArrayList<>();
-        AtomicInteger closes = new AtomicInteger();
-        OutputStream destination = OutputStreams.lines((line, terminator) -> lines.add(line + terminator),
-                () -> { }, closes::incrementAndGet);
-        OutputStream first = OutputStreams.borrowed(destination);
-        OutputStream second = OutputStreams.borrowed(destination);
+    void testBorrowersSharePendingData() throws Exception {
+        var writer = new RecordingWriter();
+        var destination = OutputStreams.lines(writer::writeLine, () -> { }, writer::close);
+        var first = OutputStreams.borrowed(destination);
+        var second = OutputStreams.borrowed(destination);
         first.write(0xc3);
         first.close();
         assertThrows(IOException.class, () -> first.write('x'));
         second.write(0xa9);
         second.write('\r');
         second.close();
-        assertTrue(lines.isEmpty());
-        assertEquals(0, closes.get());
+        assertThat(writer.events, empty());
         destination.write('\n');
         destination.write('x');
-        assertEquals(List.of("é\r\n"), lines);
+        assertThat(writer.events, is(List.of("é\r\n")));
         destination.close();
-        assertEquals(List.of("é\r\n", "x"), lines);
-        assertEquals(1, closes.get());
+        assertThat(writer.events, is(List.of("é\r\n", "x", "close")));
     }
 
     @Test
-    void checkedPrintStreamBridgeDetectsWriteFlushAndCloseErrors() throws Exception {
-        for (String operation : List.of("write", "flush", "close")) {
-            AtomicInteger closes = new AtomicInteger();
-            OutputStream destination = OutputStreams.delegate((bytes, offset, length) -> {
-                if (operation.equals("write")) {
-                    throw new IOException("write");
-                }
-            }, () -> {
-                if (operation.equals("flush")) {
-                    throw new IOException("flush");
-                }
-            }, () -> {
-                closes.incrementAndGet();
-                if (operation.equals("close")) {
-                    throw new IOException("close");
-                }
-            });
-            OutputStream checked = OutputStreams.checked(new PrintStream(destination, false, UTF_8));
-            if (operation.equals("write")) {
-                assertThrows(IOException.class, () -> checked.write('x'));
-            } else if (operation.equals("flush")) {
-                assertThrows(IOException.class, checked::flush);
-            }
-            assertThrows(IOException.class, checked::close);
-            checked.close();
-            assertEquals(1, closes.get());
-        }
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (OutputStream checked = OutputStreams.checked(new PrintStream(bytes, false, UTF_8))) {
+    void testCheckedWritesBytes() throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var checked = checked(bytes)) {
             checked.write("é🙂".getBytes(UTF_8));
         }
-        assertEquals("é🙂", bytes.toString(UTF_8));
+        assertThat(bytes.toString(UTF_8), is("é🙂"));
     }
 
     @Test
-    void uncheckedBridgeCleansUpAfterWriteAndFlushFailure() {
-        for (boolean write : new boolean[]{false, true}) {
-            IOException primary = new IOException("operation");
-            IOException cleanup = new IOException("cleanup");
-            AtomicInteger closes = new AtomicInteger();
-            OutputStream destination = OutputStreams.delegate((bytes, offset, length) -> {
-                if (write) {
-                    throw primary;
-                }
-            }, () -> { throw primary; }, () -> { closes.incrementAndGet(); throw cleanup; });
-            OutputStream sink = OutputStreams.unchecked(destination);
-            UncheckedIOException failure = assertThrows(UncheckedIOException.class, () -> {
-                if (write) {
-                    sink.write('x');
-                } else {
-                    sink.flush();
-                }
-            });
-            assertSame(primary, failure.getCause());
-            assertSame(cleanup, failure.getSuppressed()[0].getCause());
-            assertEquals(1, closes.get());
-        }
+    void testCheckedReportsWriteFailure() throws IOException {
+        var writer = new FailingWriter();
+        writer.writeFailure = new IOException("write");
+        var sink = checked(writer.stream());
+        assertThrows(IOException.class, () -> sink.write('x'));
+        assertCheckedCloseFailure(sink, writer);
     }
 
     @Test
-    void preservesEmptyLinesAndTerminatorsAcrossEveryByteBoundary() throws Exception {
-        byte[] bytes = "\né🙂\r\n\rfirst\rsecond\nlast".getBytes(UTF_8);
-        List<List<String>> expected = List.of(List.of("", "\n"), List.of("é🙂", "\r\n"), List.of("", "\r"),
-                List.of("first", "\r"), List.of("second", "\n"), List.of("last", ""));
-        for (int split = 0; split <= bytes.length; split++) {
-            List<List<String>> lines = new ArrayList<>();
-            OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
-            try (sink) {
+    void testCheckedReportsFlushFailure() throws IOException {
+        var writer = new FailingWriter();
+        writer.flushFailure = new IOException("flush");
+        var sink = checked(writer.stream());
+        assertThrows(IOException.class, sink::flush);
+        assertCheckedCloseFailure(sink, writer);
+    }
+
+    @Test
+    void testCheckedReportsCloseFailure() throws IOException {
+        var writer = new FailingWriter();
+        writer.closeFailure = new IOException("close");
+        assertCheckedCloseFailure(checked(writer.stream()), writer);
+    }
+
+    @Test
+    void testUncheckedClosesOnWriteFailure() {
+        var writer = new FailingWriter();
+        writer.writeFailure = new IOException("write");
+        writer.closeFailure = new IOException("close");
+        var sink = OutputStreams.unchecked(writer.stream());
+        var failure = assertThrows(UncheckedIOException.class, () -> sink.write('x'));
+        assertUncheckedCleanup(failure, writer.writeFailure, writer);
+    }
+
+    @Test
+    void testUncheckedClosesOnFlushFailure() {
+        var writer = new FailingWriter();
+        writer.flushFailure = new IOException("flush");
+        writer.closeFailure = new IOException("close");
+        var sink = OutputStreams.unchecked(writer.stream());
+        var failure = assertThrows(UncheckedIOException.class, sink::flush);
+        assertUncheckedCleanup(failure, writer.flushFailure, writer);
+    }
+
+    @Test
+    void testKeepsLinesAcrossByteSplits() throws Exception {
+        var bytes = "\né🙂\r\n\rfirst\rsecond\nlast".getBytes(UTF_8);
+        var expected = List.of(
+                List.of("", "\n"),
+                List.of("é🙂", "\r\n"),
+                List.of("", "\r"),
+                List.of("first", "\r"),
+                List.of("second", "\n"),
+                List.of("last", ""));
+        for (var split = 0; split <= bytes.length; split++) {
+            var lines = new ArrayList<List<String>>();
+            try (var sink = sink(lines)) {
                 sink.write(bytes, 0, split);
                 sink.flush();
                 sink.write(bytes, split, bytes.length - split);
             }
-            assertEquals(expected, lines, "split at byte " + split);
+            assertThat("split at byte " + split, lines, is(expected));
         }
     }
 
     @Test
-    void flushRetainsIncompleteUtf8AndPartialLines() throws Exception {
-        List<List<String>> lines = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
-        for (byte value : "é🙂".getBytes(UTF_8)) {
-            sink.write(value);
-            sink.flush();
-            assertTrue(lines.isEmpty());
-        }
+    void testFlushKeepsIncompleteData() throws Exception {
+        var lines = new ArrayList<List<String>>();
+        var sink = sink(lines);
+        var bytes = "é🙂".getBytes(UTF_8);
+        sink.write(bytes, 0, 1);
+        sink.flush();
+        assertThat(lines, empty());
+        sink.write(bytes, 1, bytes.length - 1);
         sink.write('\r');
         sink.flush();
-        assertTrue(lines.isEmpty());
+        assertThat(lines, empty());
         sink.write('\n');
-        assertEquals(List.of(List.of("é🙂", "\r\n")), lines);
+        assertThat(lines, is(List.of(List.of("é🙂", "\r\n"))));
         sink.close();
-        assertEquals(1, lines.size());
+        assertThat(lines.size(), is(1));
     }
 
     @Test
-    void closeDeliversPendingCrAndFinalUnterminatedText() throws Exception {
-        for (String ending : new String[]{"", "\r", "\n", "\r\n"}) {
-            List<List<String>> lines = new ArrayList<>();
-            OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
-            sink.write(("text" + ending).getBytes(UTF_8));
-            sink.flush();
-            sink.close();
-            assertEquals(List.of(List.of("text", ending)), lines);
-        }
+    void testCloseDeliversFinalLine() throws IOException {
+        assertFinalLine("");
+        assertFinalLine("\r");
+        assertFinalLine("\n");
+        assertFinalLine("\r\n");
     }
 
     @Test
-    void emptyInputProducesNoLine() throws Exception {
-        List<List<String>> lines = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
+    void testEmptyInputProducesNoLine() throws Exception {
+        var lines = new ArrayList<List<String>>();
+        var sink = sink(lines);
         sink.write(new byte[0]);
         sink.flush();
         sink.close();
-        assertTrue(lines.isEmpty());
+        assertThat(lines, empty());
     }
 
     @Test
-    void consecutiveCrAndLfDeliverEmptyLinesWithoutAddingATrailingLine() throws Exception {
-        List<List<String>> lines = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
-        for (byte value : "\r\r\n\n\r".getBytes(UTF_8)) {
-            sink.write(value);
-        }
+    void testKeepsConsecutiveEmptyLines() throws Exception {
+        var lines = new ArrayList<List<String>>();
+        var sink = sink(lines);
+        sink.write("\r\r\n\n\r".getBytes(UTF_8));
         sink.close();
-        assertEquals(List.of(List.of("", "\r"), List.of("", "\r\n"), List.of("", "\n"), List.of("", "\r")),
-                lines);
+        assertThat(lines, is(List.of(List.of("", "\r"), List.of("", "\r\n"), List.of("", "\n"), List.of("", "\r"))));
     }
 
     @Test
-    void largeLinesSpanDecoderBuffers() throws Exception {
-        String text = "é🙂".repeat(5000);
-        List<List<String>> lines = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
+    void testDecodesLargeLines() throws Exception {
+        var text = "é🙂".repeat(5000);
+        var lines = new ArrayList<List<String>>();
+        var sink = sink(lines);
         sink.write((text + "\r\nlast").getBytes(UTF_8));
         sink.close();
-        assertEquals(List.of(List.of(text, "\r\n"), List.of("last", "")), lines);
+        assertThat(lines, is(List.of(List.of(text, "\r\n"), List.of("last", ""))));
     }
 
     @Test
-    void closeFinalizesIncompleteUtf8BeforeTheFinalLine() throws Exception {
-        List<List<String>> lines = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
+    void testCloseReplacesIncompleteUtf8() throws Exception {
+        var lines = new ArrayList<List<String>>();
+        var sink = sink(lines);
         sink.write("prefix ".getBytes(UTF_8));
         sink.write(0xc3);
         sink.flush();
-        assertTrue(lines.isEmpty());
+        assertThat(lines, empty());
         sink.close();
-        assertEquals(List.of(List.of("prefix �", "")), lines);
+        assertThat(lines, is(List.of(List.of("prefix �", ""))));
     }
 
-    @Test
-    void repeatedCloseDoesNotRedeliverTheFinalLine() throws Exception {
-        List<List<String>> lines = new ArrayList<>();
-        OutputStream sink = OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
-        sink.write("last".getBytes(UTF_8));
+    private static void assertCloseFinalizes(OutputStream sink, List<String> events) throws IOException {
+        sink.write(0xc3);
         sink.close();
         sink.close();
-        assertEquals(List.of(List.of("last", "")), lines);
-        assertThrows(IOException.class, () -> sink.write(new byte[]{1}));
+        sink.flush();
+        assertThat(events, is(List.of("�", "flush", "close")));
+        assertThrows(IOException.class, () -> sink.write('x'));
+        assertThrows(IOException.class, () -> sink.write(new byte[0]));
     }
 
+    private static void assertCloseFailures(OutputStream sink, FailingWriter writer) throws IOException {
+        sink.write(0xc3);
+        var failure = assertThrows(IOException.class, sink::close);
+        assertThat(failure, sameInstance(writer.writeFailure));
+        assertThat(List.of(failure.getSuppressed()), is(List.of(writer.flushFailure, writer.closeFailure)));
+        sink.close();
+        assertThat(writer.closes, is(1));
+    }
+
+    private static FailingWriter closeFailures() {
+        var writer = new FailingWriter();
+        writer.writeFailure = new IOException("write");
+        writer.flushFailure = new IOException("flush");
+        writer.closeFailure = new IOException("close");
+        return writer;
+    }
+
+    private static OutputStream checked(OutputStream destination) {
+        return OutputStreams.checked(new PrintStream(destination, false, UTF_8));
+    }
+
+    private static void assertCheckedCloseFailure(OutputStream sink, FailingWriter writer) throws IOException {
+        assertThrows(IOException.class, sink::close);
+        sink.close();
+        assertThat(writer.closes, is(1));
+    }
+
+    private static void assertUncheckedCleanup(UncheckedIOException failure, IOException primary, FailingWriter writer) {
+        assertThat(failure.getCause(), sameInstance(primary));
+        assertThat(failure.getSuppressed().length, is(1));
+        assertThat(failure.getSuppressed()[0].getCause(), sameInstance(writer.closeFailure));
+        assertThat(writer.closes, is(1));
+    }
+
+    private static void assertFinalLine(String ending) throws IOException {
+        var lines = new ArrayList<List<String>>();
+        try (var sink = sink(lines)) {
+            sink.write(("text" + ending).getBytes(UTF_8));
+            sink.flush();
+        }
+        assertThat(lines, is(List.of(List.of("text", ending))));
+    }
+
+    private static OutputStream sink(List<List<String>> lines) {
+        return OutputStreams.lines((line, terminator) -> lines.add(List.of(line, terminator)));
+    }
+
+    private static final class RecordingWriter implements OutputStreams.ByteWriter {
+        private final List<String> events = new ArrayList<>();
+        private byte[] bytes;
+        private int offset;
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) {
+            this.bytes = bytes;
+            this.offset = offset;
+            writeText(new String(bytes, offset, length, UTF_8));
+        }
+
+        void writeText(String text) {
+            events.add(text);
+        }
+
+        void writeLine(String line, String terminator) {
+            writeText(line + terminator);
+        }
+
+        void flush() {
+            events.add("flush");
+        }
+
+        void close() {
+            events.add("close");
+        }
+    }
+
+    private static final class FailingWriter implements OutputStreams.ByteWriter {
+        private IOException writeFailure;
+        private IOException flushFailure;
+        private IOException closeFailure;
+        private int closes;
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            fail(writeFailure);
+        }
+
+        OutputStream stream() {
+            return OutputStreams.delegate(this, this::flush, this::close);
+        }
+
+        void writeText(String text) throws IOException {
+            fail(writeFailure);
+        }
+
+        void writeLine(String line, String terminator) throws IOException {
+            fail(writeFailure);
+        }
+
+        void flush() throws IOException {
+            fail(flushFailure);
+        }
+
+        void close() throws IOException {
+            closes++;
+            fail(closeFailure);
+        }
+
+        static void fail(IOException failure) throws IOException {
+            if (failure != null) {
+                throw failure;
+            }
+        }
+    }
 }

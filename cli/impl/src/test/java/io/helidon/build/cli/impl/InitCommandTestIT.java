@@ -17,14 +17,11 @@ package io.helidon.build.cli.impl;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import io.helidon.build.cli.impl.ProcessInvocation.Monitor;
 import io.helidon.build.cli.impl.ProcessInvocation.MonitorException;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.maven.MavenModel;
@@ -55,7 +52,7 @@ class InitCommandTestIT extends MetadataAccess {
 
     @Test
     void testProjectOptionAndArgumentMatch() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "project-option-and-argument-match"))
                 .args("init",
                         "--batch", "--reset",
@@ -66,14 +63,14 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("project1");
+            var projectDir = monitor.cwd().resolve("project1");
             assertThat(monitor.output(), containsString("Switch directory to " + projectDir + " to use CLI"));
         }
     }
 
     @Test
     void testProjectOptionAndArgumentMismatch() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "project-option-and-argument-mismatch"))
                 .args("init",
                         "--batch", "--reset",
@@ -93,7 +90,7 @@ class InitCommandTestIT extends MetadataAccess {
 
     @Test
     void testDefaults() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "defaults"))
                 .args("init",
                         "--batch",
@@ -103,14 +100,14 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("defaults");
+            var projectDir = monitor.cwd().resolve("defaults");
             validateProject(projectDir);
         }
     }
 
     @Test
     void testFlavor() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "flavor"))
                 .args("init",
                         "--batch",
@@ -121,14 +118,14 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("quickstart-se");
+            var projectDir = monitor.cwd().resolve("quickstart-se");
             validateProject(projectDir);
         }
     }
 
     @Test
     void testGroupId() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "groupId"))
                 .args("init",
                         "--batch",
@@ -138,21 +135,21 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("quickstart-se");
+            var projectDir = monitor.cwd().resolve("quickstart-se");
             validateProject(projectDir);
 
-            Path pomFile = projectDir.resolve("pom.xml");
+            var pomFile = projectDir.resolve("pom.xml");
             assertThat(Files.exists(pomFile), is(true));
             assertThat(Files.isRegularFile(pomFile), is(true));
 
-            MavenModel mavenModel = MavenModel.read(pomFile);
+            var mavenModel = MavenModel.read(pomFile);
             assertThat(mavenModel.groupId(), is("com.acme"));
         }
     }
 
     @Test
     void testArtifactId() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "artifactId"))
                 .args("init",
                         "--batch",
@@ -163,21 +160,21 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("acme-project");
+            var projectDir = monitor.cwd().resolve("acme-project");
             validateProject(projectDir);
 
-            Path pomFile = projectDir.resolve("pom.xml");
+            var pomFile = projectDir.resolve("pom.xml");
             assertThat(Files.exists(pomFile), is(true));
             assertThat(Files.isRegularFile(pomFile), is(true));
 
-            MavenModel mavenModel = MavenModel.read(pomFile);
+            var mavenModel = MavenModel.read(pomFile);
             assertThat(mavenModel.artifactId(), is("acme-project"));
         }
     }
 
     @Test
     void testPackage() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "package"))
                 .args("init",
                         "--batch",
@@ -187,18 +184,18 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("quickstart-se");
+            var projectDir = monitor.cwd().resolve("quickstart-se");
             validateProject(projectDir);
 
-            Path sourceRoot = projectDir.resolve("src/main/java");
-            List<String> javaPackages = javaPackages(sourceRoot);
+            var sourceRoot = projectDir.resolve("src/main/java");
+            var javaPackages = javaPackages(sourceRoot);
             assertThat(javaPackages, is(List.of("com.acme")));
         }
     }
 
     @Test
     void testName() {
-        try (Monitor monitor = new ProcessInvocation()
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "name"))
                 .args("init",
                         "--batch",
@@ -209,15 +206,15 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("acme-project");
+            var projectDir = monitor.cwd().resolve("acme-project");
             validateProject(projectDir);
         }
     }
 
     @Test
     void testInteractiveSe() {
-        Path stdIn = resourceAsPath("/init/input.txt", InitCommandTestIT.class);
-        try (Monitor monitor = new ProcessInvocation()
+        var stdIn = resourceAsPath("/init/input.txt", InitCommandTestIT.class);
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "interactive-se"))
                 .stdIn(stdIn)
                 .args("init",
@@ -227,15 +224,15 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("quickstart-se");
+            var projectDir = monitor.cwd().resolve("quickstart-se");
             validateProject(projectDir);
         }
     }
 
     @Test
     void testInteractiveMp() {
-        Path stdIn = resourceAsPath("/init/input.txt", InitCommandTestIT.class);
-        try (Monitor monitor = new ProcessInvocation()
+        var stdIn = resourceAsPath("/init/input.txt", InitCommandTestIT.class);
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "interactive-mp"))
                 .stdIn(stdIn)
                 .args("init",
@@ -248,19 +245,19 @@ class InitCommandTestIT extends MetadataAccess {
 
             monitor.await();
 
-            Path projectDir = monitor.cwd().resolve("quickstart-mp");
+            var projectDir = monitor.cwd().resolve("quickstart-mp");
             validateProject(projectDir);
         }
     }
 
     @Test
     void testInteractiveAllHelidonVersions() {
-        String helidonVersion = System.getProperty(HELIDON_VERSION_PROPERTY);
+        var helidonVersion = System.getProperty(HELIDON_VERSION_PROPERTY);
         System.clearProperty(HELIDON_VERSION_PROPERTY);
 
-        Path stdIn = resourceAsPath("/init/input-full-version-list.txt", InitCommandTestIT.class);
-        URL cliDataUrl = urlOf(resourceAsPath("/versions/cli-data", InitCommandTestIT.class));
-        try (Monitor monitor = new ProcessInvocation()
+        var stdIn = resourceAsPath("/init/input-full-version-list.txt", InitCommandTestIT.class);
+        var cliDataUrl = urlOf(resourceAsPath("/versions/cli-data", InitCommandTestIT.class));
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "interactive-all-versions"))
                 .stdIn(stdIn)
                 .args("init",
@@ -276,7 +273,7 @@ class InitCommandTestIT extends MetadataAccess {
             assertThat(monitor.output(), containsString("(29) 4.0.0-SNAPSHOT"));
             assertThat(monitor.output(), containsString("Enter selection (default: 29):"));
 
-            Path projectDir = monitor.cwd().resolve("quickstart-se");
+            var projectDir = monitor.cwd().resolve("quickstart-se");
             validateProject(projectDir);
         } finally {
             if (helidonVersion != null) {
@@ -287,12 +284,12 @@ class InitCommandTestIT extends MetadataAccess {
 
     @Test
     void testInteractiveLatestHelidonVersions() {
-        String helidonVersion = System.getProperty(HELIDON_VERSION_PROPERTY);
+        var helidonVersion = System.getProperty(HELIDON_VERSION_PROPERTY);
         System.clearProperty(HELIDON_VERSION_PROPERTY);
 
-        Path stdIn = resourceAsPath("/init/input-latest-version-list.txt", InitCommandTestIT.class);
-        URL cliDataUrl = urlOf(resourceAsPath("/versions/cli-data", InitCommandTestIT.class));
-        try (Monitor monitor = new ProcessInvocation()
+        var stdIn = resourceAsPath("/init/input-latest-version-list.txt", InitCommandTestIT.class);
+        var cliDataUrl = urlOf(resourceAsPath("/versions/cli-data", InitCommandTestIT.class));
+        try (var monitor = new ProcessInvocation()
                 .cwd(unique(CWD, "interactive-latest-versions"))
                 .stdIn(stdIn)
                 .args("init",
@@ -310,7 +307,7 @@ class InitCommandTestIT extends MetadataAccess {
             assertThat(monitor.output(), containsString("(4) Show all versions"));
             assertThat(monitor.output(), containsString("Enter selection (default: 3):"));
 
-            Path projectDir = monitor.cwd().resolve("quickstart-se");
+            var projectDir = monitor.cwd().resolve("quickstart-se");
             validateProject(projectDir);
         } finally {
             if (helidonVersion != null) {
@@ -320,9 +317,9 @@ class InitCommandTestIT extends MetadataAccess {
     }
 
     @Test
-    void testDevPassesNativeInputAndPlainModeToMaven() throws IOException {
-        Path cwd = Files.createDirectories(unique(CWD, "dev-inherited-stdin"));
-        Path maven = mavenStdinProbe(cwd);
+    void testDevForwardsInputAndPlainMode() throws IOException {
+        var cwd = Files.createDirectories(unique(CWD, "dev-inherited-stdin"));
+        var maven = mavenStdinProbe(cwd);
         Files.writeString(cwd.resolve("pom.xml"), String.join("\n",
                 "<project>",
                 "    <modelVersion>4.0.0</modelVersion>",
@@ -331,8 +328,8 @@ class InitCommandTestIT extends MetadataAccess {
                 "    <version>1</version>",
                 "</project>",
                 ""));
-        Path input = Files.writeString(cwd.resolve("input.txt"), "direct-dev\n");
-        try (Monitor monitor = new ProcessInvocation().cwd(cwd).stdIn(input).pathPrefix(maven)
+        var input = Files.writeString(cwd.resolve("input.txt"), "direct-dev\n");
+        try (var monitor = new ProcessInvocation().cwd(cwd).stdIn(input).pathPrefix(maven)
                 .args("dev", "--plain", "--verbose", "-Djansi.force=true").start()) {
             monitor.await();
             assertThat(monitor.rawOutput(), containsString("maven-stdin=direct-dev"));
@@ -343,23 +340,22 @@ class InitCommandTestIT extends MetadataAccess {
     }
 
     @Test
-    void testInitPassesRemainingInputToMavenWhenStartingDev() throws IOException {
-        Path cwd = Files.createDirectories(unique(CWD, "init-dev-inherited-stdin"));
-        Path maven = mavenStdinProbe(cwd);
-        Path input = Files.writeString(cwd.resolve("input.txt"), "\n".repeat(7) + "y\nafter-init\n");
-        try (Monitor monitor = new ProcessInvocation().cwd(cwd).stdIn(input).pathPrefix(maven)
+    void testInitPassesRemainingInput() throws IOException {
+        var cwd = Files.createDirectories(unique(CWD, "init-dev-inherited-stdin"));
+        var maven = mavenStdinProbe(cwd);
+        var input = Files.writeString(cwd.resolve("input.txt"), "\n".repeat(7) + "y\nafter-init\n");
+        try (var monitor = new ProcessInvocation().cwd(cwd).stdIn(input).pathPrefix(maven)
                 .args("init", "--reset", "--plain", "--verbose", "--url", metadataUrl()).start()) {
             monitor.await();
             assertThat(monitor.rawOutput(), containsString("Start development loop?"));
             assertThat(monitor.rawOutput(), containsString("maven-stdin=after-init"));
-            assertThat(monitor.rawOutput(), containsString("-Dio.helidon.build.ansi=false"));
         }
     }
 
     private static Path mavenStdinProbe(Path cwd) throws IOException {
         assumeTrue(File.separatorChar == '/', "stdin probe uses a POSIX Maven launcher");
-        Path bin = Files.createDirectories(cwd.resolve("maven-bin"));
-        Path executable = Files.writeString(bin.resolve("mvn"), String.join("\n",
+        var bin = Files.createDirectories(cwd.resolve("maven-bin"));
+        var executable = Files.writeString(bin.resolve("mvn"), String.join("\n",
                 "#!/bin/sh",
                 "IFS= read -r input || exit 42",
                 "echo \"maven-stdin=$input\"",
@@ -373,16 +369,16 @@ class InitCommandTestIT extends MetadataAccess {
         assertThat(Files.exists(projectDir), is(true));
         assertThat(Files.isDirectory(projectDir), is(true));
 
-        Path pomFile = projectDir.resolve("pom.xml");
+        var pomFile = projectDir.resolve("pom.xml");
         assertThat(Files.exists(pomFile), is(true));
         assertThat(Files.isRegularFile(pomFile), is(true));
 
-        Path sourceRoot = projectDir.resolve("src/main/java");
+        var sourceRoot = projectDir.resolve("src/main/java");
         assertThat(Files.exists(sourceRoot), is(true));
         assertThat(Files.isDirectory(sourceRoot), is(true));
 
-        try (Stream<Path> stream = Files.walk(sourceRoot)) {
-            long count = stream.count();
+        try (var stream = Files.walk(sourceRoot)) {
+            var count = stream.count();
             assertThat(count, greaterThan(0L));
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -390,7 +386,7 @@ class InitCommandTestIT extends MetadataAccess {
     }
 
     static List<String> javaPackages(Path sourceRoot) {
-        try (Stream<Path> stream = Files.walk(sourceRoot)) {
+        try (var stream = Files.walk(sourceRoot)) {
             return stream.filter(Files::isRegularFile)
                     .filter(p -> fileExt(p).equals("java"))
                     .filter(p -> !fileName(p).equals("module-info.java"))

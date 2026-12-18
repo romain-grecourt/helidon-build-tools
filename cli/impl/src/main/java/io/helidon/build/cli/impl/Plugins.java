@@ -34,7 +34,6 @@ import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
 import io.helidon.build.common.Proxies;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
-import io.helidon.build.common.console.ConsoleOutput;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
@@ -112,12 +111,8 @@ public class Plugins {
      * @param maxWaitSeconds The maximum number of seconds to wait for completion.
      * @throws PluginFailed if the execution fails
      */
-    public static void execute(String pluginName,
-                               List<String> pluginArgs,
-                               int maxWaitSeconds) throws PluginFailed {
-
-        Console console = Console.global();
-        execute(pluginName, pluginArgs, maxWaitSeconds, console);
+    public static void execute(String pluginName, List<String> pluginArgs, int maxWaitSeconds) throws PluginFailed {
+        execute(pluginName, pluginArgs, maxWaitSeconds, Console.global());
     }
 
     /**
@@ -131,10 +126,8 @@ public class Plugins {
      * @param stdOut         The std out consumer.
      * @throws PluginFailed if the execution fails
      */
-    public static void execute(String pluginName,
-                               List<String> pluginArgs,
-                               int maxWaitSeconds,
-                               ConsoleOutput stdOut) throws PluginFailed {
+    public static void execute(String pluginName, List<String> pluginArgs, int maxWaitSeconds, Console.Output stdOut)
+            throws PluginFailed {
 
         execute(pluginName, pluginArgs, maxWaitSeconds, Console.builder()
                 .from(Console.global())
@@ -167,10 +160,15 @@ public class Plugins {
         return args;
     }
 
-    private static void embedded(String pluginName,
-                                 List<String> pluginArgs,
-                                 ConsoleOutput stdOut,
-                                 Level level) throws PluginFailed {
+    private static List<String> ansiArgs() {
+        boolean ansi = AnsiState.enabled();
+        return List.of(
+                "-D" + AnsiState.PROPERTY + "=" + ansi,
+                "-Djansi.force=" + ansi);
+    }
+
+    private static void embedded(String pluginName, List<String> pluginArgs, Console.Output stdOut, Level level)
+            throws PluginFailed {
         try {
             List<String> command = pluginArgs(pluginName, pluginArgs, level);
             Plugin.execute(command.toArray(new String[0]), stdOut::println);
@@ -185,13 +183,11 @@ public class Plugins {
         }
     }
 
-    private static void spawned(String pluginName,
-                                List<String> pluginArgs,
-                                int maxWaitSeconds,
-                                Console console) throws PluginFailed {
+    private static void spawned(String pluginName, List<String> pluginArgs, int maxWaitSeconds, Console console)
+            throws PluginFailed {
 
         // Create the command
-        final List<String> command = new ArrayList<>();
+        List<String> command = new ArrayList<>();
         command.add("java");
         command.add(JIT_LEVEL_ONE);
         command.add(JIT_TWO_COMPILER_THREADS);
@@ -199,14 +195,13 @@ public class Plugins {
             command.add(DEBUG_ARG_PREFIX + DEFAULT_DEBUG_PORT);
         }
         command.addAll(Proxies.javaProxyArgs());
-        command.addAll(AnsiState.childArguments(AnsiState.enabled()));
+        command.addAll(ansiArgs());
         command.add("-jar");
         command.add(pluginJar().toString());
         command.addAll(pluginArgs(pluginName, pluginArgs, LOGGER.level()));
 
         // Create the process builder
-
-        final ProcessBuilder processBuilder = JavaProcessBuilder.newInstance().command(command);
+        ProcessBuilder processBuilder = JavaProcessBuilder.newInstance().command(command);
         ConsoleRecorder recorder = ConsoleRecorder.create(Console.builder().from(console).error(DEVNULL).build());
         ProcessMonitor process = ProcessMonitor.builder()
                 .processBuilder(processBuilder)

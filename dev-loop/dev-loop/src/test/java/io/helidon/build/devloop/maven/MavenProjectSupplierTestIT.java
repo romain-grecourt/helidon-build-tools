@@ -18,7 +18,6 @@ package io.helidon.build.devloop.maven;
 
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.Optional;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.FileChanges.DetectionType;
@@ -36,12 +35,12 @@ import static io.helidon.build.common.FileChanges.changedSince;
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
 import static io.helidon.build.common.FileUtils.touch;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Tests {@link MavenProjectSupplier}.
@@ -56,7 +55,7 @@ class MavenProjectSupplierTestIT {
     private static final FileTime TIME_ZERO = FileTime.fromMillis(0);
 
     private static FileTime changedTime(Path dir, FileTime checkTime, DetectionType type) {
-        Optional<FileTime> result = MavenProjectSupplier.changedSince(dir, checkTime, d -> true, NOT_TEST_LOG, type);
+        var result = MavenProjectSupplier.changedSince(dir, checkTime, d -> true, NOT_TEST_LOG, type);
         assertThat(result, is(not(nullValue())));
         assertThat(result.isPresent(), is(true));
         return result.get();
@@ -75,7 +74,7 @@ class MavenProjectSupplierTestIT {
     }
 
     private static FileTime lastModified(Path file) {
-        FileTime result = lastModifiedTime(file);
+        var result = lastModifiedTime(file);
         LOGGER.info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
@@ -83,22 +82,22 @@ class MavenProjectSupplierTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testChangedSinceFromTimeZero(String basedir) {
-        final Path projectDir = Path.of(basedir);
-        FileTime pomTime = lastModifiedTime(projectDir.resolve("pom.xml"));
-        FileTime fromTimeZero = changedTime(projectDir, TIME_ZERO, LATEST);
+        final var projectDir = Path.of(basedir);
+        var pomTime = lastModifiedTime(projectDir.resolve("pom.xml"));
+        var fromTimeZero = changedTime(projectDir, TIME_ZERO, LATEST);
         assertThat(fromTimeZero.compareTo(pomTime), is(greaterThanOrEqualTo(0)));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testChangedSinceClassFileNotChecked(String basedir) {
-        final Path projectDir = Path.of(basedir);
-        FileTime initial = changedTime(projectDir, TIME_ZERO, LATEST);
-        Path classFile = projectDir.resolve("target/classes/io/helidon/build/devloop/tests/GreetService.class");
-        FileTime touched = touchFile(classFile);
+        final var projectDir = Path.of(basedir);
+        var initial = changedTime(projectDir, TIME_ZERO, LATEST);
+        var classFile = projectDir.resolve("target/classes/io/helidon/build/devloop/tests/GreetService.class");
+        var touched = touchFile(classFile);
 
         // We should not find the class change since the filter won't allow visiting the target dir
-        Optional<FileTime> found = MavenProjectSupplier.changedSince(projectDir, initial, d -> true, NOT_TEST_LOG, LATEST);
+        var found = MavenProjectSupplier.changedSince(projectDir, initial, d -> true, NOT_TEST_LOG, LATEST);
         assertThat(found.isPresent(), is(false));
 
         // Re-check that it is found without filter
@@ -110,13 +109,13 @@ class MavenProjectSupplierTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testChangedSinceOneFileChanged(String basedir) {
-        final Path projectDir = Path.of(basedir);
-        Path pomFile = projectDir.resolve("pom.xml");
-        FileTime initial = lastModified(pomFile);
-        FileTime touched = touchFile(pomFile);
+        final var projectDir = Path.of(basedir);
+        var pomFile = projectDir.resolve("pom.xml");
+        var initial = lastModified(pomFile);
+        var touched = touchFile(pomFile);
         assertThat(touched.compareTo(initial), is(greaterThan(0)));
 
-        FileTime found = changedTime(projectDir, initial, LATEST);
+        var found = changedTime(projectDir, initial, LATEST);
         assertThat(found.compareTo(initial), is(greaterThan(0)));
         assertThat(found, is(touched));
     }
@@ -124,15 +123,15 @@ class MavenProjectSupplierTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testChangedSinceTwoFilesChanged(String basedir) {
-        final Path projectDir = Path.of(basedir);
-        Path pomFile = projectDir.resolve("pom.xml");
-        FileTime initialPom = lastModified(pomFile);
-        FileTime touchedPom = touchFile(pomFile);
+        final var projectDir = Path.of(basedir);
+        var pomFile = projectDir.resolve("pom.xml");
+        var initialPom = lastModified(pomFile);
+        var touchedPom = touchFile(pomFile);
         assertThat(touchedPom.compareTo(initialPom), is(greaterThan(0)));
 
-        Path javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
-        FileTime initialJava = lastModified(javaFile);
-        FileTime touchedJava = touchFile(javaFile);
+        var javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
+        var initialJava = lastModified(javaFile);
+        var touchedJava = touchFile(javaFile);
         assertThat(touchedJava.compareTo(initialJava), is(greaterThan(0)));
 
         assertThat(touchedJava, is(not(touchedPom)));
@@ -140,15 +139,13 @@ class MavenProjectSupplierTestIT {
 
         // Check LATEST should find touchedJava since it was most recent
 
-        FileTime found = changedTime(projectDir, initialPom, LATEST);
+        var found = changedTime(projectDir, initialPom, LATEST);
         assertThat(found, is(touchedJava));
 
         // Check FIRST should find touchedPom since it was changed first, but this is
         // file system iteration order dependent so just make sure it is one of them
 
         found = changedTime(projectDir, initialPom, FIRST);
-        if (!found.equals(touchedPom) && !found.equals(touchedJava)) {
-            fail("Expected either " + touchedPom + " or " + touchedJava + ", got " + found);
-        }
+        assertThat(found, anyOf(is(touchedPom), is(touchedJava)));
     }
 }

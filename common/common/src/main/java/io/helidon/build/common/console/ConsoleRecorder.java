@@ -24,9 +24,9 @@ import io.helidon.build.common.OutputStreams;
  * Console decorator with thread-safe snapshots of emitted output.
  */
 public final class ConsoleRecorder implements Console {
-    private final ConsoleInput in;
-    private final ConsoleOutput out;
-    private final ConsoleOutput error;
+    private final Console.Input in;
+    private final Console.Output out;
+    private final Console.Output error;
     private final OutputStream outStream;
     private final OutputStream errStream;
     private final StringBuilder combined = new StringBuilder();
@@ -38,9 +38,9 @@ public final class ConsoleRecorder implements Console {
     private ConsoleRecorder(Console console) {
         in = console.in();
         outStream = console.out().outputStream();
-        out = ConsoleOutput.create(OutputStreams.delegate(this::writeOut, outStream), console.out().renderer());
+        out = Console.Output.create(OutputStreams.delegate(this::writeOut, outStream), console.out().renderer());
         errStream = console.err().outputStream();
-        error = ConsoleOutput.create(OutputStreams.delegate(this::writeErr, errStream), console.err().renderer());
+        error = Console.Output.create(OutputStreams.delegate(this::writeErr, errStream), console.err().renderer());
     }
 
     /**
@@ -54,17 +54,17 @@ public final class ConsoleRecorder implements Console {
     }
 
     @Override
-    public ConsoleInput in() {
+    public Console.Input in() {
         return in;
     }
 
     @Override
-    public ConsoleOutput out() {
+    public Console.Output out() {
         return out;
     }
 
     @Override
-    public ConsoleOutput err() {
+    public Console.Output err() {
         return error;
     }
 

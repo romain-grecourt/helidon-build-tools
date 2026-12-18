@@ -16,7 +16,7 @@
 
 package io.helidon.build.devloop;
 
-import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.console.Console;
 
 /**
  * A project build step.
@@ -41,6 +41,6 @@ public interface BuildStep {
      * @throws Exception on error.
      */
     void incrementalBuild(BuildRoot.Changes changes,
-                          ConsoleOutput stdOut,
-                          ConsoleOutput stdErr) throws Exception;
+                          Console.Output stdOut,
+                          Console.Output stdErr) throws Exception;
 }

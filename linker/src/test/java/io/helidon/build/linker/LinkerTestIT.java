@@ -46,6 +46,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.lessThan;
+import static org.hamcrest.Matchers.not;
 
 /**
  * Integration test for class {@link Linker}.
@@ -62,23 +63,23 @@ class LinkerTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testQuickstartSeNoCDS(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("se-jri-no-cds"))
-                                            .mainJar(mainJar)
-                                            .replace(true)
-                                            .verbose(true)
-                                            .cacheType(Configuration.CacheType.NONE)
-                                            .build();
-        ConsoleRecorder console = ConsoleRecorder.create(Console.quiet());
-        Linker linker = Linker.linker(config, console);
-        Logger logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO);
-        Path jri = Logger.callWith(logger, () -> {
-            Path image = linker.link();
+        var mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
+                .jriDirectory(targetDir.resolve("se-jri-no-cds"))
+                .mainJar(mainJar)
+                .replace(true)
+                .verbose(true)
+                .cacheType(Configuration.CacheType.NONE)
+                .build();
+        var console = ConsoleRecorder.create(Console.quiet());
+        var linker = Linker.linker(config, console);
+        var logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO);
+        var jri = Logger.callWith(logger, () -> {
+            var image = linker.link();
             assertThat(console.stdOut(), containsString("Creating base image:"));
             assertThat(LOGGER.level(), is(Level.INFO));
-            assertThat(console.stdOut().contains("Application classpath:"), is(false));
+            assertThat(console.stdOut(), not(containsString("Application classpath:")));
             return image;
         });
 
@@ -94,23 +95,23 @@ class LinkerTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testQuickstartSeNoCDSStripDebug(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("se-jri-no-cds-or-debug"))
-                                            .mainJar(mainJar)
-                                            .additionalModules("jdk.crypto.ec")
-                                            .replace(true)
-                                            .verbose(true)
-                                            .cacheType(Configuration.CacheType.NONE)
-                                            .stripDebug(true)
-                                            .build();
-        ConsoleRecorder caller = ConsoleRecorder.create(Console.quiet());
+        var mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
+                .jriDirectory(targetDir.resolve("se-jri-no-cds-or-debug"))
+                .mainJar(mainJar)
+                .additionalModules("jdk.crypto.ec")
+                .replace(true)
+                .verbose(true)
+                .cacheType(Configuration.CacheType.NONE)
+                .stripDebug(true)
+                .build();
+        var caller = ConsoleRecorder.create(Console.quiet());
         Path jri;
-        try (Console.Binding ignored = Console.bind(caller)) {
-            Logger logger = Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR);
+        try (var ignored = Console.bind(caller)) {
+            var logger = Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR);
             jri = Logger.callWith(logger, () -> {
-                Path image = Linker.linker(config).link();
+                var image = Linker.linker(config).link();
                 assertThat(LOGGER.level(), is(Level.ERROR));
                 return image;
             });
@@ -122,8 +123,8 @@ class LinkerTestIT {
         assertCdsArchive(jri, false);
         assertAotCache(jri, false);
         assertScript(jri);
-        long origSize = sizeOf(mainJar);
-        long copySize = sizeOf(jri.resolve("app").resolve(mainJar.getFileName()));
+        var origSize = sizeOf(mainJar);
+        var copySize = sizeOf(jri.resolve("app").resolve(mainJar.getFileName()));
         assertThat(copySize, is(lessThan(origSize)));
     }
 
@@ -132,16 +133,16 @@ class LinkerTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testQuickstartSe(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("se-jri"))
-                                            .mainJar(mainJar)
-                                            .replace(true)
-                                            .verbose(false)
-                                            .cacheType(Configuration.CacheType.CDS)
-                                            .build();
-        Path jri = Linker.linker(config).link();
+        var mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
+                .jriDirectory(targetDir.resolve("se-jri"))
+                .mainJar(mainJar)
+                .replace(true)
+                .verbose(false)
+                .cacheType(Configuration.CacheType.CDS)
+                .build();
+        var jri = Linker.linker(config).link();
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -155,15 +156,15 @@ class LinkerTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testQuickstartMp(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("mp-jri"))
-                                            .mainJar(mainJar)
-                                            .replace(true)
-                                            .cacheType(Configuration.CacheType.CDS)
-                                            .build();
-        Path jri = Linker.linker(config).link();
+        var mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
+                .jriDirectory(targetDir.resolve("mp-jri"))
+                .mainJar(mainJar)
+                .replace(true)
+                .cacheType(Configuration.CacheType.CDS)
+                .build();
+        var jri = Linker.linker(config).link();
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -177,15 +178,15 @@ class LinkerTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testQuickstartMpNoCds(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("mp-jri-no-cds"))
-                                            .mainJar(mainJar)
-                                            .replace(true)
-                                            .cacheType(Configuration.CacheType.NONE)
-                                            .build();
-        Path jri = Linker.linker(config).link();
+        var mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
+                .jriDirectory(targetDir.resolve("mp-jri-no-cds"))
+                .mainJar(mainJar)
+                .replace(true)
+                .cacheType(Configuration.CacheType.NONE)
+                .build();
+        var jri = Linker.linker(config).link();
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -200,15 +201,15 @@ class LinkerTestIT {
     @ConfigurationParameterSource("basedir")
     @EnabledForJreRange(min = JRE.JAVA_25)
     void testQuickstartMpAot25(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
+        var mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
                 .jriDirectory(targetDir.resolve("mp-jri-aot-25"))
                 .mainJar(mainJar)
                 .cacheType(Configuration.CacheType.AOT)
                 .replace(true)
                 .build();
-        Path jri = Linker.linker(config).link();
+        var jri = Linker.linker(config).link();
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -223,15 +224,15 @@ class LinkerTestIT {
     @ConfigurationParameterSource("basedir")
     @EnabledForJreRange(min = JRE.JAVA_25)
     void testQuickstartSeAot25(String basedir) throws Exception {
-        Path mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
-        Path targetDir = mainJar.getParent();
-        Configuration config = Configuration.builder()
+        var mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
+        var targetDir = mainJar.getParent();
+        var config = Configuration.builder()
                 .jriDirectory(targetDir.resolve("se-jri-aot-25"))
                 .mainJar(mainJar)
                 .cacheType(Configuration.CacheType.AOT)
                 .replace(true)
                 .build();
-        Path jri = Linker.linker(config).link();
+        var jri = Linker.linker(config).link();
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -242,53 +243,53 @@ class LinkerTestIT {
 
     private static void assertApplication(Path jri, String mainJarName) throws IOException {
         requireDirectory(jri);
-        Path appDir = requireDirectory(jri.resolve("app"));
-        Path mainAppJar = requireFile(appDir.resolve(mainJarName));
+        var appDir = requireDirectory(jri.resolve("app"));
+        var mainAppJar = requireFile(appDir.resolve(mainJarName));
         assertReadOnly(mainAppJar);
-        Path appLibDir = requireDirectory(appDir.resolve("libs"));
-        for (Path file : listFiles(appLibDir, (path, attrs) -> attrs.isRegularFile())) {
+        var appLibDir = requireDirectory(appDir.resolve("libs"));
+        for (var file : listFiles(appLibDir, (path, attrs) -> attrs.isRegularFile())) {
             assertReadOnly(file);
         }
     }
 
     private static void assertScript(Path jri) throws IOException {
-        Path binDir = requireDirectory(jri.resolve("bin"));
-        Path scriptFile = requireFile(binDir.resolve(CURRENT_OS.withScriptExtension("start")));
+        var binDir = requireDirectory(jri.resolve("bin"));
+        var scriptFile = requireFile(binDir.resolve(CURRENT_OS.withScriptExtension("start")));
         assertExecutable(scriptFile);
     }
 
     private static void assertCdsArchive(Path jri, boolean archiveExists) {
-        Path libDir = requireDirectory(jri.resolve("lib"));
-        Path archiveFile = libDir.resolve("start.jsa");
+        var libDir = requireDirectory(jri.resolve("lib"));
+        var archiveFile = libDir.resolve("start.jsa");
         assertThat(Files.exists(archiveFile), is(archiveExists));
     }
 
     private static void assertAotCache(Path jri, boolean cacheExists) {
-        Path libDir = requireDirectory(jri.resolve("lib"));
-        Path archiveFile = libDir.resolve("start.aot");
+        var libDir = requireDirectory(jri.resolve("lib"));
+        var archiveFile = libDir.resolve("start.aot");
         assertThat(Files.exists(archiveFile), is(cacheExists));
     }
 
     private static void assertReadOnly(Path file) throws IOException {
         if (CURRENT_OS.isPosix()) {
-            Set<PosixFilePermission> perms = Files.getPosixFilePermissions(file);
+            var perms = Files.getPosixFilePermissions(file);
             assertThat(file.toString(), perms, is(Set.of(PosixFilePermission.OWNER_READ,
-                                                         PosixFilePermission.OWNER_WRITE,
-                                                         PosixFilePermission.GROUP_READ,
-                                                         PosixFilePermission.OTHERS_READ)));
+                    PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.GROUP_READ,
+                    PosixFilePermission.OTHERS_READ)));
         }
     }
 
     private static void assertExecutable(Path file) throws IOException {
         if (CURRENT_OS.isPosix()) {
-            Set<PosixFilePermission> perms = Files.getPosixFilePermissions(file);
+            var perms = Files.getPosixFilePermissions(file);
             assertThat(file.toString(), perms, is(Set.of(PosixFilePermission.OWNER_READ,
-                                                         PosixFilePermission.OWNER_EXECUTE,
-                                                         PosixFilePermission.OWNER_WRITE,
-                                                         PosixFilePermission.GROUP_READ,
-                                                         PosixFilePermission.GROUP_EXECUTE,
-                                                         PosixFilePermission.OTHERS_READ,
-                                                         PosixFilePermission.OTHERS_EXECUTE)));
+                    PosixFilePermission.OWNER_EXECUTE,
+                    PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.GROUP_READ,
+                    PosixFilePermission.GROUP_EXECUTE,
+                    PosixFilePermission.OTHERS_READ,
+                    PosixFilePermission.OTHERS_EXECUTE)));
         }
     }
 }

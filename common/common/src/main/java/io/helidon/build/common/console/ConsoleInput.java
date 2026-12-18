@@ -23,76 +23,33 @@ import io.helidon.build.common.InputStreams;
 
 /**
  * Console input backed by an {@link InputStream}.
- * Supports reading bytes and UTF-8 lines.
  */
-public final class ConsoleInput {
-    private static final ConsoleInput EMPTY = new ConsoleInput(InputStream.nullInputStream());
+final class ConsoleInput implements Console.Input {
+    static final ConsoleInput EMPTY = new ConsoleInput(InputStream.nullInputStream());
 
     private final InputStream source;
 
-    private ConsoleInput(InputStream source) {
+    ConsoleInput(InputStream source) {
         this.source = Objects.requireNonNull(source);
     }
 
-    /**
-     * Create console input from a stream.
-     *
-     * @param source input stream
-     * @return console input
-     */
-    public static ConsoleInput create(InputStream source) {
-        return new ConsoleInput(source);
-    }
-
-    /**
-     * Get an empty console input.
-     *
-     * @return empty input
-     */
-    public static ConsoleInput empty() {
-        return EMPTY;
-    }
-
-    /**
-     * Read one byte.
-     *
-     * @return unsigned byte, or -1 at EOF
-     * @throws IOException if input fails
-     */
+    @Override
     public int read() throws IOException {
         return source.read();
     }
 
-    /**
-     * Read bytes from the source.
-     *
-     * @param bytes  destination
-     * @param offset first destination byte
-     * @param length maximum byte count
-     * @return byte count, or -1 at EOF
-     * @throws IOException if input fails
-     */
+    @Override
     public int read(byte[] bytes, int offset, int length) throws IOException {
         Objects.checkFromIndexSize(offset, length, bytes.length);
         return length == 0 ? 0 : source.read(bytes, offset, length);
     }
 
-    /**
-     * Read a UTF-8 line without reading beyond LF or CRLF.
-     *
-     * @return line, or null at EOF
-     * @throws IOException if input fails
-     */
+    @Override
     public synchronized String readLine() throws IOException {
         return InputStreams.readUtf8Line(source);
     }
 
-    /**
-     * Open a view of the source stream.
-     * Closing the view leaves the source open.
-     *
-     * @return input stream view
-     */
+    @Override
     public InputStream stream() {
         return InputStreams.borrowed(source);
     }

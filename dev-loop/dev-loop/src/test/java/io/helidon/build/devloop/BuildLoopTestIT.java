@@ -21,7 +21,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -67,8 +66,8 @@ class BuildLoopTestIT {
     }
 
     private static void wait(Path file, String operation) {
-        Path fileName = file.getFileName();
-        FileTime lastMod = lastModifiedTime(file);
+        var fileName = file.getFileName();
+        var lastMod = lastModifiedTime(file);
         LOGGER.info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
         try {
             Thread.sleep(1250);
@@ -78,7 +77,7 @@ class BuildLoopTestIT {
     }
 
     private static FileTime lastModified(Path file) {
-        FileTime result = lastModifiedTime(file);
+        var result = lastModifiedTime(file);
         LOGGER.info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
@@ -95,8 +94,8 @@ class BuildLoopTestIT {
 
     private static FileTime changeJava(Path javaFile, String existing, String replacement) {
         try {
-            final String source = Files.readString(javaFile);
-            final String brokenSource = source.replace(existing, replacement);
+            final var source = Files.readString(javaFile);
+            final var brokenSource = source.replace(existing, replacement);
             Files.writeString(javaFile, brokenSource);
             return lastModified(javaFile);
         } catch (IOException e) {
@@ -107,10 +106,10 @@ class BuildLoopTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testSeUpToDate(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final BuildLoop loop = TestUtils.newLoop(projectDir, false, false, 1);
-        final TestMonitor monitor = TestUtils.run(loop);
-        final Project project = loop.project();
+        final var projectDir = Path.of(basedir);
+        final var loop = TestUtils.newLoop(projectDir, false, false, 1);
+        final var monitor = TestUtils.<TestMonitor>run(loop);
+        final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -134,12 +133,12 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(1), is(false));
         assertThat(monitor.cycleEnd(1), is(true));
 
-        final List<BuildComponent> components = project.components();
+        final var components = project.components();
         assertThat(components, is(not(nullValue())));
         assertThat(components.isEmpty(), is(false));
         assertThat(normalizePath(components.get(0).outputRoot().path()), endsWith("target/classes"));
-        final BuildRoot classes = components.get(0).outputRoot();
-        final BuildFile mainClass = classes.findFirstNamed(name -> name.equals("Main.class"));
+        final var classes = components.get(0).outputRoot();
+        final var mainClass = classes.findFirstNamed(name -> name.equals("Main.class"));
         assertThat(mainClass.hasChanged(), is(false));
         assertThat(mainClass.hasChanged(), is(false));
     }
@@ -147,10 +146,10 @@ class BuildLoopTestIT {
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testSeCleanInitialBuild(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final BuildLoop loop = TestUtils.newLoop(projectDir, true, false, 1);
-        final TestMonitor monitor = TestUtils.run(loop);
-        final Project project = loop.project();
+        final var projectDir = Path.of(basedir);
+        final var loop = TestUtils.newLoop(projectDir, true, false, 1);
+        final var monitor = TestUtils.<TestMonitor>run(loop);
+        final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -174,26 +173,26 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(1), is(false));
         assertThat(monitor.cycleEnd(1), is(true));
 
-        final List<BuildComponent> components = project.components();
+        final var components = project.components();
         assertThat(components, is(not(nullValue())));
         assertThat(components.isEmpty(), is(false));
         assertThat(normalizePath(components.get(0).outputRoot().path()), endsWith("target/classes"));
-        final BuildRoot classes = components.get(0).outputRoot();
-        final BuildFile mainClass = classes.findFirstNamed(name -> name.equals("Main.class"));
+        final var classes = components.get(0).outputRoot();
+        final var mainClass = classes.findFirstNamed(name -> name.equals("Main.class"));
         assertThat(mainClass.hasChanged(), is(false));
         assertThat(mainClass.hasChanged(), is(false));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
+        final var allOutput = String.join(" ", monitor.outputAsString());
         assertThat(allOutput, containsString("Changes detected - recompiling the module!"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testSeSourceChangeWhileRunning(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final AtomicInteger sourceFilesTouched = new AtomicInteger();
-        Path javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
-        final TestMonitor monitor = new TestMonitor(3) {
+        final var projectDir = Path.of(basedir);
+        final var sourceFilesTouched = new AtomicInteger();
+        var javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
+        final var monitor = new TestMonitor(3) {
             @Override
             public void onCycleStart(int cycleNumber) {
                 super.onCycleStart(cycleNumber);
@@ -204,10 +203,10 @@ class BuildLoopTestIT {
             }
         };
 
-        final BuildLoop loop = newLoop(projectDir, false, false, monitor);
+        final var loop = newLoop(projectDir, false, false, monitor);
         TestUtils.run(loop);
 
-        final Project project = loop.project();
+        final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -249,17 +248,17 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(false));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
+        final var allOutput = String.join(" ", monitor.outputAsString());
         assertThat(allOutput, containsString("Compiling " + sourceFilesTouched.get() + " source file"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testSeResourceChangeWhileRunning(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final AtomicInteger resourceFilesTouched = new AtomicInteger();
-        Path resourceFile = projectDir.resolve("src/main/resources/application.yaml");
-        final TestMonitor monitor = new TestMonitor(3) {
+        final var projectDir = Path.of(basedir);
+        final var resourceFilesTouched = new AtomicInteger();
+        var resourceFile = projectDir.resolve("src/main/resources/application.yaml");
+        final var monitor = new TestMonitor(3) {
             @Override
             public void onCycleStart(int cycleNumber) {
                 super.onCycleStart(cycleNumber);
@@ -270,10 +269,10 @@ class BuildLoopTestIT {
             }
         };
 
-        final BuildLoop loop = newLoop(projectDir, false, false, monitor);
+        final var loop = newLoop(projectDir, false, false, monitor);
         TestUtils.run(loop);
 
-        final Project project = loop.project();
+        final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -315,15 +314,15 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(false));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
+        final var allOutput = String.join(" ", monitor.outputAsString());
         assertThat(allOutput, containsString("Copying " + resourceFilesTouched.get() + " resource files"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testSePomFileChangeWhileRunning(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final TestMonitor monitor = new TestMonitor(3) {
+        final var projectDir = Path.of(basedir);
+        final var monitor = new TestMonitor(3) {
             @Override
             public void onCycleStart(int cycleNumber) {
                 super.onCycleStart(cycleNumber);
@@ -333,10 +332,10 @@ class BuildLoopTestIT {
             }
         };
 
-        final BuildLoop loop = newLoop(projectDir, false, false, monitor);
+        final var loop = newLoop(projectDir, false, false, monitor);
         TestUtils.run(loop);
 
-        final Project project = loop.project();
+        final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -378,18 +377,18 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(true));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
+        final var allOutput = String.join(" ", monitor.outputAsString());
         assertThat(allOutput, containsString("BUILD SUCCESS"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
     void testSeSourceChangeWhileBuildingAfterFailure(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final AtomicReference<FileTime> breakJavaTime = new AtomicReference<>();
-        final AtomicReference<FileTime> fixJavaTime = new AtomicReference<>();
-        Path javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
-        final TestMonitor monitor = new TestMonitor(3) {
+        final var projectDir = Path.of(basedir);
+        final var breakJavaTime = new AtomicReference<FileTime>();
+        final var fixJavaTime = new AtomicReference<FileTime>();
+        var javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
+        final var monitor = new TestMonitor(3) {
             @Override
             public void onCycleStart(int cycleNumber) {
                 super.onCycleStart(cycleNumber);
@@ -400,17 +399,17 @@ class BuildLoopTestIT {
 
             @Override
             public long onBuildFail(int cycleNumber, BuildType type, Throwable error) {
-                final long result = super.onBuildFail(cycleNumber, type, error);
+                final var result = super.onBuildFail(cycleNumber, type, error);
                 assertThat(cycleNumber, is(2));
                 fixJavaTime.set(fixJava(javaFile));
                 return result;
             }
         };
 
-        final BuildLoop loop = newLoop(projectDir, false, false, monitor);
+        final var loop = newLoop(projectDir, false, false, monitor);
         TestUtils.run(loop);
 
-        final Project project = loop.project();
+        final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -457,29 +456,29 @@ class BuildLoopTestIT {
     @ConfigurationParameterSource("basedir")
     @Disabled("used only for occasional sanity checks; timing related, so could cause intermittent failures")
     void testChangeDetectionMethodsRelativePerformance(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final TestMonitor monitor = new TestMonitor(0);
-        final BuildLoop loop = newLoop(projectDir, false, false, monitor);
-        final int iterations = 1000;
-        final FileTime timeZero = FileTime.fromMillis(0);
+        final var projectDir = Path.of(basedir);
+        final var monitor = new TestMonitor(0);
+        final var loop = newLoop(projectDir, false, false, monitor);
+        final var iterations = 1000;
+        final var timeZero = FileTime.fromMillis(0);
         TestUtils.run(loop);
-        final Project project = loop.project();
+        final var project = loop.project();
 
         LOGGER.info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
-        long startTime = System.currentTimeMillis();
-        for (int i = 0; i < iterations; i++) {
+        var startTime = System.currentTimeMillis();
+        for (var i = 0; i < iterations; i++) {
             MavenProjectSupplier.changedSince(projectDir, timeZero, DetectionType.LATEST);
         }
-        final long changedSinceTotal = System.currentTimeMillis() - startTime;
+        final var changedSinceTotal = System.currentTimeMillis() - startTime;
         LOGGER.info("changedSince: %d ms", changedSinceTotal);
 
 
         LOGGER.info("%d iterations of project.sourceChangesSince()", iterations);
         startTime = System.currentTimeMillis();
-        for (int i = 0; i < iterations; i++) {
+        for (var i = 0; i < iterations; i++) {
             project.sourceChangesSince(timeZero);
         }
-        final long sourceChangesSinceTotal = System.currentTimeMillis() - startTime;
+        final var sourceChangesSinceTotal = System.currentTimeMillis() - startTime;
         LOGGER.info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
 
         assertThat(sourceChangesSinceTotal, is(lessThan(changedSinceTotal)));

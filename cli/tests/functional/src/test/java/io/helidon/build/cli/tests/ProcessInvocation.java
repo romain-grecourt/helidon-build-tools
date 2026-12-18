@@ -124,17 +124,17 @@ abstract class ProcessInvocation {
 
         @SuppressWarnings("BusyWait")
         boolean waitForUrl(String rawUrl) {
-            long timeout = TimeUnit.MINUTES.toMillis(5);
-            long startTime = currentTimeMillis();
+            var timeout = TimeUnit.MINUTES.toMillis(5);
+            var startTime = currentTimeMillis();
             try {
-                URL url = new URL(rawUrl);
+                var url = new URL(rawUrl);
                 while (monitor.isAlive() && (currentTimeMillis() - startTime) <= timeout) {
                     Thread.sleep(1000);
                     HttpURLConnection conn = null;
                     try {
                         conn = (HttpURLConnection) url.openConnection();
                         conn.setConnectTimeout(500);
-                        int status = conn.getResponseCode();
+                        var status = conn.getResponseCode();
                         if (status == 200) {
                             return true;
                         }
@@ -159,12 +159,12 @@ abstract class ProcessInvocation {
 
         @SuppressWarnings("BusyWait")
         String waitForOutput(int startIndex, String... expected) throws Exception {
-            long timeout = TimeUnit.MINUTES.toMillis(5);
-            long startTime = currentTimeMillis();
+            var timeout = TimeUnit.MINUTES.toMillis(5);
+            var startTime = currentTimeMillis();
             while (monitor.isAlive() && (currentTimeMillis() - startTime) <= timeout) {
                 Thread.sleep(1000);
-                String output = recorder.output().substring(startIndex);
-                for (String s : expected) {
+                var output = recorder.output().substring(startIndex);
+                for (var s : expected) {
                     if (output.contains(s)) {
                         return s;
                     }

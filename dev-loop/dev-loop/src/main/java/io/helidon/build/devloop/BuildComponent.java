@@ -20,7 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.helidon.build.common.console.ConsoleOutput;
+import io.helidon.build.common.console.Console;
 
 import static java.util.Objects.requireNonNull;
 
@@ -104,8 +104,8 @@ public class BuildComponent {
      * @throws Exception on error.
      */
     public void incrementalBuild(BuildRoot.Changes changes,
-                                 ConsoleOutput stdOut,
-                                 ConsoleOutput stdErr) throws Exception {
+                                 Console.Output stdOut,
+                                 Console.Output stdErr) throws Exception {
         if (changes.root().component() == this) {
             for (BuildStep step : buildSteps) {
                 step.incrementalBuild(changes, stdOut, stdErr);

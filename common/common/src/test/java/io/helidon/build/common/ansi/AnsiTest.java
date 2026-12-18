@@ -27,12 +27,13 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
 
 /**
- * Tests {@link Ansi} encoding.
+ * Tests {@link Ansi}.
  */
 @SuppressWarnings("SpellCheckingInspection")
 class AnsiTest {
 
     private final Ansi ansi = Ansi.ansi();
+    private final Ansi plain = Ansi.plain();
 
     @AfterEach
     void resetAnsi() {
@@ -64,26 +65,28 @@ class AnsiTest {
     }
 
     @Test
-    void testNestedResetRestoresParentCodes() {
+    void testNestedResetRestoresParent() {
         assertThat(ansi.render("$(red outer $(bold inner) tail)"),
                    is("\033[31mouter \033[1minner\033[0;31m tail\033[m"));
     }
 
     @Test
     void testAllRichTextAliases() {
-        buildAliases().forEach((name, code) -> {
-            String expected = code.isEmpty() ? "example" : code + "example\033[m";
+        for (var entry : buildAliases().entrySet()) {
+            String name = entry.getKey();
+            String code = entry.getValue();
+            var expected = code.isEmpty() ? "example" : code + "example\033[m";
             assertThat(name, ansi.render("$(" + name + " example)"), is(expected));
-        });
+        }
     }
 
     @Test
-    void testForwardingAndFixedRenderers() {
-        String text = "$(red example)";
-        String styled = "\033[31mexample\033[m";
+    void testLiveAndFixedRenderers() {
+        var text = "$(red example)";
+        var styled = "\033[31mexample\033[m";
         AnsiState.enable();
-        Ansi snapshot = Ansi.current();
-        Ansi forwarding = Ansi.global();
+        var snapshot = Ansi.current();
+        var forwarding = Ansi.global();
         assertThat(snapshot, sameInstance(Ansi.ansi()));
         assertThat(forwarding.render(text), is(styled));
 
@@ -99,12 +102,126 @@ class AnsiTest {
         assertThat(Ansi.plain().render(text), is("example"));
     }
 
+    @Test
+    void testPlainRendering() {
+        assertThat(plain.render("This is $(red plain) text"), is("This is plain text"));
+        assertThat(plain.render("a$(red b$(blue c)d)e"), is("abcde"));
+    }
+
+    @Test
+    void testUnknownStyles() {
+        assertThat(plain.render("$(bogus text)"), is("text"));
+        assertThat(ansi.render("$(bogus text)"), is("text"));
+        assertThat(ansi.render("$(bogus,red,bold text)"), is("\033[31;1mtext\033[m"));
+    }
+
+    @Test
+    void testDetectsStyledText() {
+        var text = "$(RED! sample)";
+        assertThat(Ansi.isStyled(ansi.render(text)), is(true));
+        assertThat(Ansi.isStyled(plain.render(text)), is(false));
+    }
+
+    @Test
+    void testEscapedClosingParen() {
+        assertThat(plain.render("$(cyan (CYAN\\))"), is("(CYAN)"));
+        assertThat(ansi.render("$(cyan (CYAN\\))"), is("\033[36m(CYAN)\033[m"));
+        assertThat(ansi.render("prefix $(cyan (CYAN\\)\\)\\)) suffix"), is("prefix \033[36m(CYAN)))\033[m suffix"));
+        assertThat(ansi.render("This is a red $(red example containing an escaped \\) close paren)."),
+                   is("This is a red \033[31mexample containing an escaped ) close paren\033[m."));
+    }
+
+    @Test
+    void testMalformedInput() {
+        assertThat(plain.render("$(red text"), is("$(red text"));
+        assertThat(ansi.render("$(red text"), is("$(red text"));
+        assertThat(plain.render("$(red)"), is("$(red)"));
+        assertThat(ansi.render("$(red)"), is("$(red)"));
+    }
+
+    @Test
+    void testPreservesLiteralText() {
+        assertThat(plain.render("$(red 100%) %s"), is("100% %s"));
+        assertThat(ansi.render("$(red 100%) %s"), is("\033[31m100%\033[m %s"));
+        assertThat(plain.render("\033[31mred\033[m"), is("\033[31mred\033[m"));
+    }
+
+    @Test
+    void testUnstyledText() {
+        var text = "plain";
+        assertThat(plain.render(text), sameInstance(text));
+        assertThat(ansi.render(text), sameInstance(text));
+    }
+
+    @Test
+    void testEmphasisRender() {
+        assertThat(ansi.render("$(plain,bold PLAIN BOLD)"), is("\033[0;1mPLAIN BOLD\033[m"));
+        assertThat(ansi.render("$(faint,bold FAINT BOLD)"), is("\033[2;1mFAINT BOLD\033[m"));
+        assertThat(ansi.render("$(italic,bold ITALIC BOLD)"), is("\033[3;1mITALIC BOLD\033[m"));
+        assertThat(ansi.render("$(underline,bold UNDERLINE BOLD)"), is("\033[4;1mUNDERLINE BOLD\033[m"));
+        assertThat(ansi.render("$(blink,bold BLINK BOLD)"), is("\033[5;1mBLINK BOLD\033[m"));
+        assertThat(ansi.render("$(negative,bold NEGATIVE BOLD)"), is("\033[7;1mNEGATIVE BOLD\033[m"));
+        assertThat(ansi.render("$(conceal,bold CONCEAL BOLD)"), is("\033[8;1mCONCEAL BOLD\033[m"));
+        assertThat(ansi.render("$(blue,bold BLUE BOLD)"), is("\033[34;1mBLUE BOLD\033[m"));
+    }
+
+    @Test
+    void testMixed() {
+        assertThat(ansi.render("This is $(RED BOLD RED) text, and this is $(cyan CYAN) text."),
+                   is("This is \033[1;31mBOLD RED\033[m text, and this is \033[36mCYAN\033[m text."));
+    }
+
+    @Test
+    void testRendersBold() {
+        assertThat(ansi.render("This is a bold $(bold example)."), is("This is a bold \033[1mexample\033[m."));
+    }
+
+    @Test
+    void testBrightBoldColor() {
+        assertThat(ansi.render("This is a bright bold cyan $(CYAN! example)."),
+                   is("This is a bright bold cyan \033[1;96mexample\033[m."));
+    }
+
+    @Test
+    void testBrightBackground() {
+        assertThat(ansi.render("This is a bright green background $(bg_green! example)."),
+                   is("This is a bright green background \033[102mexample\033[m."));
+    }
+
+    @Test
+    void testCombinesColorAndUnderline() {
+        assertThat(ansi.render("This is a bold blue underlined $(BLUE,underline example)."),
+                   is("This is a bold blue underlined \033[1;34;4mexample\033[m."));
+    }
+
+    @Test
+    void testCombinesForegroundAndBackground() {
+        assertThat(ansi.render("This is a bold red $(RED,bg_yellow! example) on a bright yellow background."),
+                   is("This is a bold red \033[1;31;103mexample\033[m on a bright yellow background."));
+    }
+
+    @Test
+    void testKeepsStyleOrder() {
+        assertThat(ansi.render("$(bg_yellow!,red,italic,bold example)"), is("\033[103;31;3;1mexample\033[m"));
+    }
+
+    @Test
+    void testNestedColors() {
+        assertThat(ansi.render("a$(red b$(blue c)d)e"), is("a\033[31mb\033[34mc\033[0;31md\033[me"));
+    }
+
+    @Test
+    void testNestedMixedStyles() {
+        assertThat(ansi.render("|1|$(red 2|$(italic 3|$(CYAN! 4)|5)|6)|7|"),
+                   is("|1|\033[31m2|\033[3m3|\033[1;96m4\033[0;31;3m|5\033[0;31m|6\033[m|7|"));
+    }
+
     private void assertRendered(String style, String code) {
         assertThat(style, ansi.render("$(" + style + " example)"), is(code + "example\033[m"));
     }
 
     private static Map<String, String> buildAliases() {
-        Map<String, String> aliases = new LinkedHashMap<>();
+        var aliases = new LinkedHashMap<String, String>();
         aliases.put("none", "");
         aliases.put("bg_none", "");
         addColorAliases(aliases, "red", 31, 91, 41, 101);
@@ -143,7 +260,7 @@ class AnsiTest {
                                         int bright,
                                         int background,
                                         int brightBackground) {
-        String upperName = lowerName.toUpperCase(Locale.ENGLISH);
+        var upperName = lowerName.toUpperCase(Locale.ENGLISH);
         aliases.put(lowerName, code(basic));
         aliases.put("*" + lowerName + "*", code(3, basic));
         aliases.put("_" + lowerName + "_", code(3, basic));
@@ -169,9 +286,9 @@ class AnsiTest {
     }
 
     private static String code(int... codes) {
-        StringBuilder result = new StringBuilder("\033[");
+        var result = new StringBuilder("\033[");
         if (codes.length != 1 || codes[0] != 0) {
-            for (int i = 0; i < codes.length; i++) {
+            for (var i = 0; i < codes.length; i++) {
                 if (i > 0) {
                     result.append(';');
                 }
