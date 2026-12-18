@@ -109,34 +109,35 @@ public final class ProcessMonitor {
             closeOutputResource(e);
             throw e;
         }
-        try (Ambient.Binding<Console> ignored = Console.bind(console);
-             Ambient.Binding<Logger> logging = Logger.bind(logger)) {
-            try {
-                if (description != null) {
-                    console.out().renderLine(description);
-                }
-                LOGGER.debug("Executing command: %s", String.join(" ", processBuilder.command()));
-                if (processBuilder.redirectInput() == ProcessBuilder.Redirect.PIPE) {
-                    File nullDevice = new File(File.separatorChar == '\\' ? "NUL" : "/dev/null");
-                    processBuilder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
-                }
-                processBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
-                processBuilder.redirectError(ProcessBuilder.Redirect.PIPE);
-                process = processBuilder.start();
-                output = new Pipe(process.getInputStream(), console.out().outputStream(), stopping);
-                error = new Pipe(process.getErrorStream(), console.err().outputStream(), stopping);
-                LOGGER.debug("Process ID: %d", process.pid());
-                MonitorThread.INSTANCE.register(this);
-            } catch (IOException | RuntimeException e) {
-                if (process != null) {
-                    process.toHandle().destroyForcibly();
-                }
-                Pipe.abort(output, e);
-                Pipe.abort(error, e);
-                closeOutputResource(e);
-                throw e;
+        Console.runWith(console, this::startProcess);
+        return this;
+    }
+
+    private void startProcess() throws IOException {
+        try {
+            if (description != null) {
+                console.out().renderLine(description);
             }
-            return this;
+            LOGGER.debug("Executing command: %s", String.join(" ", processBuilder.command()));
+            if (processBuilder.redirectInput() == ProcessBuilder.Redirect.PIPE) {
+                File nullDevice = new File(File.separatorChar == '\\' ? "NUL" : "/dev/null");
+                processBuilder.redirectInput(ProcessBuilder.Redirect.from(nullDevice));
+            }
+            processBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
+            processBuilder.redirectError(ProcessBuilder.Redirect.PIPE);
+            process = processBuilder.start();
+            output = new Pipe(process.getInputStream(), console.out().outputStream(), stopping);
+            error = new Pipe(process.getErrorStream(), console.err().outputStream(), stopping);
+            LOGGER.debug("Process ID: %d", process.pid());
+            MonitorThread.INSTANCE.register(this);
+        } catch (IOException | RuntimeException e) {
+            if (process != null) {
+                process.toHandle().destroyForcibly();
+            }
+            Pipe.abort(output, e);
+            Pipe.abort(error, e);
+            closeOutputResource(e);
+            throw e;
         }
     }
 
@@ -474,60 +475,73 @@ public final class ProcessMonitor {
         }
 
         boolean tick(ProcessMonitor monitor) {
-            try (Ambient.Binding<Console> ignored = Console.bind(monitor.console);
-                 Ambient.Binding<Logger> logging = Logger.bind(monitor.logger)) {
-                if (!monitor.exited && !monitor.isAlive()) {
-                    monitor.output.freeze();
-                    monitor.error.freeze();
-                    monitor.exited = true;
-                }
-                boolean work = monitor.output.tick();
-                work |= monitor.error.tick();
-                if (!monitor.exited || monitor.output.remaining != 0 || monitor.error.remaining != 0) {
-                    return work;
-                }
-                try {
-                    monitor.output.finish();
-                } finally {
-                    monitor.error.finish();
-                }
-                monitor.closeOutputResource();
+            TickResult result;
+            try {
+                result = Console.callWith(monitor.console, () -> Logger.callWith(monitor.logger, () -> drainOutput(monitor)));
             } catch (Throwable e) {
-                try (Ambient.Binding<Console> ignored = Console.bind(monitor.console);
-                     Ambient.Binding<Logger> logging = Logger.bind(monitor.logger)) {
+                Console.runWith(monitor.console, () -> Logger.runWith(monitor.logger, () -> {
                     monitor.process.toHandle().destroyForcibly();
                     Pipe.abort(monitor.output, e);
                     Pipe.abort(monitor.error, e);
                     monitor.closeOutputResource(e);
                     remove(monitor);
                     monitor.exitFuture.completeExceptionally(e);
-                }
+                }));
                 return true;
             }
-            remove(monitor);
-            monitor.exitFuture.complete(null);
-            return true;
+            if (result == TickResult.DRAINED) {
+                remove(monitor);
+                monitor.exitFuture.complete(null);
+            }
+            return result != TickResult.IDLE;
         }
 
         void shutdown() {
             for (ProcessMonitor monitor : processes) {
-                try (Ambient.Binding<Console> ignored = Console.bind(monitor.console);
-                     Ambient.Binding<Logger> logging = Logger.bind(monitor.logger)) {
-                    monitor.shutdown.set(true);
-                    try {
-                        if (monitor.beforeShutdown != null) {
-                            monitor.beforeShutdown.run();
+                try {
+                    Console.runWith(monitor.console, () -> Logger.runWith(monitor.logger, () -> {
+                        monitor.shutdown.set(true);
+                        try {
+                            if (monitor.beforeShutdown != null) {
+                                monitor.beforeShutdown.run();
+                            }
+                        } finally {
+                            monitor.stop();
                         }
-                    } finally {
-                        monitor.stop();
-                    }
-                    if (monitor.afterShutdown != null) {
-                        monitor.afterShutdown.run();
-                    }
+                        if (monitor.afterShutdown != null) {
+                            monitor.afterShutdown.run();
+                        }
+                    }));
                 } catch (RuntimeException e) {
                     monitor.exitFuture.completeExceptionally(e);
                 }
             }
+        }
+
+        private static TickResult drainOutput(ProcessMonitor monitor) throws IOException {
+            if (!monitor.exited && !monitor.isAlive()) {
+                monitor.output.freeze();
+                monitor.error.freeze();
+                monitor.exited = true;
+            }
+            boolean work = monitor.output.tick();
+            work |= monitor.error.tick();
+            if (!monitor.exited || monitor.output.remaining != 0 || monitor.error.remaining != 0) {
+                return work ? TickResult.WORKED : TickResult.IDLE;
+            }
+            try {
+                monitor.output.finish();
+            } finally {
+                monitor.error.finish();
+            }
+            monitor.closeOutputResource();
+            return TickResult.DRAINED;
+        }
+
+        private enum TickResult {
+            IDLE,
+            WORKED,
+            DRAINED
         }
     }
 

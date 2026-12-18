@@ -20,7 +20,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
-import io.helidon.build.common.Ambient;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.maven.enforcer.FileFinder;
@@ -55,6 +54,8 @@ import io.helidon.build.maven.enforcer.RuleFailure;
  */
 public final class Main {
 
+    private static final Logger LOGGER = Logger.global();
+
     private Main() {
     }
 
@@ -64,7 +65,6 @@ public final class Main {
      * @param args options as documented on {@link Main}
      */
     public static void main(String[] args) {
-        Logger log = Logger.create(Level.initial());
         FileFinder.Builder filesBuilder = FileFinder.builder();
         Copyright.Builder copyrightBuilder = Copyright.builder();
         boolean verbose = false;
@@ -120,27 +120,25 @@ public final class Main {
         }
 
         if (debug) {
-            log.level(Level.DEBUG);
+            LOGGER.level(Level.DEBUG);
         } else if (verbose) {
-            log.level(Level.VERBOSE);
+            LOGGER.level(Level.VERBOSE);
         }
 
-        try (Ambient.Binding<Logger> ignored = Logger.bind(log)) {
-            Copyright copyright = copyrightBuilder.build();
+        Copyright copyright = copyrightBuilder.build();
 
-            List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));
-            if (errors.isEmpty()) {
-                log.info("Copyright OK");
-                return;
-            }
-
-            log.error("Copyright failures (" + errors.size() + "):");
-            for (RuleFailure failure : errors) {
-                log.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
-            }
-
-            System.exit(147);
+        List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));
+        if (errors.isEmpty()) {
+            LOGGER.info("Copyright OK");
+            return;
         }
+
+        LOGGER.error("Copyright failures (" + errors.size() + "):");
+        for (RuleFailure failure : errors) {
+            LOGGER.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
+        }
+
+        System.exit(147);
     }
 
     private static void unknownOption(String option) {

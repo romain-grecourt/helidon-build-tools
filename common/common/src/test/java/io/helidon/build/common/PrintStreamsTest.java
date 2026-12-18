@@ -45,7 +45,7 @@ class PrintStreamsTest {
     @Test
     void testCloseLeavesPartialLinesPending() throws IOException {
         var destination = new TrackingDestination();
-        try (var lines = OutputStreams.lines(destination, line -> true, line -> "[" + line + "]")) {
+        try (var lines = OutputStreams.lines(destination, line -> "[" + line + "]")) {
             try (var stream = PrintStreams.unchecked(OutputStreams.borrowed(lines))) {
                 stream.print("é🙂");
             }
@@ -140,7 +140,7 @@ class PrintStreamsTest {
     void testFailureKeepsDestinationOpen() throws IOException {
         var destination = new FailingProducer();
         destination.writeFailure = new IOException("final write failed");
-        var lines = OutputStreams.lines(destination, line -> true, line -> line);
+        var lines = OutputStreams.lines(destination, line -> line);
         var adapter = PrintStreams.unchecked(OutputStreams.borrowed(lines));
         adapter.print("partial");
         assertThat(assertThrows(UncheckedIOException.class, adapter::println).getCause(), sameInstance(destination.writeFailure));

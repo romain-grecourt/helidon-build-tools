@@ -459,7 +459,7 @@ public class JavadocMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        Logger.runWith(logger, () -> Console.runWith(console, this::doExecute));
+        Logger.runWith(logger, this::doExecute);
     }
 
     private void doExecute() throws MojoExecutionException {

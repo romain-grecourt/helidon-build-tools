@@ -45,7 +45,6 @@ import static java.util.Objects.requireNonNull;
 public class BuildLoop {
     private static final boolean ALLOW_SKIP = true;
     private static final ExecutorService LOOP_EXECUTOR = Executors.newSingleThreadExecutor();
-    private final Console console;
     private final BuildExecutor buildExecutor;
     private final Path projectDirectory;
     private final ProjectSupplier projectSupplier;
@@ -75,7 +74,6 @@ public class BuildLoop {
     }
 
     private BuildLoop(Builder builder) {
-        this.console = builder.console;
         this.buildExecutor = builder.buildExecutor;
         this.projectDirectory = buildExecutor.projectDirectory();
         this.projectSupplier = builder.projectSupplier;
@@ -106,10 +104,10 @@ public class BuildLoop {
             stopped.get().countDown(); // In case any previous waiters.
             running.set(new CountDownLatch(1));
             stopped.set(new CountDownLatch(1));
-            Console selected = Console.detach(console);
+            Console console = Console.current();
             Logger logger = Logger.current();
             task.set(LOOP_EXECUTOR.submit(() ->
-                    Console.runWith(selected, () -> Logger.runWith(logger, this::runLoop))));
+                    Console.runWith(console, () -> Logger.runWith(logger, this::runLoop))));
         }
         return this;
     }
@@ -391,23 +389,12 @@ public class BuildLoop {
      * A {@code BuildLoop} builder.
      */
     public static class Builder {
-        private Console console = Console.global();
         private BuildExecutor buildExecutor;
         private ProjectSupplier projectSupplier;
         private boolean clean;
         private boolean watchBinariesOnly;
 
         private Builder() {
-        }
-
-        /**
-         * Set the console propagated to the asynchronous loop and callbacks.
-         * @param console console
-         * @return this builder
-         */
-        public Builder console(Console console) {
-            this.console = requireNonNull(console);
-            return this;
         }
 
         /**

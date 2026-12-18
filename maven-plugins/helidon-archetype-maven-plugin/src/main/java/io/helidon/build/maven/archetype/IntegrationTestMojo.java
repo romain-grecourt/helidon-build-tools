@@ -296,8 +296,7 @@ public class IntegrationTestMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        try (Ambient.Binding<Logger> logging = Logger.bind(logger);
-             Ambient.Binding<Console> channels = Console.bind(console)) {
+        try (Ambient.Binding<Logger> logging = Logger.bind(logger)) {
             if (skip) {
                 return;
             }
@@ -611,7 +610,6 @@ public class IntegrationTestMojo extends AbstractMojo {
             ArchetypeEngineV2 engine = ArchetypeEngineV2.builder()
                     .cwd(root)
                     .batch(true)
-                    .console(console)
                     .externalValues(externalValues)
                     .output(() -> outputDir)
                     .build();

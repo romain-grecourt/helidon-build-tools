@@ -22,7 +22,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildLoop;
@@ -38,7 +37,6 @@ import static io.helidon.build.devloop.BuildMonitor.NextAction.CONTINUE;
 import static io.helidon.build.devloop.BuildMonitor.NextAction.EXIT;
 import static io.helidon.build.devloop.BuildMonitor.NextAction.WAIT_FOR_CHANGE;
 import static io.helidon.build.devloop.BuildType.Incremental;
-import static java.util.Objects.requireNonNull;
 
 /**
  * A development loop that manages application lifecycle based on events from a {@link BuildLoop}.
@@ -47,7 +45,6 @@ public class DevLoop {
     private static final Logger LOGGER = Logger.global();
 
     private final boolean terminalMode;
-    private final Console console;
     private final BuildExecutor buildExecutor;
     private final ProjectSupplier projectSupplier;
     private final boolean initialClean;
@@ -69,30 +66,7 @@ public class DevLoop {
                    List<String> appJvmArgs,
                    List<String> appArgs,
                    DevLoopBuildConfig config) {
-        this(rootDir, projectSupplier, initialClean, terminalMode, appJvmArgs, appArgs, config, Console.global());
-    }
-
-    /**
-     * Create a dev loop with captured output configuration.
-     *
-     * @param rootDir Project's root.
-     * @param projectSupplier Project supplier.
-     * @param initialClean Clean flag.
-     * @param terminalMode {@code true} for terminal output.
-     * @param appJvmArgs The application JVM arguments.
-     * @param appArgs The application arguments.
-     * @param config The build config.
-     * @param console console used for application and terminal output
-     */
-    public DevLoop(Path rootDir,
-                   ProjectSupplier projectSupplier,
-                   boolean initialClean,
-                   boolean terminalMode,
-                   List<String> appJvmArgs,
-                   List<String> appArgs,
-                   DevLoopBuildConfig config,
-                   Console console) {
-        this(rootDir, projectSupplier, initialClean, terminalMode, appJvmArgs, appArgs, config, console, false);
+        this(rootDir, projectSupplier, initialClean, terminalMode, appJvmArgs, appArgs, config, false);
     }
 
     /**
@@ -105,7 +79,6 @@ public class DevLoop {
      * @param appJvmArgs application JVM arguments
      * @param appArgs application arguments
      * @param config build configuration
-     * @param console console used for application output and diagnostics
      * @param inheritMavenLogging whether embedded builds retain native Maven logging destinations
      */
     public DevLoop(Path rootDir,
@@ -115,17 +88,13 @@ public class DevLoop {
                    List<String> appJvmArgs,
                    List<String> appArgs,
                    DevLoopBuildConfig config,
-                   Console console,
                    boolean inheritMavenLogging) {
         this.terminalMode = terminalMode;
-        requireNonNull(console, "console is null");
-        this.console = console;
         DevLoopMonitor monitor = new DevLoopMonitor(terminalMode,
                                                     projectSupplier.buildFileName(),
                                                     appJvmArgs,
                                                     appArgs,
-                                                    config,
-                                                    console);
+                                                    config);
         this.buildExecutor = new EmbeddedMavenExecutor(rootDir, monitor, inheritMavenLogging);
         this.initialClean = initialClean;
         this.projectSupplier = projectSupplier;
@@ -157,14 +126,12 @@ public class DevLoop {
         private final AtomicInteger remainingFullBuildFailures;
         private final AtomicInteger remainingIncrementalBuildFailures;
         private final AtomicInteger remainingApplicationFailures;
-        private final Console console;
 
         private DevLoopMonitor(boolean terminalMode,
                                String buildFileName,
                                List<String> appJvmArgs,
                                List<String> appArgs,
-                               DevLoopBuildConfig config,
-                               Console console) {
+                               DevLoopBuildConfig config) {
             this.terminalMode = terminalMode;
             this.buildFileName = buildFileName;
             this.appJvmArgs = appJvmArgs;
@@ -172,12 +139,6 @@ public class DevLoop {
             this.remainingFullBuildFailures = new AtomicInteger(config.fullBuild().maxBuildFailures());
             this.remainingIncrementalBuildFailures = new AtomicInteger(config.incrementalBuild().maxBuildFailures());
             this.remainingApplicationFailures = new AtomicInteger(config.maxApplicationFailures());
-            this.console = console;
-            }
-
-        @Override
-        public Console console() {
-            return console;
         }
 
         private void header() {
@@ -284,8 +245,7 @@ public class DevLoop {
                 projectExecutor = new ProjectExecutor(project,
                                                       terminalMode ? LOG_PREFIX : null,
                                                       appJvmArgs,
-                                                      appArgs,
-                                                      console);
+                                                      appArgs);
                 projectExecutor.start();
             }
             return ON_READY_DELAY;
@@ -333,7 +293,6 @@ public class DevLoop {
 
     private BuildLoop newLoop(BuildExecutor executor, boolean initialClean) {
         return BuildLoop.builder()
-                        .console(console)
                         .buildExecutor(executor)
                         .clean(initialClean)
                         .watchBinariesOnly(false)

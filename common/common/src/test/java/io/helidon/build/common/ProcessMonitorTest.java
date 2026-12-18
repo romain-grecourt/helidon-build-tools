@@ -59,7 +59,7 @@ class ProcessMonitorTest {
     @Test
     void testDrainsBeforeAndAfterExit() throws Exception {
         var destination = ConsoleRecorder.create(Console.quiet());
-        var err = OutputStreams.lines(destination.err().outputStream(), line -> true, line -> "[" + line + "]");
+        var err = OutputStreams.lines(destination.err().outputStream(), line -> "[" + line + "]");
         var adapted = Console.builder().from(destination).error(err).build();
         var monitor = ProcessMonitor.builder().processBuilder(child("partial")).console(adapted)
                 .closeAfterOutput(err).build().start();

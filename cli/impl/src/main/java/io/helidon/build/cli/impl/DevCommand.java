@@ -27,6 +27,7 @@ import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
+import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.TerminalControl;
@@ -45,6 +46,7 @@ import static java.lang.System.currentTimeMillis;
 @Command(name = "dev", description = "Continuous application development")
 public final class DevCommand extends BaseCommand {
 
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
 
     private final CommonOptions commonOptions;
@@ -54,7 +56,7 @@ public final class DevCommand extends BaseCommand {
     private final String appArgs;
     private final String pluginVersion;
     private final boolean useCurrentPluginVersion;
-    private final TerminalControl terminal = new TerminalControl(Console.current().out());
+    private final TerminalControl terminal = new TerminalControl(CONSOLE.out());
 
     /**
      * Constructor for {@link InitCommand}.
@@ -140,46 +142,38 @@ public final class DevCommand extends BaseCommand {
         String jvmArgs = appJvmArgs == null ? null : "-Ddev.appJvmArgs=" + appJvmArgs;
         String args = appArgs == null ? null : "-Ddev.appArgs=" + appArgs;
 
-        // Clear terminal and print header if in terminal mode
-
         Verbosity verbosity = context.verbosity();
         boolean terminalMode = verbosity == NORMAL;
-        Console console = Console.current();
-        Console.Output terminalOutput = console.out();
-        OutputStream stdOut;
-        Predicate<String> filter;
-        if (terminalMode) {
-            terminal.clearScreen();
-            printState(terminalOutput, "starting", false);
-            TerminalModeOutput terminalModeOutput = new TerminalModeOutput(terminalOutput, terminal);
-            stdOut = OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { });
-            filter = terminalModeOutput;
-        } else {
-            stdOut = terminalOutput.outputStream();
-            filter = DevCommand::printAllLines;
+        Console.Output terminalOutput = CONSOLE.out();
+        MavenCommand.Builder command = MavenCommand.builder()
+                .inheritInput()
+                .beforeShutdown(() -> exiting(terminalOutput))
+                .addArgument(devGoal)
+                .addArgument("-Ddev.clean=" + clean)
+                .addArgument("-Ddev.fork=" + fork)
+                .addArgument("-Ddev.terminalMode=" + terminalMode)
+                .addArguments(context.propertyArgs(true))
+                .addOptionalArgument(cliPluginVersionProperty)
+                .addOptionalArgument(jvmArgs)
+                .addOptionalArgument(args)
+                .directory(commonOptions.project());
+        if (!terminalMode) {
+            command.build().execute();
+            return;
         }
 
-        // Execute helidon-maven-cli-plugin to enter dev loop
-
-        try (OutputStream output = OutputStreams.lines(stdOut, filter, line -> line);
-             OutputStream error = OutputStreams.lines(console.err().outputStream(), filter, line -> line)) {
-            MavenCommand.builder()
-                    .inheritInput()
-                    .beforeShutdown(() -> exiting(terminalOutput))
+        terminal.clearScreen();
+        printState(terminalOutput, "starting", false);
+        TerminalModeOutput terminalModeOutput = new TerminalModeOutput(terminalOutput, terminal);
+        OutputStream stdOut = OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { });
+        try (OutputStream output = OutputStreams.lines(stdOut, terminalModeOutput, line -> line);
+             OutputStream error = OutputStreams.lines(CONSOLE.err().outputStream(), terminalModeOutput, line -> line)) {
+            command
                     .console(Console.builder()
-                            .from(console)
+                            .from(CONSOLE)
                             .output(output)
                             .error(error)
                             .build())
-                    .addArgument(devGoal)
-                    .addArgument("-Ddev.clean=" + clean)
-                    .addArgument("-Ddev.fork=" + fork)
-                    .addArgument("-Ddev.terminalMode=" + terminalMode)
-                    .addArguments(context.propertyArgs(true))
-                    .addOptionalArgument(cliPluginVersionProperty)
-                    .addOptionalArgument(jvmArgs)
-                    .addOptionalArgument(args)
-                    .directory(commonOptions.project())
                     .build()
                     .execute();
         }
@@ -197,10 +191,6 @@ public final class DevCommand extends BaseCommand {
         }
         output.render(message);
         output.flush();
-    }
-
-    private static boolean printAllLines(String line) {
-        return true;
     }
 
     /**
@@ -251,7 +241,7 @@ public final class DevCommand extends BaseCommand {
                     }
                     output.flush();
                     return false;
-                } else if (line.startsWith("|")) {
+                } else if (AnsiEscapes.strip(line).startsWith("|")) {
                     if (line.contains("building")) {
                         insertLineIfError = true;
                         building = true;
@@ -337,7 +327,7 @@ public final class DevCommand extends BaseCommand {
                 } else if (!skipHeader) {
                     if (line.contains("Downloading from")) {
                         header("$(bold helidon dev)");
-                        output.render("$(bold |) $(bold,blue  downloading artifacts ");
+                        output.render("$(bold |) $(bold,blue  downloading artifacts )");
                         output.flush();
                         skipHeader = true;
                         progressStarted = false;

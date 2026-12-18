@@ -79,6 +79,32 @@ class ConsoleTest {
     }
 
     @Test
+    void testCallWith() {
+        var previous = Console.current();
+        var console = Console.builder().build();
+
+        var result = Console.callWith(console, Console::current);
+
+        assertThat(result, sameInstance(console));
+        assertThat(Console.current(), sameInstance(previous));
+    }
+
+    @Test
+    void testCallWithFailure() {
+        var previous = Console.current();
+        var console = Console.builder().build();
+        var failure = new IOException("failed");
+
+        var thrown = assertThrows(IOException.class, () -> Console.callWith(console, () -> {
+            assertThat(Console.current(), sameInstance(console));
+            throw failure;
+        }));
+
+        assertThat(thrown, sameInstance(failure));
+        assertThat(Console.current(), sameInstance(previous));
+    }
+
+    @Test
     void testFlushesBothOutputs() {
         var out = new TrackingOutputStream();
         var err = new TrackingOutputStream();

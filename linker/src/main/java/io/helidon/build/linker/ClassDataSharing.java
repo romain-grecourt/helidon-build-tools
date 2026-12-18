@@ -47,6 +47,8 @@ import static java.util.Objects.requireNonNull;
  * Assumes that it can cause the application to exit once startup has completed by setting the "exit.on.startup" system property.
  */
 public final class ClassDataSharing {
+    private static final Console CONSOLE = Console.global();
+
     private final Path applicationJar;
     private final Path classListFile;
     private final Path archiveFile;
@@ -135,7 +137,6 @@ public final class ClassDataSharing {
         private List<String> args = List.of();
         private String exitOnStartedValue = "!";
         private int maxWaitSeconds = DEFAULT_MAX_APP_START_SECONDS;
-        private Console console;
 
         private Builder() {
         }
@@ -283,17 +284,6 @@ public final class ClassDataSharing {
         }
 
         /**
-         * Sets the console used for process output.
-         *
-         * @param console console
-         * @return builder
-         */
-        public Builder console(Console console) {
-            this.console = requireNonNull(console, "console is null");
-            return this;
-        }
-
-        /**
          * Build the instance.
          *
          * @return The instance.
@@ -301,9 +291,6 @@ public final class ClassDataSharing {
          */
         public ClassDataSharing build() throws Exception {
             requireNonNull(jri, "java home required");
-            if (console == null) {
-                console = Console.global();
-            }
             if (mainJar == null && applicationModule == null) {
                 throw new IllegalStateException("Either application jar or module name required");
             } else if (mainJar != null && applicationModule != null) {
@@ -415,8 +402,8 @@ public final class ClassDataSharing {
 
             processBuilder.directory(jri.toFile());
 
-            Console destination = logOutput ? console : Console.builder()
-                    .from(console)
+            Console destination = logOutput ? CONSOLE : Console.builder()
+                    .from(CONSOLE)
                     .output(DEVNULL)
                     .error(DEVNULL)
                     .build();

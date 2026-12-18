@@ -35,32 +35,29 @@ import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
-import static java.util.Objects.requireNonNull;
 
 /**
  * Collects Java module dependencies for a set of jars.
  */
 public final class JavaDependencies {
 
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
 
     private final ToolProvider jdeps = ToolProvider.findFirst("jdeps")
             .orElseThrow(() -> new IllegalStateException("jdeps not found"));
-    private final Console console;
 
-    private JavaDependencies(Console console) {
-        this.console = requireNonNull(console, "console is null");
+    private JavaDependencies() {
     }
 
     /**
-     * Collect dependencies using captured output configuration.
+     * Collect dependencies for the given jars.
      *
      * @param jars jars
-     * @param console console used for JDK tool output and diagnostics
      * @return module names
      */
-    public static Set<String> collect(List<Jar> jars, Console console) {
-        return new JavaDependencies(console).collect0(jars);
+    public static Set<String> collect(List<Jar> jars) {
+        return new JavaDependencies().collect0(jars);
     }
 
     private Set<String> collect0(List<Jar> jars) {
@@ -118,7 +115,7 @@ public final class JavaDependencies {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int result;
         try (PrintStream output = PrintStreams.unchecked(out);
-             PrintStream error = console.err().printStream()) {
+             PrintStream error = CONSOLE.err().printStream()) {
             result = jdeps.run(output, error, args.toArray(new String[0]));
         }
         if (result != 0) {

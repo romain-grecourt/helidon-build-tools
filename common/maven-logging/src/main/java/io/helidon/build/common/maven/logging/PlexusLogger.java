@@ -16,6 +16,7 @@
 package io.helidon.build.common.maven.logging;
 
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import io.helidon.build.common.logging.DefaultLogger;
 import io.helidon.build.common.logging.Logger;
@@ -77,6 +78,8 @@ final class PlexusLogger extends DefaultLogger {
     }
 
     private static final class WriterImpl implements Writer {
+        private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
         private final org.codehaus.plexus.logging.Logger logger;
 
         WriterImpl(org.codehaus.plexus.logging.Logger logger) {
@@ -85,6 +88,16 @@ final class PlexusLogger extends DefaultLogger {
 
         @Override
         public void write(Logger.Level level, Throwable thrown, String message) {
+            if (thrown != null) {
+                writeMessage(level, thrown, message);
+                return;
+            }
+            for (String line : LINE_BREAK.split(message, -1)) {
+                writeMessage(level, null, line);
+            }
+        }
+
+        void writeMessage(Logger.Level level, Throwable thrown, String message) {
             switch (level) {
                 case DEBUG:
                 case VERBOSE:

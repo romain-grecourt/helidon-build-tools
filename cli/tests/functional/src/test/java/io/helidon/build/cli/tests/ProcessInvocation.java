@@ -15,9 +15,6 @@
  */
 package io.helidon.build.cli.tests;
 
-import java.io.IOException;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -28,8 +25,6 @@ import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ansi.AnsiEscapes;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
-
-import static java.lang.System.currentTimeMillis;
 
 abstract class ProcessInvocation {
 
@@ -96,7 +91,6 @@ abstract class ProcessInvocation {
             this.cwd = cwd;
         }
 
-        @SuppressWarnings("unused")
         String output() {
             return AnsiEscapes.strip(recorder.output());
         }
@@ -114,6 +108,10 @@ abstract class ProcessInvocation {
             monitor.stop();
         }
 
+        boolean isAlive() {
+            return monitor.isAlive();
+        }
+
         void await() throws MonitorException {
             try {
                 monitor.waitForCompletion(10, TimeUnit.MINUTES);
@@ -122,59 +120,8 @@ abstract class ProcessInvocation {
             }
         }
 
-        @SuppressWarnings("BusyWait")
-        boolean waitForUrl(String rawUrl) {
-            var timeout = TimeUnit.MINUTES.toMillis(5);
-            var startTime = currentTimeMillis();
-            try {
-                var url = new URL(rawUrl);
-                while (monitor.isAlive() && (currentTimeMillis() - startTime) <= timeout) {
-                    Thread.sleep(1000);
-                    HttpURLConnection conn = null;
-                    try {
-                        conn = (HttpURLConnection) url.openConnection();
-                        conn.setConnectTimeout(500);
-                        var status = conn.getResponseCode();
-                        if (status == 200) {
-                            return true;
-                        }
-                        LOGGER.debug("Unexpected HTTP status %d from %s", status, rawUrl);
-                    } catch (Exception e) {
-                        LOGGER.debug("Error checking %s: %s", rawUrl, e);
-                    } finally {
-                        if (conn != null) {
-                            conn.disconnect();
-                        }
-                    }
-                }
-                if (monitor.isAlive()) {
-                    throw new IllegalStateException("Timed-out waiting for URL: " + rawUrl);
-                } else {
-                    throw new IllegalStateException("Process is not alive");
-                }
-            } catch (IOException | InterruptedException e) {
-                throw new RuntimeException(e);
-            }
-        }
-
-        @SuppressWarnings("BusyWait")
-        String waitForOutput(int startIndex, String... expected) throws Exception {
-            var timeout = TimeUnit.MINUTES.toMillis(5);
-            var startTime = currentTimeMillis();
-            while (monitor.isAlive() && (currentTimeMillis() - startTime) <= timeout) {
-                Thread.sleep(1000);
-                var output = recorder.output().substring(startIndex);
-                for (var s : expected) {
-                    if (output.contains(s)) {
-                        return s;
-                    }
-                }
-            }
-            if (monitor.isAlive()) {
-                throw new IllegalStateException("Timed-out waiting for output: " + Arrays.toString(expected));
-            } else {
-                throw new IllegalStateException("Process is not alive");
-            }
+        void await(WaitStrategy strategy) {
+            strategy.await(this);
         }
     }
 }

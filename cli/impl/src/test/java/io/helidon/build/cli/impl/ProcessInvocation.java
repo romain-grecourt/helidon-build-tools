@@ -52,7 +52,7 @@ class ProcessInvocation {
     static final LazyValue<String> JAVA_BIN = new LazyValue<>(() -> requireJavaExecutable().toString());
 
     protected Path cwd;
-    protected Path stdIn;
+    protected String stdIn;
     private Path pathPrefix;
     protected List<String> args = List.of();
 
@@ -66,7 +66,7 @@ class ProcessInvocation {
         return this;
     }
 
-    ProcessInvocation stdIn(Path stdIn) {
+    ProcessInvocation stdIn(String stdIn) {
         this.stdIn = stdIn;
         return this;
     }
@@ -78,7 +78,7 @@ class ProcessInvocation {
 
     Monitor start() {
         var cmd = new ArrayList<String>();
-        cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-jar", CLI_JAR.get()));
+        cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-Duser.home=" + cwd, "-jar", CLI_JAR.get()));
         cmd.addAll(args);
         ensureDirectory(cwd);
         var recorder = new Recorder();
@@ -89,7 +89,7 @@ class ProcessInvocation {
                 builder.environment().compute("PATH", (key, value) -> pathPrefix + File.pathSeparator + value);
             }
             if (stdIn != null) {
-                builder.redirectInput(stdIn.toFile());
+                builder.redirectInput(Files.writeString(cwd.resolve("stdin.txt"), stdIn).toFile());
             }
             var printStream = new PrintStream(Files.newOutputStream(logFile));
             var processMonitor = ProcessMonitor.builder()

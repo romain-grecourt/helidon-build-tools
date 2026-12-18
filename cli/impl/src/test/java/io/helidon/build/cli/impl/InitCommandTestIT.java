@@ -19,68 +19,110 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
 
 import io.helidon.build.cli.impl.ProcessInvocation.MonitorException;
-import io.helidon.build.common.Strings;
-import io.helidon.build.common.maven.MavenModel;
+import io.helidon.build.common.FileUtils;
+import io.helidon.build.common.Maps;
+import io.helidon.build.common.SubstitutionVariables;
+import io.helidon.build.common.test.utils.WorkDirExtension;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
-import static io.helidon.build.cli.common.CliProperties.HELIDON_VERSION_PROPERTY;
-import static io.helidon.build.common.FileUtils.fileExt;
-import static io.helidon.build.common.FileUtils.fileName;
-import static io.helidon.build.common.FileUtils.location;
-import static io.helidon.build.common.FileUtils.resourceAsPath;
-import static io.helidon.build.common.FileUtils.unique;
-import static io.helidon.build.common.FileUtils.urlOf;
+import static io.helidon.build.common.FileUtils.directory;
+import static io.helidon.build.common.FileUtils.loadProperties;
+import static io.helidon.build.common.FileUtils.zip;
+import static io.helidon.build.common.SubstitutionVariables.systemPropertyOrEnvVarSource;
+import static io.helidon.build.common.test.utils.FileMatchers.fileExists;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Tests {@link InitCommand}.
  */
-class InitCommandTestIT extends MetadataAccess {
+@ExtendWith(WorkDirExtension.class)
+class InitCommandTestIT {
 
-    static final Path TARGET_DIR = location(InitCommandTestIT.class).resolve("..").normalize();
-    static final Path CWD = TARGET_DIR.resolve("init-ut");
+    private static final String PROJECT_POM = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>dev.test</groupId>
+                <artifactId>stdin</artifactId>
+                <version>1</version>
+            </project>
+            """;
+
+    private final Path workDir;
+    private final String url;
+
+    InitCommandTestIT(Path workDir) {
+        this.workDir = workDir;
+        this.url = url(Map.of(
+                "versions.xml", """
+                        <data>
+                            <archetypes>
+                                <version>97.0.0</version>
+                                <version>97.0.1</version>
+                                <version>98.0.0</version>
+                                <version>98.0.1</version>
+                                <version>99.0.0</version>
+                                <version default="true">99.0.1</version>
+                            </archetypes>
+                        </data>
+                        """,
+                "99.0.0/cli-data.zip", cliDataV2("99.0.0"),
+                "99.0.1/cli-data.zip", cliDataV2("99.0.1")
+        ));
+    }
 
     @Test
     void testProjectOptionAndArgumentMatch() {
+        writeConfig();
         try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "project-option-and-argument-match"))
+                .cwd(workDir)
                 .args("init",
-                        "--batch", "--reset",
-                        "--url", metadataUrl(),
+                        "--batch",
+                        "--url", url,
                         "--project", "project1",
                         "project1")
                 .start()) {
 
             monitor.await();
 
-            var projectDir = monitor.cwd().resolve("project1");
+            var projectDir = workDir.resolve("project1");
+            assertThat(projectDir, fileExists());
             assertThat(monitor.output(), containsString("Switch directory to " + projectDir + " to use CLI"));
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps, is(Map.of(
+                    "archetype", "quickstart",
+                    "flavor", "se",
+                    "groupId", "com.example",
+                    "artifactId", "test-project",
+                    "package", "com.example.test",
+                    "build", "maven"
+            )));
         }
     }
 
     @Test
     void testProjectOptionAndArgumentMismatch() {
         try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "project-option-and-argument-mismatch"))
+                .cwd(workDir)
                 .args("init",
-                        "--batch", "--reset",
-                        "--url", metadataUrl(),
+                        "--batch",
+                        "--url", url,
                         "--project", "project1",
                         "project2")
                 .start()) {
 
             monitor.await();
-            throw new AssertionError("Expected exception");
+            fail();
         } catch (MonitorException ex) {
             assertThat(ex.output(), containsString("Different project directories provided"));
             assertThat(ex.output(), containsString("'--project project1'"));
@@ -89,246 +131,418 @@ class InitCommandTestIT extends MetadataAccess {
     }
 
     @Test
-    void testDefaults() {
+    void testImplicitProjectCollision() throws IOException {
+        Files.createDirectories(workDir.resolve("quickstart-se"));
         try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "defaults"))
+                .cwd(workDir)
                 .args("init",
                         "--batch",
-                        "--reset", "--url", metadataUrl(),
-                        "--project", "defaults")
+                        "--url", url)
                 .start()) {
 
             monitor.await();
 
-            var projectDir = monitor.cwd().resolve("defaults");
-            validateProject(projectDir);
+            var projectDir = workDir.resolve("quickstart-se-2");
+            assertThat(projectDir, fileExists());
+            assertThat(projectProperties(projectDir), is(defaultProjectProperties()));
+        }
+    }
+
+    @Test
+    void testExplicitProjectCollision() throws IOException {
+        var projectDir = Files.createDirectories(workDir.resolve("project1"));
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url,
+                        "--project", "project1")
+                .start()) {
+
+            monitor.await();
+            fail();
+        } catch (MonitorException ex) {
+            assertThat(ex.output(), containsString("Directory " + projectDir + " already exists"));
+        }
+    }
+
+    @Test
+    void testDefaults() {
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url)
+                .start()) {
+
+            monitor.await();
+
+            var projectDir = workDir.resolve("quickstart-se");
+            assertThat(projectDir, fileExists());
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps, is(defaultProjectProperties()));
         }
     }
 
     @Test
     void testFlavor() {
+        writeConfig();
         try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "flavor"))
+                .cwd(workDir)
                 .args("init",
                         "--batch",
-                        "--reset",
-                        "--url", metadataUrl(),
-                        "--flavor", "SE")
-                .start()) {
-
-            monitor.await();
-
-            var projectDir = monitor.cwd().resolve("quickstart-se");
-            validateProject(projectDir);
-        }
-    }
-
-    @Test
-    void testGroupId() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "groupId"))
-                .args("init",
-                        "--batch",
-                        "--reset", "--url", metadataUrl(),
-                        "--groupId", "com.acme")
-                .start()) {
-
-            monitor.await();
-
-            var projectDir = monitor.cwd().resolve("quickstart-se");
-            validateProject(projectDir);
-
-            var pomFile = projectDir.resolve("pom.xml");
-            assertThat(Files.exists(pomFile), is(true));
-            assertThat(Files.isRegularFile(pomFile), is(true));
-
-            var mavenModel = MavenModel.read(pomFile);
-            assertThat(mavenModel.groupId(), is("com.acme"));
-        }
-    }
-
-    @Test
-    void testArtifactId() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "artifactId"))
-                .args("init",
-                        "--batch",
-                        "--reset",
-                        "--url", metadataUrl(),
-                        "--artifactId", "acme-project")
-                .start()) {
-
-            monitor.await();
-
-            var projectDir = monitor.cwd().resolve("acme-project");
-            validateProject(projectDir);
-
-            var pomFile = projectDir.resolve("pom.xml");
-            assertThat(Files.exists(pomFile), is(true));
-            assertThat(Files.isRegularFile(pomFile), is(true));
-
-            var mavenModel = MavenModel.read(pomFile);
-            assertThat(mavenModel.artifactId(), is("acme-project"));
-        }
-    }
-
-    @Test
-    void testPackage() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "package"))
-                .args("init",
-                        "--batch",
-                        "--reset", "--url", metadataUrl(),
-                        "--package", "com.acme")
-                .start()) {
-
-            monitor.await();
-
-            var projectDir = monitor.cwd().resolve("quickstart-se");
-            validateProject(projectDir);
-
-            var sourceRoot = projectDir.resolve("src/main/java");
-            var javaPackages = javaPackages(sourceRoot);
-            assertThat(javaPackages, is(List.of("com.acme")));
-        }
-    }
-
-    @Test
-    void testName() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "name"))
-                .args("init",
-                        "--batch",
-                        "--reset",
-                        "--url", metadataUrl(),
-                        "--name", "acme-project")
-                .start()) {
-
-            monitor.await();
-
-            var projectDir = monitor.cwd().resolve("acme-project");
-            validateProject(projectDir);
-        }
-    }
-
-    @Test
-    void testInteractiveSe() {
-        var stdIn = resourceAsPath("/init/input.txt", InitCommandTestIT.class);
-        try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "interactive-se"))
-                .stdIn(stdIn)
-                .args("init",
-                        "--reset",
-                        "--url", metadataUrl())
-                .start()) {
-
-            monitor.await();
-
-            var projectDir = monitor.cwd().resolve("quickstart-se");
-            validateProject(projectDir);
-        }
-    }
-
-    @Test
-    void testInteractiveMp() {
-        var stdIn = resourceAsPath("/init/input.txt", InitCommandTestIT.class);
-        try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "interactive-mp"))
-                .stdIn(stdIn)
-                .args("init",
-                        "--plain",
-                        "--reset",
-                        "--version", "4-LATEST",
-                        "--url", metadataUrl(),
+                        "--url", url,
                         "--flavor", "MP")
                 .start()) {
 
             monitor.await();
 
-            var projectDir = monitor.cwd().resolve("quickstart-mp");
-            validateProject(projectDir);
+            var projectDir = workDir.resolve("test-project");
+            assertThat(projectDir, fileExists());
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps.get("flavor"), is("mp"));
+        }
+    }
+
+    @Test
+    void testGroupId() {
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url,
+                        "--groupId", "com.acme")
+                .start()) {
+
+            monitor.await();
+
+            var projectDir = workDir.resolve("test-project");
+            assertThat(projectDir, fileExists());
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps.get("groupId"), is("com.acme"));
+        }
+    }
+
+    @Test
+    void testArtifactId() {
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url,
+                        "--artifactId", "acme-project")
+                .start()) {
+
+            monitor.await();
+
+            var props = projectProperties(workDir.resolve("acme-project"));
+            assertThat(props.get("artifactId"), is("acme-project"));
+        }
+    }
+
+    @Test
+    void testPackage() {
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url,
+                        "--package", "com.acme.project")
+                .start()) {
+
+            monitor.await();
+
+            var props = projectProperties(workDir.resolve("test-project"));
+            assertThat(props.get("package"), is("com.acme.project"));
+        }
+    }
+
+    @Test
+    void testName() {
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url,
+                        "--name", "acme-project")
+                .start()) {
+
+            monitor.await();
+
+            var props = projectProperties(workDir.resolve("acme-project"));
+            assertThat(props.get("artifactId"), is("acme-project"));
+        }
+    }
+
+    @Test
+    void testArchetypeBuildAndOutputProperties() {
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url,
+                        "--project", "options",
+                        "--archetype", "custom",
+                        "--build", "MAVEN",
+                        "--output-props-file", "inputs.properties")
+                .start()) {
+
+            monitor.await();
+
+            var projectDir = workDir.resolve("options");
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps.get("archetype"), is("custom"));
+            assertThat(projectProps.get("build"), is("maven"));
+
+            var outputPropsFile = projectDir.resolve("inputs.properties");
+            assertThat(outputPropsFile, fileExists());
+            var outputProps = Maps.fromProperties(loadProperties(outputPropsFile));
+            assertThat(outputProps.get("app-type"), is("custom"));
+            assertThat(outputProps.get("build-system"), is("maven"));
+        }
+    }
+
+    @Test
+    void testMissingRequiredOption() {
+        var url = url(Map.of(
+                "versions.xml", """
+                        <data>
+                            <archetypes>
+                                <version default="true">99.0.1</version>
+                            </archetypes>
+                        </data>
+                        """,
+                "99.0.1/cli-data.zip", zip(Map.of(
+                        "metadata.properties", """
+                                cli.version=0.0.1
+                                """,
+                        "helidon-99.0.1.jar", Map.of(
+                                "main.xml", """
+                                        <archetype-script>
+                                            <step name="Project">
+                                                <inputs>
+                                                    <text id="custom"/>
+                                                </inputs>
+                                            </step>
+                                        </archetype-script>
+                                        """)))
+        ));
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--batch",
+                        "--url", url)
+                .start()) {
+
+            monitor.await();
+            fail();
+        } catch (MonitorException ex) {
+            assertThat(ex.output(), containsString("Missing required option: -Dcustom=<value>"));
+        }
+    }
+
+    @Test
+    void testInteractive() {
+        writeConfig();
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init", "--url", url)
+                .stdIn("""
+                        1
+                        2
+                        2
+                        com.acme
+                        acme-project
+                        com.acme.project
+                        n
+                        """)
+                .start()) {
+
+            monitor.await();
+
+            var projectDir = workDir.resolve("acme-project");
+            assertThat(projectDir, fileExists());
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps, is(Map.of(
+                    "archetype", "custom",
+                    "flavor", "mp",
+                    "groupId", "com.acme",
+                    "artifactId", "acme-project",
+                    "package", "com.acme.project",
+                    "build", "maven"
+            )));
+        }
+    }
+
+    @Test
+    void testInteractiveFlavorOption() {
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init",
+                        "--url", url,
+                        "--flavor", "MP")
+                .stdIn("""
+                        1
+                        1
+                        com.acme
+                        acme-project
+                        com.acme.project
+                        n
+                        """)
+                .start()) {
+
+            monitor.await();
+
+            var projectDir = workDir.resolve("acme-project");
+            assertThat(projectProperties(projectDir), is(Map.of(
+                    "archetype", "quickstart",
+                    "flavor", "mp",
+                    "groupId", "com.acme",
+                    "artifactId", "acme-project",
+                    "package", "com.acme.project",
+                    "build", "maven"
+            )));
+        }
+    }
+
+    @Test
+    void testInteractiveV1() {
+        var v1Url = url(Map.of(
+                "versions.xml", """
+                        <data>
+                            <archetypes>
+                                <version default="true">2.0.0</version>
+                            </archetypes>
+                        </data>
+                        """,
+                "2.0.0/cli-data.zip", cliDataV1()
+        ));
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("init", "--url", v1Url)
+                .stdIn("""
+                        1
+                        1
+                        1
+                        from-v1
+                        n
+                        """)
+                .start()) {
+
+            monitor.await();
+
+            var projectDir = workDir.resolve("from-v1");
+            assertThat(projectDir, fileExists());
+            assertThat(projectProperties(projectDir), is(Map.of("engine", "v1")));
         }
     }
 
     @Test
     void testInteractiveAllHelidonVersions() {
-        var helidonVersion = System.getProperty(HELIDON_VERSION_PROPERTY);
-        System.clearProperty(HELIDON_VERSION_PROPERTY);
-
-        var stdIn = resourceAsPath("/init/input-full-version-list.txt", InitCommandTestIT.class);
-        var cliDataUrl = urlOf(resourceAsPath("/versions/cli-data", InitCommandTestIT.class));
+        writeConfig();
         try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "interactive-all-versions"))
-                .stdIn(stdIn)
+                .cwd(workDir)
                 .args("init",
-                        "--plain",
-                        "--reset",
-                        "--url", cliDataUrl.toString())
+                        "--url", url(Map.of(
+                                "versions.xml", """
+                                        <data>
+                                            <archetypes>
+                                                <version>97.0.0</version>
+                                                <version>97.0.1</version>
+                                                <version>98.0.0</version>
+                                                <version>98.0.1</version>
+                                                <version>99.0.0</version>
+                                                <version default="true">99.0.1</version>
+                                            </archetypes>
+                                        </data>
+                                        """,
+                                "99.0.0/cli-data.zip", cliDataV2("99.0.0"),
+                                "99.0.1/cli-data.zip", zip(Map.of(
+                                        "metadata.properties", """
+                                                cli.version=0.0.1
+                                                """,
+                                        "helidon-99.0.1.jar", new byte[0]))
+                        )))
+                .stdIn("4\n2\n1\n1\n\n\n\nn\n")
                 .start()) {
 
             monitor.await();
 
             assertThat(monitor.output(), containsString("Helidon versions"));
-            assertThat(monitor.output(), containsString("(28) 2.0.0"));
-            assertThat(monitor.output(), containsString("(29) 4.0.0-SNAPSHOT"));
-            assertThat(monitor.output(), containsString("Enter selection (default: 29):"));
+            assertThat(monitor.output(), containsString("(1) 99.0.1"));
+            assertThat(monitor.output(), containsString("(2) 98.0.1"));
+            assertThat(monitor.output(), containsString("(3) 97.0.1"));
+            assertThat(monitor.output(), containsString("(4) Show all versions"));
+            assertThat(monitor.output(), containsString("(2) 99.0.0"));
+            assertThat(monitor.output(), containsString("(4) 98.0.0"));
+            assertThat(monitor.output(), containsString("(6) 97.0.0"));
+            assertThat(monitor.output(), containsString("Enter selection (default: 1):"));
 
-            var projectDir = monitor.cwd().resolve("quickstart-se");
-            validateProject(projectDir);
-        } finally {
-            if (helidonVersion != null) {
-                System.setProperty(HELIDON_VERSION_PROPERTY, helidonVersion);
-            }
+            var projectDir = workDir.resolve("test-project");
+            assertThat(projectDir, fileExists());
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps, is(Map.of(
+                    "archetype", "quickstart",
+                    "flavor", "se",
+                    "groupId", "com.example",
+                    "artifactId", "test-project",
+                    "package", "com.example.test",
+                    "build", "maven"
+            )));
         }
     }
 
     @Test
     void testInteractiveLatestHelidonVersions() {
-        var helidonVersion = System.getProperty(HELIDON_VERSION_PROPERTY);
-        System.clearProperty(HELIDON_VERSION_PROPERTY);
-
-        var stdIn = resourceAsPath("/init/input-latest-version-list.txt", InitCommandTestIT.class);
-        var cliDataUrl = urlOf(resourceAsPath("/versions/cli-data", InitCommandTestIT.class));
+        writeConfig();
         try (var monitor = new ProcessInvocation()
-                .cwd(unique(CWD, "interactive-latest-versions"))
-                .stdIn(stdIn)
+                .cwd(workDir)
                 .args("init",
-                        "--plain",
-                        "--reset",
-                        "--url", cliDataUrl.toString())
+                        "--url", url)
+                .stdIn("1\n1\n1\n\n\n\nn\n")
                 .start()) {
 
             monitor.await();
 
             assertThat(monitor.output(), containsString("Helidon versions"));
-            assertThat(monitor.output(), containsString("(1) 3.1.2"));
-            assertThat(monitor.output(), containsString("(2) 2.6.0"));
-            assertThat(monitor.output(), containsString("(3) 4.0.0-SNAPSHOT"));
+            assertThat(monitor.output(), containsString("(1) 99.0.1"));
+            assertThat(monitor.output(), containsString("(2) 98.0.1"));
+            assertThat(monitor.output(), containsString("(3) 97.0.1"));
             assertThat(monitor.output(), containsString("(4) Show all versions"));
-            assertThat(monitor.output(), containsString("Enter selection (default: 3):"));
+            assertThat(monitor.output(), containsString("Enter selection (default: 1):"));
 
-            var projectDir = monitor.cwd().resolve("quickstart-se");
-            validateProject(projectDir);
-        } finally {
-            if (helidonVersion != null) {
-                System.setProperty(HELIDON_VERSION_PROPERTY, helidonVersion);
-            }
+            var projectDir = workDir.resolve("test-project");
+            assertThat(projectDir, fileExists());
+
+            var projectProps = projectProperties(projectDir);
+            assertThat(projectProps, is(Map.of(
+                    "archetype", "quickstart",
+                    "flavor", "se",
+                    "groupId", "com.example",
+                    "artifactId", "test-project",
+                    "package", "com.example.test",
+                    "build", "maven"
+            )));
         }
     }
 
     @Test
     void testDevForwardsInputAndPlainMode() throws IOException {
-        var cwd = Files.createDirectories(unique(CWD, "dev-inherited-stdin"));
+        var cwd = workDir;
         var maven = mavenStdinProbe(cwd);
-        Files.writeString(cwd.resolve("pom.xml"), String.join("\n",
-                "<project>",
-                "    <modelVersion>4.0.0</modelVersion>",
-                "    <groupId>dev.test</groupId>",
-                "    <artifactId>stdin</artifactId>",
-                "    <version>1</version>",
-                "</project>",
-                ""));
-        var input = Files.writeString(cwd.resolve("input.txt"), "direct-dev\n");
+        Files.writeString(cwd.resolve("pom.xml"), PROJECT_POM);
+        var input = "direct-dev\n";
         try (var monitor = new ProcessInvocation().cwd(cwd).stdIn(input).pathPrefix(maven)
                 .args("dev", "--plain", "--verbose", "-Djansi.force=true").start()) {
             monitor.await();
@@ -341,11 +555,12 @@ class InitCommandTestIT extends MetadataAccess {
 
     @Test
     void testInitPassesRemainingInput() throws IOException {
-        var cwd = Files.createDirectories(unique(CWD, "init-dev-inherited-stdin"));
+        var cwd = workDir;
         var maven = mavenStdinProbe(cwd);
-        var input = Files.writeString(cwd.resolve("input.txt"), "\n".repeat(7) + "y\nafter-init\n");
+        writeConfig();
+        var input = "1\n1\n1\n\n\n\ny\nafter-init\n";
         try (var monitor = new ProcessInvocation().cwd(cwd).stdIn(input).pathPrefix(maven)
-                .args("init", "--reset", "--plain", "--verbose", "--url", metadataUrl()).start()) {
+                .args("init", "--reset", "--plain", "--verbose", "--url", url).start()) {
             monitor.await();
             assertThat(monitor.rawOutput(), containsString("Start development loop?"));
             assertThat(monitor.rawOutput(), containsString("maven-stdin=after-init"));
@@ -365,37 +580,137 @@ class InitCommandTestIT extends MetadataAccess {
         return bin;
     }
 
-    static void validateProject(Path projectDir) {
-        assertThat(Files.exists(projectDir), is(true));
-        assertThat(Files.isDirectory(projectDir), is(true));
-
-        var pomFile = projectDir.resolve("pom.xml");
-        assertThat(Files.exists(pomFile), is(true));
-        assertThat(Files.isRegularFile(pomFile), is(true));
-
-        var sourceRoot = projectDir.resolve("src/main/java");
-        assertThat(Files.exists(sourceRoot), is(true));
-        assertThat(Files.isDirectory(sourceRoot), is(true));
-
-        try (var stream = Files.walk(sourceRoot)) {
-            var count = stream.count();
-            assertThat(count, greaterThan(0L));
+    void writeConfig() {
+        try {
+            Path configFile = workDir.resolve(".helidon/config");
+            Files.createDirectories(configFile.getParent());
+            FileUtils.writeProperties(Map.of(
+                    "default.group.id", "com.example",
+                    "default.artifact.id", "test-project",
+                    "default.package.name", "com.example.test",
+                    "default.project.name", "test"
+            ), configFile);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
     }
 
-    static List<String> javaPackages(Path sourceRoot) {
-        try (var stream = Files.walk(sourceRoot)) {
-            return stream.filter(Files::isRegularFile)
-                    .filter(p -> fileExt(p).equals("java"))
-                    .filter(p -> !fileName(p).equals("module-info.java"))
-                    .map(p -> Strings.normalizePath(sourceRoot.relativize(p).getParent().toString()))
-                    .map(s -> s.replace("/", "."))
-                    .distinct()
-                    .collect(Collectors.toList());
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+    String url(Map<?, ?> entries) {
+        return directory(workDir.resolve("cli-data"), entries).toUri().toString();
+    }
+
+    static byte[] cliDataV2(String version) {
+        return zip(Map.of(
+                "metadata.properties", """
+                        cli.version=0.0.1
+                        """,
+                "helidon-" + version + ".jar", Map.of(
+                        "main.xml", """
+                                <archetype-script>
+                                    <step name="Project">
+                                        <inputs>
+                                            <enum id="app-type" default="quickstart" optional="true">
+                                                <option value="quickstart"/>
+                                                <option value="custom"/>
+                                            </enum>
+                                            <enum id="flavor" default="se" optional="true">
+                                                <option value="se"/>
+                                                <option value="mp"/>
+                                            </enum>
+                                            <text id="groupId"/>
+                                            <text id="artifactId"/>
+                                            <text id="package"/>
+                                            <enum id="build-system" default="maven" optional="true">
+                                                <option value="maven"/>
+                                            </enum>
+                                        </inputs>
+                                    </step>
+                                    <output>
+                                        <file source="pom.xml" target="pom.xml"/>
+                                        <template engine="mustache"
+                                                  source="project.properties.hbs"
+                                                  target="project.properties">
+                                              <model>
+                                                  <value key="archetype">${app-type}</value>
+                                                  <value key="groupId">${groupId}</value>
+                                                  <value key="artifactId">${artifactId}</value>
+                                                  <value key="package">${package}</value>
+                                                  <value key="flavor">${flavor}</value>
+                                                  <value key="build">${build-system}</value>
+                                              </model>
+                                        </template>
+                                    </output>
+                                </archetype-script>
+                                """,
+                        "pom.xml", PROJECT_POM,
+                        "project.properties.hbs", """
+                                archetype={{archetype}}
+                                flavor={{flavor}}
+                                groupId={{groupId}}
+                                artifactId={{artifactId}}
+                                package={{package}}
+                                build={{build}}
+                                """)));
+    }
+
+    static byte[] cliDataV1() {
+        return zip(Map.of(
+                "metadata.properties", """
+                        cli.version=0.0.1
+                        """,
+                "archetype-catalog.xml", """
+                        <archetype-catalog modelVersion="1.0" name="test" groupId="com.example" version="2.0.0">
+                            <archetype artifactId="minimal-se"
+                                       name="quickstart"
+                                       title="Minimal SE"
+                                       summary="Minimal SE project"
+                                       tags="se" />
+                        </archetype-catalog>
+                        """,
+                "minimal-se-2.0.0.jar", Map.of(
+                        "META-INF/helidon-archetype.xml", """
+                                <archetype-descriptor modelVersion="1.0" name="minimal">
+                                    <properties>
+                                        <property id="name"/>
+                                    </properties>
+                                    <template-sets>
+                                        <template-set>
+                                            <directory>.</directory>
+                                            <includes>
+                                                <include>project.properties</include>
+                                            </includes>
+                                        </template-set>
+                                    </template-sets>
+                                    <input-flow>
+                                        <input id="name" property="name" text="Enter a project name"/>
+                                    </input-flow>
+                                </archetype-descriptor>
+                                """,
+                        "META-INF/helidon-archetype-resources.txt", """
+                                project.properties
+                                """,
+                        "project.properties", """
+                                engine=v1
+                                """)));
+    }
+
+    static Map<String, String> defaultProjectProperties() {
+        var substitutions = SubstitutionVariables.of(key -> switch (key.toLowerCase()) {
+            case "init_archetype" -> "quickstart";
+            case "init_flavor" -> "se";
+            case "init_build" -> "maven";
+            default -> null;
+        }, systemPropertyOrEnvVarSource());
+        return Map.of(
+                "archetype", "quickstart",
+                "flavor", "se",
+                "groupId", substitutions.resolve("me.${user.name}-helidon"),
+                "artifactId", substitutions.resolve("${init_archetype}-${init_flavor}"),
+                "package", substitutions.resolve("me.${user.name}.${init_flavor}.${init_archetype}"),
+                "build", substitutions.resolve("${init_build}"));
+    }
+
+    static Map<String, String> projectProperties(Path projectDir) {
+        return Maps.fromProperties(loadProperties(projectDir.resolve("project.properties")));
     }
 }

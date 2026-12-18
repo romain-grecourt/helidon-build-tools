@@ -28,6 +28,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -108,15 +109,31 @@ class PlexusLoggerTest {
     }
 
     @Test
+    void testMultilineMessage() {
+        var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
+        when(nativeLogger.isInfoEnabled()).thenReturn(true);
+        var logger = new PlexusLogger(nativeLogger);
+
+        logger.info("%nExecuting $(cyan %s)%n", "command");
+
+        var calls = inOrder(nativeLogger);
+        calls.verify(nativeLogger).info("");
+        calls.verify(nativeLogger).info("Executing command");
+        calls.verify(nativeLogger).info("");
+        calls.verifyNoMoreInteractions();
+    }
+
+    @Test
     void testForwardsThrowables() {
         var plexusLogger = mock(org.codehaus.plexus.logging.Logger.class);
         var logger = new PlexusLoggerProvider(plexusLogger).get().level(Level.WARN);
         var thrown = new IllegalStateException("failure");
 
         logger.debug("$(blue hidden) %s", "entry");
-        logger.error(thrown, "$(red failed) %s", "operation");
+        logger.error(thrown, "$(red failed) %s%ntry again", "operation");
 
         verify(plexusLogger, never()).debug(anyString());
-        verify(plexusLogger).error("ERROR: failed operation", thrown);
+        verify(plexusLogger).error("ERROR: failed operation" + System.lineSeparator() + "try again", thrown);
+        verify(plexusLogger, never()).error(anyString());
     }
 }

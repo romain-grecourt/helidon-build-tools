@@ -55,7 +55,7 @@ public final class InitCommand extends BaseCommand {
         this.commonOptions = commonOptions;
         this.initOptions = initOptions;
         this.batch = initOptions.batch();
-        this.config = Config.userConfig();
+        this.config = UserConfig.current();
     }
 
     @Override

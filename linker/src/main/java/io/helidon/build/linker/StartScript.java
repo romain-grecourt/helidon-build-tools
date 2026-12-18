@@ -56,6 +56,7 @@ import static java.util.Objects.requireNonNull;
  */
 public class StartScript {
 
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
     private static final String SCRIPT_FILE_NAME = CURRENT_OS.withScriptExtension("start");
     private static final String EOL = System.lineSeparator();
@@ -64,7 +65,6 @@ public class StartScript {
     private final Path scriptFile;
     private final String script;
     private final int maxAppStartSeconds;
-    private final Console console;
 
     /**
      * Returns a new builder.
@@ -80,7 +80,6 @@ public class StartScript {
         this.scriptFile = builder.scriptFile;
         this.script = builder.script;
         this.maxAppStartSeconds = builder.maxAppStartSeconds;
-        this.console = builder.console;
     }
 
     /**
@@ -136,12 +135,12 @@ public class StartScript {
         LOGGER.debug("Commands: %s", command.toString());
         processBuilder.command(command);
         processBuilder.directory(root.toFile());
-        ConsoleRecorder recorder = ConsoleRecorder.create(console);
-        try (OutputStream out = OutputStreams.lines(recorder.out().outputStream(), line -> true, transform);
-             OutputStream err = OutputStreams.lines(recorder.err().outputStream(), line -> true, transform)) {
+        ConsoleRecorder recorder = ConsoleRecorder.create(CONSOLE);
+        try (OutputStream out = OutputStreams.lines(recorder.out().outputStream(), transform);
+             OutputStream err = OutputStreams.lines(recorder.err().outputStream(), transform)) {
             ProcessMonitor.builder()
                     .processBuilder(processBuilder)
-                    .console(Console.builder().from(console).output(out).error(err).build())
+                    .console(Console.builder().from(recorder).output(out).error(err).build())
                     .build()
                     .execute(maxAppStartSeconds, TimeUnit.SECONDS);
         } catch (ProcessMonitor.ProcessException e) {
@@ -175,7 +174,7 @@ public class StartScript {
                     && stdErr.contains("Execution")
                     && stdErr.contains("Policies")) {
 
-                    throw new RuntimeException(console.err().renderText(String.format(
+                    throw new RuntimeException(recorder.err().renderText(String.format(
                             "Generated %s script failed."
                             + "%n%n"
                             + "$(bold To enable script execution, run the following command: )"
@@ -498,7 +497,6 @@ public class StartScript {
         private Path scriptFile;
         private String script;
         private int maxAppStartSeconds = Configuration.DEFAULT_MAX_APP_START_SECONDS;
-        private Console console;
 
         private Builder() {
         }
@@ -632,17 +630,6 @@ public class StartScript {
         }
 
         /**
-         * Sets the console used for process output.
-         *
-         * @param console console
-         * @return builder
-         */
-        public Builder console(Console console) {
-            this.console = requireNonNull(console, "console is null");
-            return this;
-        }
-
-        /**
          * Builds and returns the instance.
          *
          * @return The instance.
@@ -654,9 +641,6 @@ public class StartScript {
             }
             if (mainJar == null) {
                 throw new IllegalStateException("mainJar is required");
-            }
-            if (console == null) {
-                console = Console.global();
             }
             this.scriptFile = scriptInstallDirectory.resolve(SCRIPT_FILE_NAME);
             this.config = toConfig();

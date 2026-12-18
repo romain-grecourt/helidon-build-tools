@@ -48,9 +48,15 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
                                     ReflectiveInvocationContext<Method> invocationContext,
                                     ExtensionContext extensionContext) throws Throwable {
 
-        try (Ambient.Binding<Logger> ignored = Logger.bind(recorder(extensionContext))) {
-            invocation.proceed();
-        }
+        intercept(invocation, extensionContext);
+    }
+
+    @Override
+    public void interceptTestTemplateMethod(Invocation<Void> invocation,
+                                            ReflectiveInvocationContext<Method> invocationContext,
+                                            ExtensionContext extensionContext) throws Throwable {
+
+        intercept(invocation, extensionContext);
     }
 
     @Override
@@ -68,9 +74,16 @@ public class LogRecordExtension implements InvocationInterceptor, ParameterResol
         return recorder(extensionContext);
     }
 
+    private static void intercept(Invocation<Void> invocation, ExtensionContext extensionContext) throws Throwable {
+        try (Ambient.Binding<Logger> ignored = Logger.bind(recorder(extensionContext))) {
+            invocation.proceed();
+        }
+    }
+
     private static LoggerRecorder recorder(ExtensionContext ctx) {
         ExtensionContext.Store store = ctx.getStore(NAMESPACE);
         return store.getOrComputeIfAbsent(LoggerRecorder.class,
-                k -> LoggerRecorder.create(Logger.current(), Logger.Formatter.global(), Level.DEBUG), LoggerRecorder.class);
+                k -> LoggerRecorder.create(Logger.create(Level.DEBUG), Logger.Formatter.global(), Level.DEBUG),
+                LoggerRecorder.class);
     }
 }

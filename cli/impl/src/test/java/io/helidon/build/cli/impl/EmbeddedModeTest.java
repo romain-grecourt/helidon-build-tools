@@ -15,121 +15,200 @@
  */
 package io.helidon.build.cli.impl;
 
+import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
 
+import io.helidon.build.common.SubstitutionVariables;
 import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.ansi.AnsiState;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.test.utils.WorkDirExtension;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junitpioneer.jupiter.RestoreSystemProperties;
 
-import static io.helidon.build.cli.impl.TestUtils.equalToIgnoringStyle;
-import static io.helidon.build.cli.impl.TestUtils.isNotStyled;
-import static io.helidon.build.cli.impl.TestUtils.isStyled;
+import static io.helidon.build.common.FileUtils.cwd;
+import static io.helidon.build.common.FileUtils.directory;
+import static io.helidon.build.common.FileUtils.ensureDirectory;
+import static io.helidon.build.common.FileUtils.userHome;
+import static io.helidon.build.common.FileUtils.zip;
+import static io.helidon.build.common.ansi.AnsiEscapes.strip;
+import static io.helidon.build.common.test.utils.LogMatchers.matches;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
-import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Unit test for embedded mode.
  */
-@SuppressWarnings("unchecked")
+@ExtendWith(WorkDirExtension.class)
+@RestoreSystemProperties
 class EmbeddedModeTest {
 
-    @Test
-    void testStyledVersionOutput() {
-        var output = execute(true, "version").stdOut();
-        assertThat(output, allOf(isStyled(), containsString("build.")));
+    private final Path workDir;
+    private String metadataUrl;
+    private Path projectDir;
+
+    EmbeddedModeTest(Path workDir) {
+        this.workDir = workDir;
+    }
+
+    @BeforeEach
+    void setUp() {
+        System.setProperty("user.home", workDir.toString());
+        projectDir = ensureDirectory(workDir.resolve("project"));
+        System.setProperty("user.dir", projectDir.toString());
+        metadataUrl = directory(workDir.resolve("cli-data"), Map.of(
+                "versions.xml", """
+                        <data>
+                            <archetypes>
+                                <version default="true">4.0.0</version>
+                            </archetypes>
+                        </data>
+                        """,
+                "4.0.0/cli-data.zip", zip(Map.of(
+                        "metadata.properties", "cli.version=0.0.1\n"))))
+                .toUri()
+                .toString();
     }
 
     @Test
-    void testPlainVersionOutput() {
-        var output = execute(false, "version").stdOut();
-        assertThat(output, allOf(isNotStyled(), containsString("build.")));
+    void testRedirectedPaths() {
+        Path configDir = workDir.resolve(".helidon");
+
+        assertThat(userHome(), is(workDir));
+        assertThat(cwd(), is(projectDir));
+        assertThat(UserConfig.current().path(), is(configDir.resolve("config")));
+        assertThat(UserConfig.current().cacheDir(), is(configDir.resolve("cache")));
+        assertThat(Metadata.builder().build().rootDir(), is(configDir.resolve("cache")));
+        assertThat(new CommonOptions(null, null, null, false, null).project(), is(projectDir));
     }
 
     @Test
-    void testPlainFlag() {
-        var output = execute(true, "version", "--plain");
-        assertThat(output.stdOut(), allOf(isNotStyled(), containsString("build.")));
+    void testValidCommand() {
+        var recorder = execute(true, "version", "--url", metadataUrl);
+        assertThat(Ansi.isStyled(recorder.stdOut()), is(true));
+
+        var variables = SubstitutionVariables.of(Map.of(
+                "buildVersion", BuildProperties.buildVersion(),
+                "buildRevision", BuildProperties.buildRevision()));
+
+        var output = strip(recorder.stdOut());
+        assertThat(output, matches(variables.resolve("""
+                ~...
+                build.version            ${buildVersion}
+                build.revision           ${buildRevision}
+                ~...
+                """)));
     }
 
     @Test
     void testUnknownCommand() {
-        var output = recorder(true);
-        var e = assertThrows(Error.class, () -> execute(output, "foo"));
+        var recorder = recorder(true);
+        var e = assertThrows(Error.class, () -> execute(recorder, "foo"));
+        assertThat(Ansi.isStyled(e.getMessage()), is(false));
 
-        assertThat(e.getMessage(), isNotStyled());
-        assertThat(e.getMessage(), startsWith("'foo' is not a valid command."));
-        assertThat(lines(output.stdErr()), contains(
-                allOf(isStyled(), equalToIgnoringStyle("error: 'foo' is not a valid command.")),
-                allOf(isStyled(), equalToIgnoringStyle("See 'helidon --help' for more information"))));
+        assertThat(e.getMessage(), matches("""
+                'foo' is not a valid command.
+                See 'helidon --help' for more information
+                """.stripTrailing()));
+
+        assertThat(Ansi.isStyled(recorder.stdErr()), is(true));
+        assertThat(strip(recorder.stdErr()).stripTrailing(), matches("""
+                error: 'foo' is not a valid command.
+                See 'helidon --help' for more information
+                """.stripTrailing()));
     }
 
     @Test
     void testInvalidCommand() {
-        var output = recorder(true);
-        var e = assertThrows(Error.class, () -> execute(output, "*"));
+        var recorder = recorder(true);
+        var e = assertThrows(Error.class, () -> execute(recorder, "*"));
+        assertThat(Ansi.isStyled(e.getMessage()), is(false));
 
-        assertThat(e.getMessage(), isNotStyled());
         assertThat(e.getMessage(), is("Invalid command name: *"));
-        assertThat(lines(output.stdErr()), contains(allOf(isStyled(), equalToIgnoringStyle("error: Invalid command name: *"))));
-    }
 
-    @Test
-    void testStyledErrorOutput() {
-        var output = recorder(true);
-        var e = assertThrows(Error.class,
-                () -> execute(output, "init", "--version", "99.99", "--url", "file:///jabberwocky"));
-
-        assertThat(e.getMessage(), isNotStyled());
-        assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        var errorLines = lines(output.stdOut());
-        assertThat(errorLines, is(not(empty())));
-        assertThat(errorLines.get(errorLines.size() - 1),
-                allOf(isStyled(), equalToIgnoringStyle("Helidon version 99.99 not found.")));
-    }
-
-    @Test
-    void testPlainErrorOutput() {
-        var output = recorder(false);
-        var e = assertThrows(Error.class,
-                () -> execute(output, "init", "--version", "99.99", "--url", "file:///jabberwocky"));
-
-        assertThat(e.getMessage(), isNotStyled());
-        assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
-        assertThat(output.stdOut(), allOf(isNotStyled(), containsString("Helidon version 99.99 not found.")));
+        assertThat(Ansi.isStyled(recorder.stdErr()), is(true));
+        assertThat(strip(recorder.stdErr()), is("error: Invalid command name: *" + System.lineSeparator()));
     }
 
     @Test
     void testFormatStringInProperties() {
-        try {
-            System.setProperty("format", "%s");
+        System.setProperty("format", "%s");
+        var recorder = execute(false, "info", "--verbose", "--url", metadataUrl);
 
-            var output = lines(execute(false, "info", "--verbose").stdOut());
+        var output = strip(recorder.stdOut());
+        assertThat(values(output, "config.file"), contains(workDir.resolve(".helidon/config").toString()));
+        assertThat(values(output, "cache.dir"), contains(workDir.resolve(".helidon/cache").toString()));
+        assertThat(values(output, "format"), contains("%s"));
+        assertThat(values(output, "user.dir"), contains(projectDir.toString()));
+        assertThat(values(output, "user.home"), contains(workDir.toString()));
+        assertThat(values(output, "formatEnv"), contains("%s"));
+    }
 
-            assertThat(output, hasItems(
-                    allOf(containsString("%s"), containsString("format"), containsString("formatEnv")),
-                    allOf(containsString("%s"), containsString("format"), containsString("formatEnv"))));
-        } finally {
-            System.clearProperty("format");
-        }
+    @Test
+    void testSystemPropertiesAreScopedToExecution() throws IOException {
+        Path configFile = ensureDirectory(workDir.resolve(".helidon")).resolve("config");
+        Files.writeString(configFile, "system_embedded.scope=configured\n");
+        System.setProperty("embedded.scope", "original");
+
+        var recorder = execute(false, "info", "--verbose", "--url", metadataUrl);
+
+        var output = strip(recorder.stdOut());
+        assertThat(values(output, "embedded.scope"), contains("configured"));
+        assertThat(System.getProperty("embedded.scope"), is("original"));
+
+        assertThrows(Error.class, () -> Helidon.execute("*"));
+        assertThat(System.getProperty("embedded.scope"), is("original"));
+    }
+
+    @Test
+    void testPlainVersionOutput() {
+        var output = execute(false, "version", "--url", metadataUrl).stdOut();
+        assertThat(Ansi.isStyled(output), is(false));
+        assertThat(output, containsString("build.version"));
+    }
+
+    @Test
+    void testPlainFlag() {
+        var output = execute(true, "version", "--plain", "--url", metadataUrl).stdOut();
+        assertThat(Ansi.isStyled(output), is(false));
+        assertThat(output, containsString("build.version"));
+    }
+
+    @Test
+    void testStyledErrorOutput() {
+        assertVersionError(true);
+    }
+
+    @Test
+    void testPlainErrorOutput() {
+        assertVersionError(false);
     }
 
     @AfterEach
     void restoreAnsiPolicy() {
         AnsiState.reset();
+    }
+
+    private void assertVersionError(boolean ansi) {
+        var output = recorder(ansi);
+        var e = assertThrows(Error.class,
+                () -> execute(output, "init", "--version", "99.99", "--url", metadataUrl));
+
+        assertThat(e.getMessage(), is("Helidon version 99.99 not found."));
+        assertThat(Ansi.isStyled(output.stdOut()), is(ansi));
+        assertThat(strip(output.stdOut()), containsString("Helidon version 99.99 not found."));
     }
 
     private static ConsoleRecorder execute(boolean ansi, String... args) {
@@ -154,7 +233,11 @@ class EmbeddedModeTest {
                 .build());
     }
 
-    private static List<String> lines(String output) {
-        return output.lines().filter(line -> !line.isEmpty()).collect(Collectors.toList());
+    private static List<String> values(String output, String key) {
+        return output.lines()
+                .filter(line -> line.startsWith(key + " "))
+                .map(line -> line.substring(key.length()).trim())
+                .distinct()
+                .toList();
     }
 }

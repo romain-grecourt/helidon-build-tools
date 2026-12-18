@@ -191,7 +191,6 @@ public class DevMojo extends AbstractMojo {
                                              jvmArgs,
                                              args,
                                              configuration,
-                                             console,
                                              true);
             loop.start(Integer.MAX_VALUE);
         } catch (Exception e) {

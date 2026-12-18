@@ -27,7 +27,6 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.spi.ToolProvider;
 
-import io.helidon.build.common.Ambient;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
@@ -41,21 +40,19 @@ import static io.helidon.build.common.FileUtils.fromWorking;
 import static io.helidon.build.common.FileUtils.measuredSize;
 import static io.helidon.build.common.FileUtils.sizeOf;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
-import static java.util.Objects.requireNonNull;
 
 /**
  * Create a custom runtime image by finding the Java modules required of a Helidon application and linking them via jlink,
  * then adding the jars, a start script and, optionally, a CDS archive. Adds Jandex indices as needed.
  */
 public final class Linker {
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
     private static final String DEBUGGER_MODULE = "jdk.jdwp.agent";
     private final ToolProvider jlink;
     private final List<String> jlinkArgs;
     private final Configuration config;
     private final String imageName;
-    private final Console console;
-    private final boolean standalone;
     private long startTime;
     private Application application;
     private String exitOnStarted;
@@ -83,8 +80,10 @@ public final class Linker {
         Configuration config = Configuration.builder()
                 .commandLine(args)
                 .build();
-        Linker linker = linker(config);
-        linker.link();
+        if (config.verbose()) {
+            LOGGER.level(Level.DEBUG);
+        }
+        linker(config).link();
     }
 
     /**
@@ -94,28 +93,15 @@ public final class Linker {
      * @return The linker.
      */
     public static Linker linker(Configuration config) {
-        return new Linker(config, Console.current(), true);
+        return new Linker(config);
     }
 
-    /**
-     * Returns a new linker with captured output configuration.
-     *
-     * @param config configuration
-     * @param console console used for tool and process output
-     * @return linker
-     */
-    public static Linker linker(Configuration config, Console console) {
-        return new Linker(config, console, false);
-    }
-
-    private Linker(Configuration config, Console console, boolean standalone) {
+    private Linker(Configuration config) {
         this.jlink = ToolProvider.findFirst("jlink")
                 .orElseThrow(() -> new IllegalStateException("jlink not found"));
         this.jlinkArgs = new ArrayList<>();
         this.config = config;
-        this.standalone = standalone;
         this.imageName = fileName(config.jriDirectory());
-        this.console = requireNonNull(console, "console is null");
         if (config.verbose()) {
             System.setProperty("jlink.debug", "true");
         }
@@ -127,19 +113,6 @@ public final class Linker {
      * @return The JRI directory.
      */
     public Path link() {
-        try (Ambient.Binding<Console> binding = Console.bind(console)) {
-            if (standalone && config.verbose()) {
-                try (PrintStream out = binding.value().out().printStream();
-                     PrintStream err = binding.value().err().printStream()) {
-                    Logger logger = Logger.create(out, err, Level.DEBUG, Logger.Formatter.current());
-                    return Logger.callWith(logger, this::doLink);
-                }
-            }
-            return doLink();
-        }
-    }
-
-    private Path doLink() {
         begin();
         buildApplication();
         collectJavaDependencies();
@@ -170,7 +143,7 @@ public final class Linker {
     }
 
     private void buildApplication() {
-        application = Application.create(config.mainJar(), console);
+        application = Application.create(config.mainJar());
         exitOnStarted = application.exitOnStartedValue();
         String version = application.helidonVersion();
         LOGGER.info("Creating Java Runtime Image $(cyan %s) from $(cyan JDK %s) and $(cyan %s),"
@@ -225,8 +198,8 @@ public final class Linker {
     private void buildJri() {
         LOGGER.info("Creating base image: %s", jriDirectory());
         final int result;
-        try (PrintStream out = console.out().printStream();
-             PrintStream err = console.err().printStream()) {
+        try (PrintStream out = CONSOLE.out().printStream();
+             PrintStream err = CONSOLE.err().printStream()) {
             result = jlink.run(out, err, jlinkArgs.toArray(new String[0]));
         }
         if (result != 0) {
@@ -263,7 +236,6 @@ public final class Linker {
                         .exitOnStartedValue(exitOnStarted)
                         .maxWaitSeconds(config.maxAppStartSeconds())
                         .logOutput(config.verbose())
-                        .console(console)
                         .build();
 
                 // Get the archive size
@@ -320,7 +292,6 @@ public final class Linker {
                     .aotInstalled(config.cacheType() == Configuration.CacheType.AOT)
                     .debugInstalled(!config.stripDebug())
                     .exitOnStartedValue(exitOnStarted)
-                    .console(console)
                     .build();
 
             LOGGER.info("Installing start script in %s", startScript.installDirectory());
@@ -346,19 +317,16 @@ public final class Linker {
             if (startScript != null) {
                 executeStartScript("--test");
             } else {
-                LOGGER.info();
-                LOGGER.info("Executing $(cyan %s)", startCommand());
-                LOGGER.info();
+                LOGGER.info("%nExecuting $(cyan %s)%n", startCommand());
                 List<String> command = new ArrayList<>(startCommand);
                 command.add(command.indexOf("-jar"), "-Dexit.on.started=!");
                 File root = config.jriDirectory().toFile();
-                try (OutputStream output = OutputStreams.lines(console.out().outputStream(), line -> true, line -> "    " + line);
-                     OutputStream error = OutputStreams.lines(console.err().outputStream(),
-                             line -> true, line -> "    " + line)) {
+                try (OutputStream output = OutputStreams.lines(CONSOLE.out().outputStream(), "    "::concat);
+                     OutputStream error = OutputStreams.lines(CONSOLE.err().outputStream(), "    "::concat)) {
                     ProcessMonitor.builder()
                             .processBuilder(new ProcessBuilder().command(command).directory(root))
                             .console(Console.builder()
-                                    .from(console)
+                                    .from(CONSOLE)
                                     .output(output)
                                     .error(error)
                                     .build())
@@ -377,9 +345,7 @@ public final class Linker {
 
     private void executeStartScript(String option) {
         if (startScript != null) {
-            LOGGER.info();
-            LOGGER.info("Executing $(cyan %s)", startCommand() + " " + option);
-            LOGGER.info();
+            LOGGER.info("%nExecuting $(cyan %s)%n", startCommand() + " " + option);
             startScript.execute(line -> "    " + line, option);
         }
     }
@@ -400,9 +366,7 @@ public final class Linker {
 
     private void end() {
         float startSeconds = (System.currentTimeMillis() - startTime) / 1000F;
-        LOGGER.info();
-        LOGGER.info("Java Runtime Image $(cyan %s) completed in %.1f seconds", imageName, startSeconds);
-        LOGGER.info();
+        LOGGER.info("%nJava Runtime Image $(cyan %s) completed in %.1f seconds%n", imageName, startSeconds);
 
         String measuredInitialSize = measuredSize(initialSize);
         String measuredJdkSize = measuredSize(jdkSize);

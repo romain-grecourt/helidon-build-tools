@@ -15,9 +15,9 @@
  */
 package io.helidon.build.common.test.utils;
 
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
-import io.helidon.build.common.logging.LogRecorder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +30,6 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
 
 /**
@@ -39,60 +38,57 @@ import static org.hamcrest.Matchers.sameInstance;
 @ExtendWith(LogRecordExtension.class)
 class LogRecordExtensionTest {
 
-    private final LogRecorder recorder;
-    private LogLevel previousLevel;
+    private static final Logger LOGGER = Logger.global();
 
-    LogRecordExtensionTest(LogRecorder recorder) {
+    private final LoggerRecorder recorder;
+    private Logger previousLogger;
+
+    LogRecordExtensionTest(LoggerRecorder recorder) {
         this.recorder = recorder;
     }
 
     @BeforeEach
     void setUp() {
-        previousLevel = LogLevel.get();
-        LogLevel.set(LogLevel.WARN);
+        previousLogger = Logger.current();
     }
 
     @AfterEach
     void tearDown() {
-        try {
-            assertThat(LogLevel.get(), is(LogLevel.WARN));
-            Log.info("not recorded");
-            assertThat(recorder.entries(), is(empty()));
-        } finally {
-            LogLevel.set(previousLevel);
-        }
+        assertThat(Logger.current(), sameInstance(previousLogger));
+        LOGGER.info("outside the recording scope");
+        assertThat(recorder.entries(), empty());
     }
 
     @Test
-    void testRecord(LogRecorder methodRecorder) {
+    void testRecord(LoggerRecorder methodRecorder) {
         assertRecord(methodRecorder, "recorded message");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"first template message", "second template message"})
-    void testRecordTemplate(String message, LogRecorder methodRecorder) {
+    void testRecordTemplate(String message, LoggerRecorder methodRecorder) {
         assertRecord(methodRecorder, message);
     }
 
     @Test
-    void testNestedRecorderUsesLowestLevel(LogRecorder methodRecorder) {
-        try (LogRecorder nestedRecorder = new LogRecorder(LogLevel.WARN).start()) {
-            Log.debug("outer recorder message");
-            Log.warn("both recorders message");
+    void testNestedRecorder(LoggerRecorder methodRecorder) {
+        var nestedRecorder = LoggerRecorder.create(Logger.current(), Logger.Formatter.plain(), Level.WARN);
+        Logger.runWith(nestedRecorder, () -> {
+            LOGGER.debug("outer recorder message");
+            LOGGER.warn("both recorders message");
 
             assertThat(nestedRecorder.entries(), contains(containsString("both recorders message")));
-        }
+        });
         assertThat(methodRecorder.entries(), contains(
                 containsString("outer recorder message"),
                 containsString("both recorders message")));
     }
 
-    private void assertRecord(LogRecorder methodRecorder, String message) {
+    private void assertRecord(LoggerRecorder methodRecorder, String message) {
         assertThat(methodRecorder, sameInstance(recorder));
-        assertThat(recorder.level(), is(LogLevel.DEBUG));
-        assertThat(LogLevel.get(), is(LogLevel.DEBUG));
+        assertThat(Logger.current(), sameInstance(recorder));
 
-        Log.debug("%s", message);
+        LOGGER.debug("%s", message);
 
         assertThat(recorder.entries(), contains(containsString(message)));
     }

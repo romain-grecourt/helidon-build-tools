@@ -141,8 +141,7 @@ public class JLinkImageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        try (Ambient.Binding<Logger> logging = Logger.bind(logger);
-                Ambient.Binding<Console> channels = Console.bind(console)) {
+        try (Ambient.Binding<Logger> logging = Logger.bind(logger)) {
             if (skipJavaImage) {
                 LOGGER.info("Skipping execution.");
                 return;
@@ -166,7 +165,7 @@ public class JLinkImageMojo extends AbstractMojo {
                         .maxAppStartSeconds(maxAppStartSeconds)
                         .replace(true)
                         .build();
-                Linker.linker(config, console).link();
+                Console.runWith(console, () -> Linker.linker(config).link());
             } catch (Exception e) {
                 throw new MojoExecutionException("Image generation error", e);
             }

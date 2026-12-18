@@ -67,8 +67,8 @@ public class TestMonitor implements BuildMonitor {
         this.loopFailed = new Throwable[stopCycle + 1];
         this.ready = new boolean[stopCycle + 1];
         this.cycleEnd = new boolean[stopCycle + 1];
-        this.out = OutputStreams.lines(STDOUT, line -> true, this::capture);
-        this.err = OutputStreams.lines(STDERR, line -> true, this::capture);
+        this.out = OutputStreams.lines(STDOUT, this::capture);
+        this.err = OutputStreams.lines(STDERR, this::capture);
         this.console = Console.builder().from(Console.global()).output(out).error(err).build();
     }
 

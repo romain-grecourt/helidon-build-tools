@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog;
@@ -75,6 +76,11 @@ public class Metadata {
      */
     public static final MavenVersion HELIDON_3 = toMavenVersion("3.0.0-alpha");
 
+    /**
+     * The default time source.
+     */
+    public static final LongSupplier DEFAULT_TIME_SOURCE = System::currentTimeMillis;
+
     private static final String VERSIONS_FILE_NAME = "versions.xml";
     private static final String LAST_UPDATE_FILE_NAME = ".lastUpdate";
     private static final String METADATA_FILE_NAME = "metadata.properties";
@@ -99,6 +105,7 @@ public class Metadata {
     private final long updateFrequencyMillis;
     private final boolean debugPlugin;
     private final Console.Output pluginStdOut;
+    private final LongSupplier timeSource;
     private final Map<Path, Long> lastChecked;
     private final AtomicReference<Throwable> archetypesDataFailure;
     private final AtomicReference<ArchetypesData> archetypesData;
@@ -110,6 +117,7 @@ public class Metadata {
         updateFrequencyMillis = builder.updateFrequencyUnits.toMillis(builder.updateFrequency);
         debugPlugin = builder.debugPlugin;
         pluginStdOut = builder.pluginStdOut;
+        timeSource = builder.timeSource;
         lastChecked = new HashMap<>();
         archetypesDataFailure = new AtomicReference<>();
         archetypesData = new AtomicReference<>();
@@ -140,7 +148,7 @@ public class Metadata {
      * @return The time.
      */
     public FileTime lastUpdateTime() {
-        if (versionsFile == null) {
+        if (!Files.exists(versionsFile)) {
             return FileTime.fromMillis(0);
         } else {
             return lastModifiedTime(versionsFile);
@@ -237,7 +245,7 @@ public class Metadata {
      * @throws UpdateFailed if the metadata update failed
      */
     public MavenVersion cliPluginVersion(MavenVersion helidonVersion, boolean quiet) throws UpdateFailed {
-        return cliPluginVersion(helidonVersion, toMavenVersion(Config.buildVersion()), quiet);
+        return cliPluginVersion(helidonVersion, toMavenVersion(BuildProperties.buildVersion()), quiet);
     }
 
     /**
@@ -445,7 +453,7 @@ public class Metadata {
     }
 
     private void update(MavenVersion helidonVersion, Path checkFile, boolean quiet) throws UpdateFailed {
-        if (isStale(checkFile, System.currentTimeMillis())) {
+        if (isStale(checkFile, timeSource.getAsLong())) {
             if (helidonVersion == null) {
                 LOGGER.info("Looking up default Helidon version");
 
@@ -475,8 +483,10 @@ public class Metadata {
         // file within a few milliseconds; if so, we just assume it is not stale to avoid hitting
         // the disk again
 
-        long sinceLast = currentTimeMillis - lastChecked.getOrDefault(file, 0L);
-        if (sinceLast > STALE_RETRY_THRESHOLD) {
+        Long previousCheck = lastChecked.get(file);
+        if (previousCheck == null
+                || currentTimeMillis < previousCheck
+                || currentTimeMillis - previousCheck > STALE_RETRY_THRESHOLD) {
             lastChecked.put(file, currentTimeMillis);
             if (Files.exists(file)) {
                 if (updateFrequencyMillis < 0) {
@@ -535,7 +545,7 @@ public class Metadata {
             args.add(helidonVersion);
         }
         args.add("--cliVersion");
-        args.add(Config.buildVersion());
+        args.add(BuildProperties.buildVersion());
         args.add("--maxAttempts");
         args.add(Integer.toString(quiet ? 1 : PLUGIN_MAX_ATTEMPTS));
         return args;
@@ -620,12 +630,13 @@ public class Metadata {
      */
     public static class Builder {
 
-        private Path rootDir = Config.userConfig().cacheDir();
+        private Path rootDir = UserConfig.current().cacheDir();
         private String url = DEFAULT_URL;
         private long updateFrequency = DEFAULT_UPDATE_FREQUENCY;
         private boolean debugPlugin;
         private Console.Output pluginStdOut;
         private TimeUnit updateFrequencyUnits = DEFAULT_UPDATE_FREQUENCY_UNITS;
+        private LongSupplier timeSource = DEFAULT_TIME_SOURCE;
 
         /**
          * Create a new builder.
@@ -699,7 +710,18 @@ public class Metadata {
             return this;
         }
 
-            /**
+        /**
+         * Set the time source.
+         *
+         * @param timeSource time source
+         * @return this builder
+         */
+        public Builder timeSource(LongSupplier timeSource) {
+            this.timeSource = requireNonNull(timeSource);
+            return this;
+        }
+
+        /**
          * Builder the metadata instance.
          *
          * @return Metadata

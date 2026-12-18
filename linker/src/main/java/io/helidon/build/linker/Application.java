@@ -28,13 +28,11 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.Set;
 
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.list;
 import static io.helidon.build.common.FileUtils.sizeOf;
-import static java.util.Objects.requireNonNull;
 import static java.util.jar.Attributes.Name.IMPLEMENTATION_VERSION;
 
 /**
@@ -56,21 +54,18 @@ public final class Application implements ResourceContainer {
     private final List<Jar> allJars;
     private final boolean isMicroprofile;
     private final String version;
-    private final Console console;
 
     /**
-     * Returns a new instance with captured output configuration.
+     * Returns a new application for the given main jar.
      *
      * @param mainJar main jar
-     * @param console console used for JDK tool output
      * @return application
      */
-    public static Application create(Path mainJar, Console console) {
-        return new Application(mainJar, console);
+    public static Application create(Path mainJar) {
+        return new Application(mainJar);
     }
 
-    private Application(Path path, Console console) {
-        this.console = requireNonNull(console, "console is null");
+    private Application(Path path) {
         this.mainJar = Jar.open(path);
         this.classPath = classPath(mainJar);
         this.allJars = List.copyOf(concat(mainJar, classPath));
@@ -84,7 +79,7 @@ public final class Application implements ResourceContainer {
      * @return The module names.
      */
     public Set<String> dependencies() {
-        return JavaDependencies.collect(allJars, console);
+        return JavaDependencies.collect(allJars);
     }
 
     /**

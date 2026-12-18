@@ -84,7 +84,7 @@ public final class InfoCommand extends BaseCommand {
         // User config
 
         Map<Object, Object> userConfigProps = new LinkedHashMap<>();
-        Map<String, String> properties = Config.userConfig().properties();
+        Map<String, String> properties = UserConfig.current().properties();
         properties.keySet()
                   .stream()
                   .filter(key -> !key.equals(DEFAULT_PROJECT_NAME_KEY))

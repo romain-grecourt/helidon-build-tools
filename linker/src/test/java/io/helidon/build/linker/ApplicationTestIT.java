@@ -17,7 +17,6 @@ package io.helidon.build.linker;
 
 import java.nio.file.Path;
 
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 
@@ -43,7 +42,7 @@ class ApplicationTestIT {
     @ConfigurationParameterSource("basedir")
     void testHelidonVersion(String basedir) {
         var mainJar = Path.of(basedir).resolve("target/quickstart-mp.jar");
-        var app = Application.create(mainJar, Console.quiet());
+        var app = Application.create(mainJar);
         var version = app.helidonVersion();
         assertThat(version, is(notNullValue()));
         assertThat(version, is(not("0.0.0")));

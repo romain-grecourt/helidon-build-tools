@@ -114,6 +114,18 @@ public final class OutputStreams {
     }
 
     /**
+     * Transform UTF-8 lines before writing them with their original terminators.
+     * Closing finalizes the adapter and flushes the borrowed destination.
+     *
+     * @param destination borrowed destination
+     * @param transform line transformation
+     * @return owned line adapter
+     */
+    public static OutputStream lines(OutputStream destination, Function<String, String> transform) {
+        return lines(destination, line -> true, transform);
+    }
+
+    /**
      * Filter and transform UTF-8 lines before writing them with their original terminators.
      * Closing finalizes the adapter and flushes the borrowed destination.
      *

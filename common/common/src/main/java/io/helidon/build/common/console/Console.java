@@ -25,6 +25,7 @@ import java.util.Objects;
 import io.helidon.build.common.Ambient;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Unchecked.CheckedRunnable;
+import io.helidon.build.common.Unchecked.CheckedSupplier;
 import io.helidon.build.common.ansi.Ansi;
 
 /**
@@ -93,6 +94,22 @@ public interface Console {
     static <E extends Exception> void runWith(Console console, CheckedRunnable<E> action) throws E {
         try (Ambient.Binding<Console> ignored = bind(console)) {
             action.run();
+        }
+    }
+
+    /**
+     * Run a task with the selected console bound to this thread and return its result.
+     *
+     * @param console console
+     * @param task task
+     * @param <T> result type
+     * @param <E> checked exception type
+     * @return task result
+     * @throws E if the task fails
+     */
+    static <T, E extends Exception> T callWith(Console console, CheckedSupplier<T, E> task) throws E {
+        try (Ambient.Binding<Console> ignored = bind(console)) {
+            return task.get();
         }
     }
 

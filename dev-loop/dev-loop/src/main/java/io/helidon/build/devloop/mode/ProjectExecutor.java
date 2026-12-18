@@ -20,7 +20,6 @@ import java.io.File;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.JavaProcessBuilder;
@@ -61,16 +60,15 @@ public class ProjectExecutor {
      * @param logPrefix  The log prefix.
      * @param appJvmArgs The application JVM arguments.
      * @param appArgs    The application arguments.
-     * @param console    console used for application output
      */
-    public ProjectExecutor(Project project, String logPrefix, List<String> appJvmArgs, List<String> appArgs, Console console) {
+    public ProjectExecutor(Project project, String logPrefix, List<String> appJvmArgs, List<String> appArgs) {
         this.project = project;
         this.logPrefix = logPrefix;
         this.name = project.name();
         this.appJvmArgs = appJvmArgs;
         this.appArgs = appArgs;
-        this.console = Objects.requireNonNull(console, "console is null");
-        terminal = new TerminalControl(this.console.out());
+        this.console = Console.current();
+        terminal = new TerminalControl(console.out());
     }
 
     /**

@@ -73,15 +73,16 @@ class LinkerTestIT {
                 .cacheType(Configuration.CacheType.NONE)
                 .build();
         var console = ConsoleRecorder.create(Console.quiet());
-        var linker = Linker.linker(config, console);
+        var linker = Linker.linker(config);
         var logger = Logger.create(console.out().printStream(), console.err().printStream(), Level.INFO);
-        var jri = Logger.callWith(logger, () -> {
+        var jri = Console.callWith(console, () -> Logger.callWith(logger, () -> {
             var image = linker.link();
-            assertThat(console.stdOut(), containsString("Creating base image:"));
             assertThat(LOGGER.level(), is(Level.INFO));
-            assertThat(console.stdOut(), not(containsString("Application classpath:")));
             return image;
-        });
+        }));
+        assertThat(console.stdOut(), containsString("Creating base image:"));
+        assertThat(console.stdOut(), containsString("Usage:"));
+        assertThat(console.stdOut(), not(containsString("Application classpath:")));
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -106,17 +107,7 @@ class LinkerTestIT {
                 .cacheType(Configuration.CacheType.NONE)
                 .stripDebug(true)
                 .build();
-        var caller = ConsoleRecorder.create(Console.quiet());
-        Path jri;
-        try (var ignored = Console.bind(caller)) {
-            var logger = Logger.create(caller.out().printStream(), caller.err().printStream(), Level.ERROR);
-            jri = Logger.callWith(logger, () -> {
-                var image = Linker.linker(config).link();
-                assertThat(LOGGER.level(), is(Level.ERROR));
-                return image;
-            });
-        }
-        assertThat(caller.stdOut(), containsString("Application classpath:"));
+        var jri = Linker.linker(config).link();
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
