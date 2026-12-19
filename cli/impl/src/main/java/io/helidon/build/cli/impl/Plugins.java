@@ -48,6 +48,7 @@ public class Plugins {
 
     private static final String EOL = System.lineSeparator();
     private static final Logger LOGGER = Logger.global();
+    private static final Console CONSOLE = Console.global();
     private static final String DEBUG_PORT_PROPERTY = "plugin.debug.port";
     private static final int DEFAULT_DEBUG_PORT = Integer.getInteger(DEBUG_PORT_PROPERTY, 0);
     private static final String DEBUG_ARG_PREFIX = "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:";
@@ -76,6 +77,7 @@ public class Plugins {
 
     /**
      * Execute a plugin and wait for it to complete.
+     * In a native executable, the plugin runs in a child JVM.
      *
      * @param pluginName     The plugin name.
      * @param pluginArgs     The plugin args.
@@ -83,39 +85,10 @@ public class Plugins {
      * @throws PluginFailed if the execution fails
      */
     public static void execute(String pluginName, List<String> pluginArgs, int maxWaitSeconds) throws PluginFailed {
-        execute(pluginName, pluginArgs, maxWaitSeconds, Console.global());
-    }
-
-    /**
-     * Execute a plugin.
-     * If executing inside a native executable, the plugin execution is done by spawning a Java process using the
-     * bundled plugin JAR file. Otherwise, the execution is done in the current JVM.
-     *
-     * @param pluginName     The plugin name.
-     * @param pluginArgs     The plugin args.
-     * @param maxWaitSeconds If spawned, the maximum number of seconds to wait for completion.
-     * @param stdOut         The std out consumer.
-     * @throws PluginFailed if the execution fails
-     */
-    public static void execute(String pluginName, List<String> pluginArgs, int maxWaitSeconds, Console.Output stdOut)
-            throws PluginFailed {
-
-        execute(pluginName, pluginArgs, maxWaitSeconds, Console.builder()
-                .from(Console.global())
-                .output(stdOut)
-                .build());
-    }
-
-    private static void execute(String pluginName,
-                                List<String> pluginArgs,
-                                int maxWaitSeconds,
-                                Console console) throws PluginFailed {
-
-        requireNonNull(console, "console is null");
         if (FORK || ImageInfo.inImageRuntimeCode()) {
-            spawned(pluginName, pluginArgs, maxWaitSeconds, console);
+            spawned(pluginName, pluginArgs, maxWaitSeconds);
         } else {
-            embedded(pluginName, pluginArgs, console.out(), LOGGER.level());
+            embedded(pluginName, pluginArgs, LOGGER.level());
         }
     }
 
@@ -138,11 +111,10 @@ public class Plugins {
                 "-Djansi.force=" + ansi);
     }
 
-    private static void embedded(String pluginName, List<String> pluginArgs, Console.Output stdOut, Level level)
-            throws PluginFailed {
+    private static void embedded(String pluginName, List<String> pluginArgs, Level level) throws PluginFailed {
         try {
             List<String> command = pluginArgs(pluginName, pluginArgs, level);
-            Plugin.execute(command.toArray(new String[0]), stdOut::println);
+            Plugin.execute(command.toArray(new String[0]), CONSOLE.out()::println);
         } catch (Plugin.Failed ex) {
             if (ex.getCause() != null) {
                 throw new PluginFailed(ex.getCause());
@@ -154,8 +126,7 @@ public class Plugins {
         }
     }
 
-    private static void spawned(String pluginName, List<String> pluginArgs, int maxWaitSeconds, Console console)
-            throws PluginFailed {
+    private static void spawned(String pluginName, List<String> pluginArgs, int maxWaitSeconds) throws PluginFailed {
 
         // Create the command
         List<String> command = new ArrayList<>();
@@ -173,7 +144,7 @@ public class Plugins {
 
         // Create the process builder
         ProcessBuilder processBuilder = JavaProcessBuilder.newInstance().command(command);
-        ConsoleRecorder recorder = ConsoleRecorder.create(Console.builder().from(console).error(DEVNULL).build());
+        ConsoleRecorder recorder = ConsoleRecorder.create(Console.builder().from(CONSOLE).error(DEVNULL).build());
         ProcessMonitor process = ProcessMonitor.builder()
                 .processBuilder(processBuilder)
                 .console(recorder)

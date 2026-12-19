@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package io.helidon.build.archetype.engine.v1;
+package io.helidon.build.common.console;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -22,30 +22,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-import io.helidon.build.common.console.Console;
-
 /**
  * Class Prompter.
  */
-public class Prompter {
+public final class Prompter {
+    private static final Console CONSOLE = Console.global();
     private static final Predicate<String> NO_VALIDATION = input -> true;
 
-    private final Console console;
-
-    /**
-     * Create a prompter that reads from stdin.
-     */
-    public Prompter() {
-        this(Console.global());
-    }
-
-    /**
-     * Create a prompter using the supplied console.
-     *
-     * @param console console used for input and output
-     */
-    public Prompter(Console console) {
-        this.console = Objects.requireNonNull(console, "console is null");
+    private Prompter() {
     }
 
     /**
@@ -56,16 +40,16 @@ public class Prompter {
      * @param validator test for response validity
      * @return user input or defaultAnswer if none
      */
-    public String prompt(String question, String defaultAnswer, Predicate<String> validator) {
+    public static String prompt(String question, String defaultAnswer, Predicate<String> validator) {
         while (true) {
             try {
                 if (defaultAnswer == null) {
-                    console.out().render("$(bold %s): ", question);
+                    CONSOLE.out().render("$(bold %s): ", question);
                 } else {
-                    console.out().render("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
+                    CONSOLE.out().render("$(bold %s) (default: $(bold,blue %s)): ", question, defaultAnswer);
                 }
-                console.out().flush();
-                String response = console.in().readLine();
+                CONSOLE.out().flush();
+                String response = CONSOLE.in().readLine();
                 if (response == null || response.trim().isEmpty()) {
                     if (defaultAnswer != null) {
                         return defaultAnswer;
@@ -86,7 +70,7 @@ public class Prompter {
      * @param defaultResponse default response, may be {@code null}
      * @return user input
      */
-    public String prompt(String question, String defaultResponse) {
+    public static String prompt(String question, String defaultResponse) {
         return prompt(question, defaultResponse, NO_VALIDATION);
     }
 
@@ -98,7 +82,7 @@ public class Prompter {
      * @param defaultOption the index of the default option
      * @return user input
      */
-    public int prompt(String question, List<String> options, int defaultOption) {
+    public static int prompt(String question, List<String> options, int defaultOption) {
         return prompt(question, options.toArray(new String[]{}), defaultOption);
     }
 
@@ -110,11 +94,11 @@ public class Prompter {
      * @param defaultOption the index of the default option
      * @return user input
      */
-    public int prompt(String question, String[] options, int defaultOption) {
+    public static int prompt(String question, String[] options, int defaultOption) {
         Objects.checkIndex(defaultOption, options.length);
-        console.out().render("$(bold %s)%n", question);
+        CONSOLE.out().render("$(bold %s)%n", question);
         for (int i = 0; i < options.length; i++) {
-            console.out().render("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
+            CONSOLE.out().render("$(bold,blue   (%d\\) %s )%n", i + 1, options[i]);
         }
         String defaultResponse = Integer.toString(defaultOption + 1);
         String response = prompt("Enter selection", defaultResponse, input -> {
@@ -135,7 +119,7 @@ public class Prompter {
      * @param defaultOption the default value, {@code true} for "yes"
      * @return user input
      */
-    public boolean promptYesNo(String question, boolean defaultOption) {
+    public static boolean promptYesNo(String question, boolean defaultOption) {
         String defaultResponse = defaultOption ? "y" : "n";
         String response = prompt(question, defaultResponse, Prompter::validateYesNo);
         return response.equalsIgnoreCase("y");

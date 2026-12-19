@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog.ArchetypeEntry;
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.SubstitutionVariables;
@@ -46,6 +47,8 @@ import io.helidon.build.common.test.utils.HttpServer.Response;
 import io.helidon.build.common.test.utils.LogRecordExtension;
 import io.helidon.build.common.test.utils.WorkDirExtension;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -70,11 +73,25 @@ class MetadataTest {
     private final LoggerRecorder recorder;
     private final Path workDir;
     private final SubstitutionVariables variables;
+    private Ambient.Binding<Console> consoleBinding;
 
     MetadataTest(LoggerRecorder recorder, Path workDir) {
         this.recorder = recorder;
         this.workDir = workDir;
         this.variables = SubstitutionVariables.of(Map.of("workDir", workDir.toString()));
+    }
+
+    @BeforeEach
+    void bindConsole() {
+        var output = Console.Output.create(PrintStreams.accept(STDOUT, it -> recorder.addEntry(Ansi.plain().render(strip(it)))));
+        consoleBinding = Console.bind(Console.builder().from(Console.current()).output(output).build());
+    }
+
+    @AfterEach
+    void closeConsole() {
+        if (consoleBinding != null) {
+            consoleBinding.close();
+        }
     }
 
     @Test
@@ -760,8 +777,6 @@ class MetadataTest {
                 .updateFrequencyUnits(updateFrequencyUnits)
                 .timeSource(timeSource)
                 .debugPlugin(true)
-                .pluginStdOut(Console.Output.create(PrintStreams.accept(STDOUT,
-                        it -> recorder.addEntry(Ansi.plain().render(strip(it))))))
                 .build();
     }
 

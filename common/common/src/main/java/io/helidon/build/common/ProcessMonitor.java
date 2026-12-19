@@ -84,15 +84,6 @@ public final class ProcessMonitor {
     }
 
     /**
-     * Get the process console.
-     *
-     * @return console
-     */
-    public Console console() {
-        return console;
-    }
-
-    /**
      * Start the process.
      *
      * @return this monitor

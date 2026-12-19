@@ -33,7 +33,6 @@ import java.util.stream.Collectors;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.findExecutableInPath;
@@ -73,7 +72,6 @@ public class MavenCommand {
     private final String name;
     private final ProcessBuilder processBuilder;
     private final int maxWaitSeconds;
-    private final Console console;
     private final Runnable beforeShutdown;
     private final Runnable afterShutdown;
 
@@ -90,7 +88,6 @@ public class MavenCommand {
         this.name = builder.description;
         this.processBuilder = builder.processBuilder;
         this.maxWaitSeconds = builder.maxWaitSeconds;
-        this.console = builder.console;
         this.beforeShutdown = builder.beforeShutdown;
         this.afterShutdown = builder.afterShutdown;
     }
@@ -241,7 +238,6 @@ public class MavenCommand {
         }
         return ProcessMonitor.builder()
                              .processBuilder(processBuilder)
-                             .console(console)
                              .beforeShutdown(beforeShutdown)
                              .afterShutdown(afterShutdown)
                              .build()
@@ -297,7 +293,6 @@ public class MavenCommand {
         private List<String> mavenArgs;
         private int debugPort;
         private int maxWaitSeconds;
-        private Console console = Console.global();
         private Runnable beforeShutdown = () -> {};
         private Runnable afterShutdown = () -> {};
         private MavenVersion requiredMinimumVersion;
@@ -398,16 +393,6 @@ public class MavenCommand {
          */
         public Builder arguments(List<String> arguments) {
             this.mavenArgs = requireNonNull(arguments);
-            return this;
-        }
-
-        /**
-         * Set the console owning Maven process I/O and diagnostics.
-         * @param console console
-         * @return this builder
-         */
-        public Builder console(Console console) {
-            this.console = requireNonNull(console);
             return this;
         }
 

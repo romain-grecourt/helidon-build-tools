@@ -20,7 +20,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import io.helidon.build.archetype.engine.v1.Prompter;
 import io.helidon.build.cli.common.ArchetypesData;
 import io.helidon.build.cli.harness.Command;
 import io.helidon.build.cli.harness.CommandContext;
@@ -29,6 +28,7 @@ import io.helidon.build.cli.impl.InitOptions.BuildSystem;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.RequirementFailure;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.Prompter;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.common.maven.VersionRange;
 
@@ -69,8 +69,6 @@ public final class InitCommand extends BaseCommand {
 
     @Override
     protected void invoke(CommandContext context) throws Exception {
-        Prompter prompter = new Prompter();
-
         // Make sure we have a valid Helidon version
         String helidonVersion = initOptions.helidonVersion();
         if (helidonVersion == null) {
@@ -82,7 +80,7 @@ public final class InitCommand extends BaseCommand {
                 helidonVersion = archetypesData.defaultVersion().toString();
                 CONSOLE.out().renderLine("Using Helidon version " + helidonVersion);
             } else {
-                helidonVersion = promptHelidonVersion(archetypesData, true, prompter);
+                helidonVersion = promptHelidonVersion(archetypesData, true);
             }
             initOptions.helidonVersion(helidonVersion);
         } else {
@@ -100,7 +98,6 @@ public final class InitCommand extends BaseCommand {
                 .userConfig(config)
                 .onResolved(() -> CONSOLE.out().println())
                 .initProperties(context.properties())
-                .prompter(prompter)
                 .projectDir(this::initProjectDir)
                 .build();
 
@@ -111,7 +108,7 @@ public final class InitCommand extends BaseCommand {
 
         if (!batch) {
             CONSOLE.out().println();
-            boolean startDev = prompter.promptYesNo("Start development loop?", false);
+            boolean startDev = Prompter.promptYesNo("Start development loop?", false);
             if (startDev) {
                 CommonOptions commonOptions = new CommonOptions(projectDir, this.commonOptions);
                 DevCommand devCommand = new DevCommand(commonOptions);
@@ -120,7 +117,7 @@ public final class InitCommand extends BaseCommand {
         }
     }
 
-    private String promptHelidonVersion(ArchetypesData archetypesData, boolean showLatest, Prompter prompter) {
+    private String promptHelidonVersion(ArchetypesData archetypesData, boolean showLatest) {
         List<String> versions = archetypesData.versions();
         if (showLatest) {
             versions = archetypesData.latestMajorVersions();
@@ -129,9 +126,9 @@ public final class InitCommand extends BaseCommand {
         if (showLatest) {
             versions.add("Show all versions");
         }
-        var result = versions.get(prompter.prompt("Helidon versions", versions, defaultOption));
+        var result = versions.get(Prompter.prompt("Helidon versions", versions, defaultOption));
         if (showLatest && "Show all versions".equals(result)) {
-            return promptHelidonVersion(archetypesData, false, prompter);
+            return promptHelidonVersion(archetypesData, false);
         }
         return result;
     }

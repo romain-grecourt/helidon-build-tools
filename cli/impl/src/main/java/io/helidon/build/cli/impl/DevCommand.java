@@ -168,14 +168,8 @@ public final class DevCommand extends BaseCommand {
         OutputStream stdOut = OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { });
         try (OutputStream output = OutputStreams.lines(stdOut, terminalModeOutput, line -> line);
              OutputStream error = OutputStreams.lines(CONSOLE.err().outputStream(), terminalModeOutput, line -> line)) {
-            command
-                    .console(Console.builder()
-                            .from(CONSOLE)
-                            .output(output)
-                            .error(error)
-                            .build())
-                    .build()
-                    .execute();
+            Console console = Console.builder().from(CONSOLE).output(output).error(error).build();
+            Console.runWith(console, command.build()::execute);
         }
     }
 

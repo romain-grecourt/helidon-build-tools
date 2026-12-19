@@ -117,9 +117,9 @@ class GlobalConsoleTest {
                 .build());
         var global = Console.global();
         class Channels {
-            private final Console.Input in = global.in();
-            private final Console.Output out = global.out();
-            private final Console.Output err = global.err();
+            final Console.Input in = global.in();
+            final Console.Output out = global.out();
+            final Console.Output err = global.err();
         }
         var channels = Console.callWith(recorded, Channels::new);
         Console.runWith(Console.quiet(), () -> {
@@ -156,7 +156,7 @@ class GlobalConsoleTest {
     private static final class CustomConsole implements Console {
         private Console console;
 
-        private CustomConsole(Console console) {
+        CustomConsole(Console console) {
             this.console = console;
         }
 

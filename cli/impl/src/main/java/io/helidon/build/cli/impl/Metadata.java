@@ -55,6 +55,7 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 public class Metadata {
 
     private static final Logger LOGGER = Logger.global();
+    private static final Console CONSOLE = Console.global();
 
     /**
      * The default url.
@@ -104,7 +105,6 @@ public class Metadata {
     private final Path versionsFile;
     private final long updateFrequencyMillis;
     private final boolean debugPlugin;
-    private final Console.Output pluginStdOut;
     private final LongSupplier timeSource;
     private final Map<Path, Long> lastChecked;
     private final AtomicReference<Throwable> archetypesDataFailure;
@@ -116,7 +116,6 @@ public class Metadata {
         versionsFile = rootDir.resolve(VERSIONS_FILE_NAME);
         updateFrequencyMillis = builder.updateFrequencyUnits.toMillis(builder.updateFrequency);
         debugPlugin = builder.debugPlugin;
-        pluginStdOut = builder.pluginStdOut;
         timeSource = builder.timeSource;
         lastChecked = new HashMap<>();
         archetypesDataFailure = new AtomicReference<>();
@@ -552,17 +551,14 @@ public class Metadata {
     }
 
     private void execPlugin(List<String> args, String pluginName) throws UpdateFailed {
-        Console.Output stdOut = pluginStdOut;
-        if (debugPlugin) {
-            args.add("--debug");
-            if (stdOut == null) {
-                stdOut = Console.global().out();
-            }
-        } else if (stdOut == null) {
-            stdOut = Console.quiet().out();
-        }
         try {
-            Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS, stdOut);
+            if (debugPlugin) {
+                args.add("--debug");
+                Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS);
+            } else {
+                Console console = Console.builder().from(CONSOLE).output(Console.quiet().out()).build();
+                Console.runWith(console, () -> Plugins.execute(pluginName, args, PLUGIN_MAX_WAIT_SECONDS));
+            }
         } catch (Plugins.PluginFailed e) {
             throw new UpdateFailed(e);
         }
@@ -634,7 +630,6 @@ public class Metadata {
         private String url = DEFAULT_URL;
         private long updateFrequency = DEFAULT_UPDATE_FREQUENCY;
         private boolean debugPlugin;
-        private Console.Output pluginStdOut;
         private TimeUnit updateFrequencyUnits = DEFAULT_UPDATE_FREQUENCY_UNITS;
         private LongSupplier timeSource = DEFAULT_TIME_SOURCE;
 
@@ -696,17 +691,6 @@ public class Metadata {
          */
         public Builder debugPlugin(boolean debugPlugin) {
             this.debugPlugin = debugPlugin;
-            return this;
-        }
-
-        /**
-         * Set the destination for plugin output.
-         *
-         * @param pluginStdOut plugin output
-         * @return this builder
-         */
-        public Builder pluginStdOut(Console.Output pluginStdOut) {
-            this.pluginStdOut = pluginStdOut;
             return this;
         }
 

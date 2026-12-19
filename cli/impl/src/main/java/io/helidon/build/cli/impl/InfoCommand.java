@@ -182,7 +182,8 @@ public final class InfoCommand extends BaseCommand {
 
         ByteArrayOutputStream stdOut = new ByteArrayOutputStream();
         try {
-            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, Console.Output.create(stdOut, CONSOLE.out().renderer()));
+            Console console = Console.builder().from(CONSOLE).output(stdOut).build();
+            Console.runWith(console, () -> Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5));
         } catch (Plugins.PluginFailed e) {
             LOGGER.error(e, "Unable to get system info");
         } finally {

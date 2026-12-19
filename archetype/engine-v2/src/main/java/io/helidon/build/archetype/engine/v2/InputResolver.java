@@ -27,7 +27,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -482,26 +481,24 @@ public abstract class InputResolver implements Node.Visitor {
      * Interactive input resolver that uses stdin.
      */
     public static class InteractiveResolver extends InputResolver {
+        private static final Console CONSOLE = Console.global();
         private static final String ENTER_SELECTION = "Enter selection";
         private static final String ENTER_LIST_SELECTION_SUFFIX = " (numbers separated by spaces or 'none')";
 
-        private final Console console;
         private String lastName;
 
         /**
          * Create a new interactive input resolver.
          *
          * @param context context
-         * @param console console
          */
-        public InteractiveResolver(Context context, Console console) {
+        public InteractiveResolver(Context context) {
             super(context);
-            this.console = Objects.requireNonNull(console, "console is null");
         }
 
         @Override
         protected void onVisitStep(Node node) {
-            console.out().renderLine("%n| %s%n", node.attribute("name").getString());
+            CONSOLE.out().renderLine("%n| %s%n", node.attribute("name").getString());
         }
 
         @Override
@@ -524,7 +521,7 @@ public abstract class InputResolver implements Node.Visitor {
                         try {
                             value = Value.of(parseBoolean(response));
                         } catch (Exception e) {
-                            console.err().render("$(bold,red Invalid response: %s)%n", response);
+                            CONSOLE.err().render("$(bold,red Invalid response: %s)%n", response);
                             LOGGER.debug(e.getMessage());
                             continue;
                         }
@@ -610,7 +607,7 @@ public abstract class InputResolver implements Node.Visitor {
                             .value(value, Value.isEqual(defaultValue, value) ? ValueKind.DEFAULT : ValueKind.USER);
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
-                    console.err().renderLine("$(bold,red Invalid response: %s)", response);
+                    CONSOLE.err().renderLine("$(bold,red Invalid response: %s)", response);
                     LOGGER.debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
@@ -648,7 +645,7 @@ public abstract class InputResolver implements Node.Visitor {
                             .value(value, Value.isEqual(defaultValue, value) ? ValueKind.DEFAULT : ValueKind.USER);
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
-                    console.err().render("$(bold,red Invalid response: %s)%n", response);
+                    CONSOLE.err().render("$(bold,red Invalid response: %s)%n", response);
                     LOGGER.debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
@@ -659,7 +656,7 @@ public abstract class InputResolver implements Node.Visitor {
 
         private void printName(String name) {
             if (name != null && !name.equals(lastName)) {
-                console.out().render("$(bold %s)%n", name);
+                CONSOLE.out().render("$(bold %s)%n", name);
             }
         }
 
@@ -671,16 +668,16 @@ public abstract class InputResolver implements Node.Visitor {
                 output.append(optionText(option, maxKeyWidth, index)).append(System.lineSeparator());
                 index++;
             }
-            console.out().render(output.toString());
+            CONSOLE.out().render(output.toString());
         }
 
         private String prompt(String prompt, String defaultText) throws IOException {
             String promptText = defaultText != null
                     ? String.format("%s (default: %s): ", prompt, defaultText)
                     : String.format("%s: ", prompt);
-            console.out().render(promptText);
-            console.out().flush();
-            return console.in().readLine();
+            CONSOLE.out().render(promptText);
+            CONSOLE.out().flush();
+            return CONSOLE.in().readLine();
         }
     }
 

@@ -19,7 +19,6 @@ import java.nio.file.Path;
 import java.util.List;
 
 import io.helidon.build.common.ansi.AnsiState;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 
@@ -43,9 +42,8 @@ class MavenCommandTest {
     void testForwardsLoggerLevel() {
         var globalLevel = LOGGER.level();
         var property = System.getProperty(Logger.LEVEL_PROPERTY);
-        var console = Console.quiet();
         try (var logging = Logger.bind(Logger.create(Level.ERROR))) {
-            var builder = MavenCommand.builder().directory(directory).console(console)
+            var builder = MavenCommand.builder().directory(directory)
                     .addArgument("-Dlog.level=ERROR");
             logging.value().level(Level.DEBUG);
             assertThat(builder.build().command(), hasItem("-Dlog.level=DEBUG"));
@@ -67,7 +65,7 @@ class MavenCommandTest {
         var force = System.getProperty("jansi.force");
         List<String> command;
         try {
-            command = MavenCommand.builder().directory(directory).console(Console.quiet())
+            command = MavenCommand.builder().directory(directory)
                     .addArgument("-Dio.helidon.build.ansi=true")
                     .addArgument("-Djansi.force=true")
                     .build()

@@ -23,7 +23,6 @@ import java.util.function.Supplier;
 
 import io.helidon.build.archetype.engine.v2.InputResolver.BatchResolver;
 import io.helidon.build.archetype.engine.v2.InputResolver.InteractiveResolver;
-import io.helidon.build.common.console.Console;
 
 import static io.helidon.build.common.FileUtils.writeProperties;
 import static java.util.Objects.requireNonNull;
@@ -40,7 +39,6 @@ public class ArchetypeEngineV2 {
     private final Runnable onResolved;
     private final Function<Context, Path> outputResolver;
     private final String outputPropsFile;
-    private final Console console;
 
     private ArchetypeEngineV2(Builder builder) {
         this.cwd = builder.cwd;
@@ -50,7 +48,6 @@ public class ArchetypeEngineV2 {
         this.onResolved = builder.onResolved;
         this.outputResolver = builder.outputResolver;
         this.outputPropsFile = builder.outputPropsFile;
-        this.console = builder.console == null ? Console.global() : builder.console;
     }
 
     /**
@@ -71,7 +68,7 @@ public class ArchetypeEngineV2 {
         // resolve inputs (full traversal)
         InputResolver inputResolver = batch
                 ? new BatchResolver(context)
-                : new InteractiveResolver(context, console);
+                : new InteractiveResolver(context);
         ScriptInvoker.invoke(node, context, inputResolver);
 
         // resolve model (full traversal)
@@ -117,20 +114,8 @@ public class ArchetypeEngineV2 {
         private Function<Context, Path> outputResolver;
         private Runnable onResolved;
         private String outputPropsFile;
-        private Console console;
 
         private Builder() {
-        }
-
-        /**
-         * Set the console used for interactive input and output.
-         *
-         * @param console console
-         * @return this builder
-         */
-        public Builder console(Console console) {
-            this.console = requireNonNull(console, "console is null");
-            return this;
         }
 
         /**

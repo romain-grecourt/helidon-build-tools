@@ -13,15 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.helidon.build.archetype.engine.v1;
+package io.helidon.build.common.console;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
+import java.io.OutputStream;
 import java.util.List;
-import java.util.function.Predicate;
-
-import io.helidon.build.common.console.Console;
 
 import org.junit.jupiter.api.Test;
 
@@ -31,17 +28,16 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 
 class PrompterTest {
-
     @Test
     void testPromptWithDefaultAnswer() {
-        var result = prompter("\n").prompt("Enter your name", "defaultName");
+        var result = Console.callWith(console("\n"), () -> Prompter.prompt("Enter your name", "defaultName"));
         assertThat(result, is("defaultName"));
     }
 
     @Test
     void testPromptWithValidator() {
-        Predicate<String> validator = s -> s.equals("validInput");
-        var result = prompter("validInput\n").prompt("Enter valid input", null, validator);
+        var input = console("validInput\n");
+        var result = Console.callWith(input, () -> Prompter.prompt("Enter valid input", null, "validInput"::equals));
         assertThat(result, is("validInput"));
     }
 
@@ -49,34 +45,33 @@ class PrompterTest {
     void testPromptSelection() {
         var output = new ByteArrayOutputStream();
         var options = List.of("Option 1", "Option 2", "Option 3");
-        var result = prompter("2\n", output).prompt("Choose an option", options, 0);
+        var result = Console.callWith(console("2\n", output), () -> Prompter.prompt("Choose an option", options, 0));
         assertThat(result, is(1));
         assertThat(output.toString(UTF_8), containsString("  (1) Option 1 "));
     }
 
     @Test
     void testPromptYesNo() {
-        var result = prompter("y\n").promptYesNo("Do you agree?", false);
+        var result = Console.callWith(console("y\n"), () -> Prompter.promptYesNo("Do you agree?", false));
         assertThat(result, is(true));
     }
 
     @Test
     void testPromptsShareReader() {
-        var prompter = prompter("first\nsecond\n");
-        assertThat(prompter.prompt("First", null), is("first"));
-        assertThat(prompter.prompt("Second", null), is("second"));
+        Console.runWith(console("first\nsecond\n"), () -> {
+            assertThat(Prompter.prompt("First", null), is("first"));
+            assertThat(Prompter.prompt("Second", null), is("second"));
+        });
     }
 
-    private static Prompter prompter(String input) {
-        return prompter(input, new ByteArrayOutputStream());
+    private static Console console(String input) {
+        return console(input, OutputStream.nullOutputStream());
     }
 
-    private static Prompter prompter(String input, ByteArrayOutputStream output) {
-        var stream = new PrintStream(output, false, UTF_8);
-        return new Prompter(Console.builder()
+    private static Console console(String input, OutputStream output) {
+        return Console.builder()
                 .input(Console.Input.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
-                .output(stream)
-                .error(stream)
-                .build());
+                .output(output)
+                .build();
     }
 }

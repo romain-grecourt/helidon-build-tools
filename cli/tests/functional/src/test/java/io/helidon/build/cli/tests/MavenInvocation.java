@@ -70,21 +70,21 @@ class MavenInvocation extends ProcessInvocation {
             var logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, Logger.Formatter.current());
             return Logger.callWith(logger, () -> {
                 var printStream = new PrintStream(Files.newOutputStream(logFile));
+                var console = Console.builder()
+                        .from(Console.current())
+                        .input(Console.Input.empty())
+                        .output(PrintStreams.accept(printStream, recorder::record))
+                        .error(PrintStreams.accept(printStream, recorder::record))
+                        .build();
                 var cmd = MavenCommand.builder()
                         .executable(mavenBin(distDir.resolve("bin")))
                         .directory(cwd)
-                        .console(Console.builder()
-                                .from(Console.global())
-                                .input(Console.Input.empty())
-                                .output(PrintStreams.accept(printStream, recorder::record))
-                                .error(PrintStreams.accept(printStream, recorder::record))
-                                .build())
                         .addOptionalArgument(LOCAL_REPO_ARG)
                         .addArguments(args)
                         .build();
 
                 LOGGER.info("Invoking maven, logs: %s", logFile);
-                return new Monitor(cmd.start(), recorder, cwd);
+                return new Monitor(Console.callWith(console, cmd::start), recorder, cwd);
             });
         } catch (IllegalStateException ex) {
             throw ex;

@@ -18,7 +18,6 @@ package io.helidon.build.archetype.engine.v2;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -93,18 +92,18 @@ class InputResolverTest {
     }
 
     @Test
-    void testUsesSuppliedConsole() throws IOException {
+    void testUsesBoundConsole() {
+        var context = new Context();
+        var resolver = new InteractiveResolver(context);
+        var node = step("step", inputText("first"), inputText("second"));
         var recorder = ConsoleRecorder.create(Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream("ambient\n".getBytes(UTF_8))))
+                .input(Console.Input.create(new ByteArrayInputStream("café 東京\nnaïve 🌍\n".getBytes(UTF_8))))
                 .build());
-        Console.runWith(recorder, () -> {
-            var context = prompt(step("step", inputText("first"), inputText("second")), "café 東京\nnaïve 🌍\n");
-            assertThat(context.scope().get("first").value().getString(), is("café 東京"));
-            assertThat(context.scope().get("second").value().getString(), is("naïve 🌍"));
-            assertThat(recorder.in().readLine(), is("ambient"));
-            assertThat(recorder.stdOut(), is(""));
-            assertThat(recorder.stdErr(), is(""));
-        });
+        Console.runWith(recorder, () -> ScriptInvoker.invoke(node, context, resolver));
+        assertThat(context.scope().get("first").value().getString(), is("café 東京"));
+        assertThat(context.scope().get("second").value().getString(), is("naïve 🌍"));
+        assertThat(recorder.stdOut(), containsString("first"));
+        assertThat(recorder.stdOut(), containsString("second"));
     }
 
     @Test
@@ -593,14 +592,14 @@ class InputResolverTest {
         context.externalDefaults(Map.of("text-input3", "value2"));
 
         var steps = new ArrayList<Node>();
-        var console = Console.quiet();
-        ScriptInvoker.invoke(step, context, new InteractiveResolver(context, console) {
+        var resolver = new InteractiveResolver(context) {
             @Override
             protected void onVisitStep(Node step) {
                 steps.add(step);
                 super.onVisitStep(step);
             }
-        });
+        };
+        Console.runWith(Console.quiet(), () -> ScriptInvoker.invoke(step, context, resolver));
 
         assertThat(steps, is(empty()));
     }
@@ -655,7 +654,7 @@ class InputResolverTest {
         var console = Console.builder()
                 .input(Console.Input.create(new ByteArrayInputStream((userInput == null ? "" : userInput).getBytes(UTF_8))))
                 .build();
-        ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
+        Console.runWith(console, () -> ScriptInvoker.invoke(node, context, new InteractiveResolver(context)));
         return context;
     }
 
@@ -667,7 +666,7 @@ class InputResolverTest {
                 .error(Console.Output.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
                 .build();
         var context = new Context();
-        ScriptInvoker.invoke(node, context, new InteractiveResolver(context, console));
+        Console.runWith(console, () -> ScriptInvoker.invoke(node, context, new InteractiveResolver(context)));
         return output.toString(UTF_8);
     }
 

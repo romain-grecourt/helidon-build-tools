@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.PropertyEvaluator;
+import io.helidon.build.common.console.Prompter;
 
 /**
  * Class FlowNodeControllers.
@@ -34,16 +35,14 @@ public class FlowNodeControllers {
      *
      * @param flowNode   The flow node.
      * @param properties Properties used to resolve and expressions.
-     * @param prompter   The prompter.
      * @return A flow controller.
      */
-    public static FlowNodeController create(ArchetypeDescriptor.FlowNode flowNode, Map<String, String> properties,
-                                            Prompter prompter) {
+    public static FlowNodeController create(ArchetypeDescriptor.FlowNode flowNode, Map<String, String> properties) {
         if (flowNode instanceof ArchetypeDescriptor.Input) {
-            return new InputController((ArchetypeDescriptor.Input) flowNode, properties, prompter);
+            return new InputController((ArchetypeDescriptor.Input) flowNode, properties);
         }
         if (flowNode instanceof ArchetypeDescriptor.Select) {
-            return new SelectController((ArchetypeDescriptor.Select) flowNode, properties, prompter);
+            return new SelectController((ArchetypeDescriptor.Select) flowNode, properties);
         }
         throw new UnsupportedOperationException("No support for " + flowNode);
     }
@@ -53,19 +52,13 @@ public class FlowNodeControllers {
      */
     public abstract static class FlowNodeController {
         private final Map<String, String> properties;
-        private final Prompter prompter;
 
-        FlowNodeController(Map<String, String> properties, Prompter prompter) {
+        FlowNodeController(Map<String, String> properties) {
             this.properties = properties;
-            this.prompter = prompter;
         }
 
         Map<String, String> properties() {
             return properties;
-        }
-
-        Prompter prompter() {
-            return prompter;
         }
 
         /**
@@ -80,8 +73,8 @@ public class FlowNodeControllers {
     static class InputController extends FlowNodeController {
         private final ArchetypeDescriptor.Input input;
 
-        InputController(ArchetypeDescriptor.Input input, Map<String, String> properties, Prompter prompter) {
-            super(properties, prompter);
+        InputController(ArchetypeDescriptor.Input input, Map<String, String> properties) {
+            super(properties);
             this.input = input;
         }
 
@@ -94,7 +87,7 @@ public class FlowNodeControllers {
             String defaultValue = input.defaultValue()
                     .map(v -> hasExpression(v) ? PropertyEvaluator.evaluate(v, properties()) : v)
                     .orElse(null);
-            String v = prompter().prompt(input.text(), defaultValue);
+            String v = Prompter.prompt(input.text(), defaultValue);
             properties().put(property, v);
         }
     }
@@ -105,8 +98,8 @@ public class FlowNodeControllers {
     static class SelectController extends FlowNodeController {
         private final ArchetypeDescriptor.Select select;
 
-        SelectController(ArchetypeDescriptor.Select select, Map<String, String> properties, Prompter prompter) {
-            super(properties, prompter);
+        SelectController(ArchetypeDescriptor.Select select, Map<String, String> properties) {
+            super(properties);
             this.select = select;
         }
 
@@ -120,7 +113,7 @@ public class FlowNodeControllers {
             List<String> options = choices.stream()
                     .map(ArchetypeDescriptor.Choice::text)
                     .collect(Collectors.toList());
-            int index = prompter().prompt(select.text(), options, 0);
+            int index = Prompter.prompt(select.text(), options, 0);
             String v = options.get(index);
             choices.stream()
                     .filter(c -> c.text().equals(v))
