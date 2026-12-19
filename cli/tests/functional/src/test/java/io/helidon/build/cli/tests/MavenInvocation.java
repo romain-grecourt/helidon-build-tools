@@ -16,7 +16,6 @@
 package io.helidon.build.cli.tests;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -30,7 +29,6 @@ import io.helidon.build.common.NetworkConnection;
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Proxies;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenCommand;
@@ -63,36 +61,20 @@ class MavenInvocation extends ProcessInvocation {
         if (cwd == null) {
             throw new IllegalStateException("cwd is not set");
         }
-        var recorder = new Recorder();
         var distDir = downloadMaven(mavenVersion);
         var logFile = unique(logDir != null ? logDir : cwd, "maven", ".log");
-        try {
-            var logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, Logger.Formatter.current());
-            return Logger.callWith(logger, () -> {
-                var printStream = new PrintStream(Files.newOutputStream(logFile));
-                var console = Console.builder()
-                        .from(Console.current())
-                        .input(Console.Input.empty())
-                        .output(PrintStreams.accept(printStream, recorder::record))
-                        .error(PrintStreams.accept(printStream, recorder::record))
-                        .build();
-                var cmd = MavenCommand.builder()
-                        .executable(mavenBin(distDir.resolve("bin")))
-                        .directory(cwd)
-                        .addOptionalArgument(LOCAL_REPO_ARG)
-                        .addArguments(args)
-                        .build();
+        var logger = Logger.create(PrintStreams.STDOUT, PrintStreams.STDERR, Level.INFO, Logger.Formatter.current());
+        return Logger.callWith(logger, () -> {
+            var cmd = MavenCommand.builder()
+                    .executable(mavenBin(distDir.resolve("bin")))
+                    .directory(cwd)
+                    .addOptionalArgument(LOCAL_REPO_ARG)
+                    .addArguments(args)
+                    .build();
 
-                LOGGER.info("Invoking maven, logs: %s", logFile);
-                return new Monitor(Console.callWith(console, cmd::start), recorder, cwd);
-            });
-        } catch (IllegalStateException ex) {
-            throw ex;
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        } catch (Exception ex) {
-            throw new MonitorException(recorder.output(), ex);
-        }
+            LOGGER.info("Invoking maven, logs: %s", logFile);
+            return start(logFile, cmd::start);
+        });
     }
 
     static Path downloadMaven(String version) {

@@ -15,16 +15,10 @@
  */
 package io.helidon.build.cli.tests;
 
-import java.io.IOException;
-import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
@@ -59,27 +53,13 @@ final class CliInvocation extends ProcessInvocation {
         cmd.add(bin.toString());
         cmd.addAll(args);
         ensureDirectory(cwd);
-        var recorder = new Recorder();
         var logFile = unique(logDir != null ? logDir : cwd, "cli", ".log");
-        try {
-            var printStream = new PrintStream(Files.newOutputStream(logFile));
-            var builder = new ProcessBuilder(cmd).directory(cwd.toFile());
-            if (inputFile != null) {
-                builder.redirectInput(inputFile.toFile());
-            }
-            var processMonitor = ProcessMonitor.builder()
-                    .processBuilder(builder)
-                    .console(Console.builder()
-                            .output(PrintStreams.accept(printStream, recorder::record))
-                            .error(PrintStreams.accept(printStream, recorder::record))
-                            .build())
-                    .build();
-            LOGGER.debug("Executing: " + String.join(" ", cmd));
-            return Logger.callWith(Logger.create(Logger.Level.INFO), () -> new Monitor(processMonitor.start(), recorder, cwd));
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        } catch (Exception ex) {
-            throw new MonitorException(recorder.output(), ex);
+        var builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+        if (inputFile != null) {
+            builder.redirectInput(inputFile.toFile());
         }
+        var processMonitor = ProcessMonitor.builder().processBuilder(builder).build();
+        LOGGER.debug("Executing: " + String.join(" ", cmd));
+        return Logger.callWith(Logger.create(Logger.Level.INFO), () -> start(logFile, processMonitor::start));
     }
 }
