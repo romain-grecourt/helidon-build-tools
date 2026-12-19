@@ -37,6 +37,7 @@ import static io.helidon.build.common.SubstitutionVariables.systemPropertyOrEnvV
 import static io.helidon.build.common.test.utils.FileMatchers.fileExists;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -567,15 +568,31 @@ class InitCommandTestIT {
         }
     }
 
+    @Test
+    void testDevShowsTerminalStatus() throws IOException {
+        var maven = mavenLauncher(workDir,
+                "printf '%s\\n' 'loop started' '| building project' '[INFO] Maven detail' '| rebuild completed'");
+        Files.writeString(workDir.resolve("pom.xml"), PROJECT_POM);
+        try (var monitor = new ProcessInvocation().cwd(workDir).pathPrefix(maven).args("dev", "--plain").start()) {
+            monitor.await();
+            var output = monitor.output();
+            assertThat(output.lines().toList(), hasItem("| building project"));
+            assertThat(output.lines().toList(), hasItem("| rebuild completed"));
+            assertThat(output, not(containsString("[INFO] Maven detail")));
+        }
+    }
+
     private static Path mavenStdinProbe(Path cwd) throws IOException {
-        assumeTrue(File.separatorChar == '/', "stdin probe uses a POSIX Maven launcher");
-        var bin = Files.createDirectories(cwd.resolve("maven-bin"));
-        var executable = Files.writeString(bin.resolve("mvn"), String.join("\n",
-                "#!/bin/sh",
+        return mavenLauncher(cwd,
                 "IFS= read -r input || exit 42",
                 "echo \"maven-stdin=$input\"",
-                "echo \"maven-options=$MAVEN_OPTS\"",
-                ""));
+                "echo \"maven-options=$MAVEN_OPTS\"");
+    }
+
+    private static Path mavenLauncher(Path cwd, String... lines) throws IOException {
+        assumeTrue(File.separatorChar == '/', "test uses a POSIX Maven launcher");
+        var bin = Files.createDirectories(cwd.resolve("maven-bin"));
+        var executable = Files.writeString(bin.resolve("mvn"), "#!/bin/sh\n" + String.join("\n", lines) + "\n");
         assumeTrue(executable.toFile().setExecutable(true));
         return bin;
     }

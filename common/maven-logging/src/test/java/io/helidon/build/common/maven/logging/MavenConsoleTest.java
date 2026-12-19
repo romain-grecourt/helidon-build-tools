@@ -101,18 +101,15 @@ class MavenConsoleTest {
         var receiving = ConsoleRecorder.create(Console.builder()
                 .input(Console.Input.create(new ByteArrayInputStream("second\n".getBytes(UTF_8))))
                 .build());
-        MavenConsole console;
-        try (var ignored = Console.bind(original)) {
-            console = new MavenConsole(nativeLogger);
-        }
-        try (var ignored = Console.bind(receiving)) {
+        var console = Console.callWith(original, () -> new MavenConsole(nativeLogger));
+        Console.runWith(receiving, () -> {
             assertThat(console.in(), sameInstance(original.in()));
             assertThat(console.in().readLine(), is("first"));
             assertThat(console.out().renderText("$(red colored)"), is("\033[31mcolored\033[m"));
             console.out().renderLine("$(red colored)");
             verify(nativeLogger).info("\033[31mcolored\033[m");
             assertThat(receiving.output(), is(""));
-        }
+        });
     }
 
     @Test
@@ -132,6 +129,24 @@ class MavenConsoleTest {
     }
 
     @Test
+    void testForwardsUnterminatedChildLines() throws Exception {
+        var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
+        var console = new MavenConsole(nativeLogger);
+        try (var out = OutputStreams.lines((line, terminator) -> console.out().println(line));
+             var err = OutputStreams.lines((line, terminator) -> console.err().println(line))) {
+            ProcessMonitor.builder()
+                    .console(Console.builder().output(out).error(err).build())
+                    .processBuilder(new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                                                       "-cp", System.getProperty("java.class.path"),
+                                                       Child.class.getName(), "unterminated"))
+                    .build()
+                    .execute(10, TimeUnit.SECONDS);
+        }
+        verify(nativeLogger).info("final output");
+        verify(nativeLogger).warn("final warning");
+    }
+
+    @Test
     void testWorkerKeepsNativeLogger() throws Exception {
         var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
         when(nativeLogger.isDebugEnabled()).thenReturn(true);
@@ -145,13 +160,9 @@ class MavenConsoleTest {
                 .build()
                 .start());
         var receiving = ConsoleRecorder.create(Console.quiet());
-        try (var io = Console.bind(receiving);
-             var logging = Logger.bind(
-                     Logger.create(receiving.out().printStream(), receiving.err().printStream(),
-                                   Level.ERROR))) {
-            monitor.waitForCompletion(10, TimeUnit.SECONDS);
-        }
-        verify(nativeLogger).warn("WARNING: callback child");
+        var logger = Logger.create(receiving.out().printStream(), receiving.err().printStream(), Level.ERROR);
+        Console.runWith(receiving, () -> Logger.runWith(logger, () -> monitor.waitForCompletion(10, TimeUnit.SECONDS)));
+        verify(nativeLogger).warn("callback child");
         assertThat(receiving.output(), is(""));
     }
 
@@ -164,7 +175,12 @@ class MavenConsoleTest {
         }
 
         public static void main(String[] args) {
-            System.out.println("child");
+            if (args.length == 0) {
+                System.out.println("child");
+            } else {
+                System.out.print("final output");
+                System.err.print("final warning");
+            }
         }
     }
 }

@@ -25,12 +25,15 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.OSType;
 import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.javaExecutableInDir;
@@ -407,8 +410,14 @@ public final class ClassDataSharing {
                     .output(DEVNULL)
                     .error(DEVNULL)
                     .build();
-            try (OutputStream out = OutputStreams.lines(destination.out().outputStream(), Builder::filter, line -> line);
-                 OutputStream err = OutputStreams.lines(destination.err().outputStream(), Builder::filter, line -> line)) {
+            Logger.Formatter formatter = Logger.Formatter.global();
+            Predicate<String> include = logOutput ? Builder::filter : line -> false;
+            try (OutputStream out = OutputStreams.lines(destination.out().outputStream(),
+                                                        include,
+                                                        line -> formatter.format(Level.DEBUG, null, line));
+                 OutputStream err = OutputStreams.lines(destination.err().outputStream(),
+                                                        include,
+                                                        line -> formatter.format(Level.WARN, null, line))) {
                 ProcessMonitor.builder()
                         .description(action)
                         .processBuilder(processBuilder)

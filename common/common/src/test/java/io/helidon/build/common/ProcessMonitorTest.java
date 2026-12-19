@@ -26,8 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
-import io.helidon.build.common.logging.Logger;
-import io.helidon.build.common.logging.LoggerRecorder;
 
 import org.junit.jupiter.api.Test;
 
@@ -35,12 +33,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
-import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProcessMonitorTest {
-    private static final Logger LOGGER = Logger.global();
 
     @Test
     void testDrainsOutputOnFailure() throws Exception {
@@ -74,27 +70,18 @@ class ProcessMonitorTest {
     }
 
     @Test
-    void testRoutesProcessOutput() throws Exception {
+    void testUsesConsoleBoundAtStart() throws Exception {
         var console = ConsoleRecorder.create(Console.quiet());
-        var delegate = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Logger.Level.DEBUG);
-        var diagnostics = LoggerRecorder.create(delegate, Logger.Formatter.plain(), Logger.Level.DEBUG);
         var monitor = ProcessMonitor.builder()
                 .processBuilder(child("echo"))
                 .console(Console.global())
-                .closeAfterOutput(() -> LOGGER.debug("Output closed"))
                 .build();
 
-        try (var ignored = Console.bind(console);
-             var logging = Logger.bind(diagnostics)) {
-            monitor.start();
-        }
+        Console.runWith(console, monitor::start);
         monitor.waitForCompletion(10, TimeUnit.SECONDS);
 
         assertThat(console.stdOut(), is(""));
         assertThat(console.stdErr(), is("eof"));
-        var entries = diagnostics.entries();
-        assertThat(entries, hasItem(containsString("Executing command: ")));
-        assertThat(entries, hasItem(containsString("Output closed")));
     }
 
     @Test

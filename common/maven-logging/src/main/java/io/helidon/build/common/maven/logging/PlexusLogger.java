@@ -18,6 +18,7 @@ package io.helidon.build.common.maven.logging;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.logging.DefaultLogger;
 import io.helidon.build.common.logging.Logger;
 
@@ -34,7 +35,7 @@ final class PlexusLogger extends DefaultLogger {
      * @param logger logger
      */
     PlexusLogger(org.codehaus.plexus.logging.Logger logger) {
-        super(new WriterImpl(logger), Formatter.current());
+        super(new WriterImpl(logger), formatter(Ansi.current()));
         this.logger = logger;
     }
 
@@ -64,6 +65,10 @@ final class PlexusLogger extends DefaultLogger {
                 throw new IllegalArgumentException("Unsupported level: " + level);
         }
         return this;
+    }
+
+    private static Formatter formatter(Ansi ansi) {
+        return (level, thrown, message, args) -> ansi.render(message);
     }
 
     private static Level level(org.codehaus.plexus.logging.Logger logger) {

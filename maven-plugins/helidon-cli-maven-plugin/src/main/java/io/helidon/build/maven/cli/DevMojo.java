@@ -22,8 +22,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.devloop.ProjectSupplier;
 import io.helidon.build.devloop.maven.DevLoopBuildConfig;
 import io.helidon.build.devloop.maven.MavenEnvironment;
@@ -57,8 +57,6 @@ import static java.util.Collections.emptyList;
         defaultPhase = LifecyclePhase.NONE,
         requiresDependencyResolution = ResolutionScope.COMPILE_PLUS_RUNTIME)
 public class DevMojo extends AbstractMojo {
-
-    private static final Logger LOGGER = Logger.global();
 
     /**
      * The Maven project this mojo executes on.
@@ -154,28 +152,17 @@ public class DevMojo extends AbstractMojo {
     @Component
     private Map<String, LifecycleMappingDelegate> delegates;
 
-    /**
-     * Scoped Maven logger.
-     */
-    @Component
-    private Logger logger;
-
-    /**
-     * Maven execution console.
-     */
-    @Component
-    private Console console;
-
     @Override
     public void execute() throws MojoExecutionException {
-        Logger.runWith(logger, () -> Console.runWith(console, this::doExecute));
+        if (skip) {
+            getLog().info("Skipping execution.");
+            return;
+        }
+        Level level = terminalMode && getLog().isDebugEnabled() ? Level.DEBUG : Level.initial();
+        Logger.runWith(Logger.create(level), this::doExecute);
     }
 
     private void doExecute() throws MojoExecutionException {
-        if (skip) {
-            LOGGER.info("Skipping execution.");
-            return;
-        }
         try {
             MavenProjectConfigCollector.assertSupportedProject(session);
 

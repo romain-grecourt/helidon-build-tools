@@ -65,9 +65,9 @@ class PlexusLoggerTest {
         secondLogger.debug("$(blue independent)");
 
         verify(firstPlexusLogger).info("visible");
-        verify(firstPlexusLogger).warn("WARNING: scoped");
+        verify(firstPlexusLogger).warn("scoped");
         verify(secondPlexusLogger, never()).warn(anyString());
-        verify(secondPlexusLogger).debug("\033[3m\033[34mindependent\033[m\033[m");
+        verify(secondPlexusLogger).debug("\033[34mindependent\033[m");
     }
 
     @Test
@@ -105,7 +105,7 @@ class PlexusLoggerTest {
         verify(nativeLogger).debug("debug");
         verify(nativeLogger).debug("verbose");
         verify(nativeLogger).info("info");
-        verify(nativeLogger).warn("WARNING: warning");
+        verify(nativeLogger).warn("warning");
     }
 
     @Test
@@ -133,7 +133,21 @@ class PlexusLoggerTest {
         logger.error(thrown, "$(red failed) %s%ntry again", "operation");
 
         verify(plexusLogger, never()).debug(anyString());
-        verify(plexusLogger).error("ERROR: failed operation" + System.lineSeparator() + "try again", thrown);
+        verify(plexusLogger).error("failed operation" + System.lineSeparator() + "try again", thrown);
         verify(plexusLogger, never()).error(anyString());
+    }
+
+    @Test
+    void testForwardsDebugThrowableOnce() {
+        var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
+        when(nativeLogger.isDebugEnabled()).thenReturn(true);
+        var logger = new PlexusLogger(nativeLogger);
+        var thrown = new IllegalStateException("failure");
+
+        logger.log(Level.DEBUG, thrown, "$(blue failed) %s", "operation");
+
+        var calls = inOrder(nativeLogger);
+        calls.verify(nativeLogger).debug("failed operation", thrown);
+        calls.verifyNoMoreInteractions();
     }
 }

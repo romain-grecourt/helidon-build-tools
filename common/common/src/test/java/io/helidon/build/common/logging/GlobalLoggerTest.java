@@ -85,9 +85,9 @@ class GlobalLoggerTest {
         var original = Logger.current();
         var backend = Logger.create(PrintStreams.DEVNULL, PrintStreams.DEVNULL, Level.DEBUG);
         var inherited = new CompletableFuture<Logger>();
-        try (var logging = Logger.bind(backend)) {
+        Logger.runWith(backend, () -> {
             new Thread(() -> inherited.complete(Logger.current())).start();
             assertThat(inherited.get(5, TimeUnit.SECONDS), sameInstance(original));
-        }
+        });
     }
 }

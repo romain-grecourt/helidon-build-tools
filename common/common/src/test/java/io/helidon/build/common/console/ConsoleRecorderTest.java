@@ -88,14 +88,11 @@ class ConsoleRecorderTest {
                 .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
                 .output(bytes)
                 .build();
-        ConsoleRecorder recorder;
-        try (var ignored = Console.bind(source)) {
-            recorder = ConsoleRecorder.create(Console.global());
-        }
-        try (var ignored = Console.bind(Console.quiet())) {
+        var recorder = Console.callWith(source, () -> ConsoleRecorder.create(Console.global()));
+        Console.runWith(Console.quiet(), () -> {
             assertThat(recorder.in(), sameInstance(source.in()));
             recorder.out().print("recorded");
-        }
+        });
         assertThat(recorder.stdOut(), is("recorded"));
         assertThat(bytes.toString(UTF_8), is("recorded"));
     }

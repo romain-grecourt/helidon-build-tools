@@ -321,8 +321,11 @@ public final class Linker {
                 List<String> command = new ArrayList<>(startCommand);
                 command.add(command.indexOf("-jar"), "-Dexit.on.started=!");
                 File root = config.jriDirectory().toFile();
-                try (OutputStream output = OutputStreams.lines(CONSOLE.out().outputStream(), "    "::concat);
-                     OutputStream error = OutputStreams.lines(CONSOLE.err().outputStream(), "    "::concat)) {
+                Logger.Formatter formatter = Logger.Formatter.global();
+                try (OutputStream output = OutputStreams.lines(CONSOLE.out().outputStream(),
+                                                               line -> formatter.format(Level.INFO, null, "    " + line));
+                     OutputStream error = OutputStreams.lines(CONSOLE.err().outputStream(),
+                                                              line -> formatter.format(Level.WARN, null, "    " + line))) {
                     ProcessMonitor.builder()
                             .processBuilder(new ProcessBuilder().command(command).directory(root))
                             .console(Console.builder()

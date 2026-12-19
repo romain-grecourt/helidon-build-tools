@@ -101,7 +101,6 @@ public final class CommandContext {
     }
 
     private static final Console CONSOLE = Console.global();
-    private static final Logger LOGGER = Logger.global();
 
     private final CommandRegistry registry;
     private final Properties properties;
@@ -243,7 +242,7 @@ public final class CommandContext {
             String errorMessage = errorMessage(message, thrown);
             if (errorMessage != null) {
                 if (verbosity != Verbosity.NORMAL) {
-                    LOGGER.info();
+                    logger.info();
                 }
                 if (level == Level.INFO) {
                     String requirement = errorMessage.contains("$(") ? errorMessage
@@ -254,10 +253,10 @@ public final class CommandContext {
                         thrown.printStackTrace(error);
                     }
                 } else {
-                    LOGGER.log(level, thrown, "%s", errorMessage);
+                    logger.log(level, thrown, "%s", errorMessage);
                 }
                 if (verbosity != Verbosity.NORMAL) {
-                    LOGGER.info();
+                    logger.info();
                 }
             }
             if (embedded) {

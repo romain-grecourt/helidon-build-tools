@@ -43,6 +43,7 @@ import io.helidon.build.common.ProcessMonitor;
 import io.helidon.build.common.console.Console;
 import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static io.helidon.build.common.FileUtils.lastModifiedSeconds;
 import static io.helidon.build.common.FileUtils.requireDirectory;
@@ -135,12 +136,16 @@ public class StartScript {
         LOGGER.debug("Commands: %s", command.toString());
         processBuilder.command(command);
         processBuilder.directory(root.toFile());
-        ConsoleRecorder recorder = ConsoleRecorder.create(CONSOLE);
-        try (OutputStream out = OutputStreams.lines(recorder.out().outputStream(), transform);
-             OutputStream err = OutputStreams.lines(recorder.err().outputStream(), transform)) {
+        Logger.Formatter formatter = Logger.Formatter.global();
+        OutputStream out = OutputStreams.lines(CONSOLE.out().outputStream(),
+                                               line -> formatter.format(Level.INFO, null, transform.apply(line)));
+        OutputStream err = OutputStreams.lines(CONSOLE.err().outputStream(),
+                                               line -> formatter.format(Level.WARN, null, transform.apply(line)));
+        ConsoleRecorder recorder = ConsoleRecorder.create(Console.builder().from(CONSOLE).output(out).error(err).build());
+        try (out; err) {
             ProcessMonitor.builder()
                     .processBuilder(processBuilder)
-                    .console(Console.builder().from(recorder).output(out).error(err).build())
+                    .console(recorder)
                     .build()
                     .execute(maxAppStartSeconds, TimeUnit.SECONDS);
         } catch (ProcessMonitor.ProcessException e) {

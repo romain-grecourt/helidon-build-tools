@@ -22,9 +22,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
-import io.helidon.build.common.Ambient;
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.linker.Configuration;
 import io.helidon.build.linker.JavaRuntime;
 import io.helidon.build.linker.Linker;
@@ -32,7 +31,6 @@ import io.helidon.build.linker.Linker;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
-import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -46,14 +44,6 @@ import org.apache.maven.project.MavenProject;
         defaultPhase = LifecyclePhase.PACKAGE,
         requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class JLinkImageMojo extends AbstractMojo {
-
-    private static final Logger LOGGER = Logger.global();
-
-    @Component
-    private Console console;
-
-    @Component
-    private Logger logger;
 
     /**
      * The Maven project this mojo executes on.
@@ -141,34 +131,32 @@ public class JLinkImageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        try (Ambient.Binding<Logger> logging = Logger.bind(logger)) {
-            if (skipJavaImage) {
-                LOGGER.info("Skipping execution.");
-                return;
-            }
-            final Path buildDir = buildDirectory.toPath();
-            final Path mainJar = mainJar(buildDir);
-            final Path outputDir = buildDir.resolve(finalName + "-jri");
-            try {
-                Configuration config = Configuration.builder()
-                        .verbose(getLog().isDebugEnabled())
-                        .mainJar(mainJar)
-                        .defaultJvmOptions(defaultJvmOptions)
-                        .defaultArgs(defaultArgs)
-                        .defaultDebugOptions(defaultDebugOptions)
-                        .additionalJlinkArgs(additionalJlinkArgs)
-                        .additionalModules(additionalModules)
-                        .cacheType(determinCacheType())
-                        .stripDebug(stripDebug)
-                        .test(testImage)
-                        .jriDirectory(outputDir)
-                        .maxAppStartSeconds(maxAppStartSeconds)
-                        .replace(true)
-                        .build();
-                Console.runWith(console, () -> Linker.linker(config).link());
-            } catch (Exception e) {
-                throw new MojoExecutionException("Image generation error", e);
-            }
+        if (skipJavaImage) {
+            getLog().info("Skipping execution.");
+            return;
+        }
+        final Path buildDir = buildDirectory.toPath();
+        final Path mainJar = mainJar(buildDir);
+        final Path outputDir = buildDir.resolve(finalName + "-jri");
+        try {
+            Configuration config = Configuration.builder()
+                    .verbose(getLog().isDebugEnabled())
+                    .mainJar(mainJar)
+                    .defaultJvmOptions(defaultJvmOptions)
+                    .defaultArgs(defaultArgs)
+                    .defaultDebugOptions(defaultDebugOptions)
+                    .additionalJlinkArgs(additionalJlinkArgs)
+                    .additionalModules(additionalModules)
+                    .cacheType(determinCacheType())
+                    .stripDebug(stripDebug)
+                    .test(testImage)
+                    .jriDirectory(outputDir)
+                    .maxAppStartSeconds(maxAppStartSeconds)
+                    .replace(true)
+                    .build();
+            Logger.runWith(Logger.create(Level.initial()), () -> Linker.linker(config).link());
+        } catch (Exception e) {
+            throw new MojoExecutionException("Image generation error", e);
         }
     }
 

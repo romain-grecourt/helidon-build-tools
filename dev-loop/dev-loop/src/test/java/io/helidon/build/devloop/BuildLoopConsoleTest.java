@@ -61,12 +61,8 @@ class BuildLoopConsoleTest {
             }
         };
         var loop = loop(monitor);
-        try (var ignored = Console.bind(captured)) {
-            loop.start();
-        }
-        try (var ignored = Console.bind(receiving)) {
-            assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true));
-        }
+        Console.runWith(captured, loop::start);
+        Console.runWith(receiving, () -> assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true)));
         assertThat(captured.output(), is("started" + System.lineSeparator() + "failed" + System.lineSeparator()
                 + "stopped" + System.lineSeparator()));
         assertThat(receiving.output(), is(""));
@@ -93,9 +89,7 @@ class BuildLoopConsoleTest {
             }
         };
         var loop = loop(monitor);
-        try (var logging = Logger.bind(diagnostics)) {
-            loop.start();
-        }
+        Logger.runWith(diagnostics, loop::start);
         assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true));
         assertThat(diagnostics.output(), is("started" + System.lineSeparator() + "WARNING: failed" + System.lineSeparator()
                 + "stopped" + System.lineSeparator()));
@@ -124,9 +118,7 @@ class BuildLoopConsoleTest {
             Console.global().out().println("closed");
             throw new IllegalStateException("cleanup failed");
         });
-        try (var ignored = Console.bind(captured)) {
-            loop.start();
-        }
+        Console.runWith(captured, loop::start);
         assertThat(loop.waitForStopped(5, TimeUnit.SECONDS), is(true));
         assertThat(cleanupFailure.get().getMessage(), is("cleanup failed"));
         assertThat(captured.output(), is("closed" + System.lineSeparator() + "stopped" + System.lineSeparator()));

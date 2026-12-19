@@ -53,10 +53,9 @@ class ConsoleTest {
 
     @Test
     void testDetachesGlobalConsole() {
-        var scoped = Console.builder().build();
         var explicit = Console.quiet();
-        try (var ignored = Console.bind(scoped)) {
-            assertThat(Console.detach(Console.global()), sameInstance(scoped));
+        try (var binding = Console.bind(Console.builder().build())) {
+            assertThat(Console.detach(Console.global()), sameInstance(binding.value()));
             assertThat(Console.detach(explicit), sameInstance(explicit));
         }
         assertThat(Console.detach(Console.global()), sameInstance(Console.current()));
@@ -120,19 +119,15 @@ class ConsoleTest {
         var first = Console.builder()
                 .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
                 .build();
-        var second = Console.builder().build();
-        Console.Builder builder;
-        try (var ignored = Console.bind(first)) {
-            builder = Console.builder().from(Console.global());
-        }
-        try (var ignored = Console.bind(second)) {
+        var builder = Console.callWith(first, () -> Console.builder().from(Console.global()));
+        try (var binding = Console.bind(Console.builder().build())) {
             var captured = builder.build();
             assertThat(captured.in(), sameInstance(first.in()));
             assertThat(captured.out(), sameInstance(first.out()));
             assertThat(captured.err(), sameInstance(first.err()));
 
             var replacement = builder.from(Console.global()).build();
-            assertThat(replacement.out(), sameInstance(second.out()));
+            assertThat(replacement.out(), sameInstance(binding.value().out()));
             assertThat(captured.out(), sameInstance(first.out()));
         }
     }

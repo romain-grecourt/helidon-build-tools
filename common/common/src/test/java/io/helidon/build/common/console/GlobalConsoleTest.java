@@ -66,7 +66,8 @@ class GlobalConsoleTest {
     @Test
     void testBindsGlobalToFallback() {
         var fallback = Console.current();
-        try (var ignored = Console.bind(Console.global())) {
+        try (var binding = Console.bind(Console.global())) {
+            assertThat(binding.value(), sameInstance(fallback));
             assertThat(Console.current(), sameInstance(fallback));
         }
         assertThat(Console.current(), sameInstance(fallback));
@@ -100,7 +101,8 @@ class GlobalConsoleTest {
         var first = Console.builder().build();
         var second = Console.builder().build();
         var custom = new CustomConsole(first);
-        try (var ignored = Console.bind(custom)) {
+        try (var binding = Console.bind(custom)) {
+            assertThat(binding.value(), sameInstance(custom));
             assertThat(Console.current(), sameInstance(custom));
             assertThat(global.out(), sameInstance(first.out()));
             custom.console = second;
@@ -114,20 +116,18 @@ class GlobalConsoleTest {
                 .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
                 .build());
         var global = Console.global();
-        Console.Input in;
-        Console.Output out;
-        Console.Output err;
-        try (var ignored = Console.bind(recorded)) {
-            in = global.in();
-            out = global.out();
-            err = global.err();
+        class Channels {
+            private final Console.Input in = global.in();
+            private final Console.Output out = global.out();
+            private final Console.Output err = global.err();
         }
-        try (var ignored = Console.bind(Console.quiet())) {
+        var channels = Console.callWith(recorded, Channels::new);
+        Console.runWith(Console.quiet(), () -> {
             assertThat(global.in().read(), is(-1));
-            assertThat(in.read(), is(42));
-            out.print("output");
-            err.print("error");
-        }
+            assertThat(channels.in.read(), is(42));
+            channels.out.print("output");
+            channels.err.print("error");
+        });
         assertThat(recorded.stdOut(), is("output"));
         assertThat(recorded.stdErr(), is("error"));
     }
@@ -147,10 +147,10 @@ class GlobalConsoleTest {
     void testBindingsStayOnTheirThread() throws Exception {
         var fallback = Console.current();
         var inherited = new CompletableFuture<Console>();
-        try (var ignored = Console.bind(Console.quiet())) {
+        Console.runWith(Console.quiet(), () -> {
             new Thread(() -> inherited.complete(Console.current())).start();
             assertThat(inherited.get(5, TimeUnit.SECONDS), sameInstance(fallback));
-        }
+        });
     }
 
     private static final class CustomConsole implements Console {
