@@ -94,17 +94,17 @@ class InputResolverTest {
 
     @Test
     void testUsesSuppliedConsole() throws IOException {
-        var ambient = ConsoleRecorder.create(Console.builder()
+        var recorder = ConsoleRecorder.create(Console.builder()
                 .input(Console.Input.create(new ByteArrayInputStream("ambient\n".getBytes(UTF_8))))
                 .build());
-        try (var ignored = Console.bind(ambient)) {
+        Console.runWith(recorder, () -> {
             var context = prompt(step("step", inputText("first"), inputText("second")), "café 東京\nnaïve 🌍\n");
             assertThat(context.scope().get("first").value().getString(), is("café 東京"));
             assertThat(context.scope().get("second").value().getString(), is("naïve 🌍"));
-            assertThat(ambient.in().readLine(), is("ambient"));
-            assertThat(ambient.stdOut(), is(""));
-            assertThat(ambient.stdErr(), is(""));
-        }
+            assertThat(recorder.in().readLine(), is("ambient"));
+            assertThat(recorder.stdOut(), is(""));
+            assertThat(recorder.stdErr(), is(""));
+        });
     }
 
     @Test
@@ -659,7 +659,7 @@ class InputResolverTest {
         return context;
     }
 
-    private static String promptOutput(Node node, boolean ansi) {
+    static String promptOutput(Node node, boolean ansi) {
         var output = new ByteArrayOutputStream();
         var console = Console.builder()
                 .input(Console.Input.create(new ByteArrayInputStream(System.lineSeparator().getBytes(UTF_8))))
