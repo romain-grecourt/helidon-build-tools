@@ -505,8 +505,11 @@ public class JavadocMojo extends AbstractMojo {
                  })) {
                 ProcessMonitor.builder()
                         .processBuilder(new ProcessBuilder(cmd))
-                        .console(Console.builder().from(console)
-                                .output(out).error(err).build())
+                        .console(Console.builder()
+                                .from(console)
+                                .output(out)
+                                .error(err)
+                                .build())
                         .build()
                         .execute(1, TimeUnit.DAYS);
             }

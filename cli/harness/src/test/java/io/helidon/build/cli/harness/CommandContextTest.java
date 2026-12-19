@@ -15,7 +15,6 @@
  */
 package io.helidon.build.cli.harness;
 
-import java.io.OutputStream;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -70,7 +69,7 @@ class CommandContextTest {
     void testPlainDisablesAnsi() {
         var legacy = System.getProperty("jansi.force");
         var output = ConsoleRecorder.create(Console.builder()
-                .output(Console.Output.create(OutputStream.nullOutputStream(), Ansi.global()))
+                .output(Ansi.global())
                 .build());
         var registry = new TestRegistry();
         registry.register(new CallbackCommand("capture", context -> CONSOLE.out().renderLine("$(red plain)")));

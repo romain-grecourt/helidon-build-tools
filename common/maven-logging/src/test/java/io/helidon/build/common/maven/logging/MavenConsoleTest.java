@@ -15,8 +15,6 @@
  */
 package io.helidon.build.common.maven.logging;
 
-import java.io.ByteArrayInputStream;
-import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
@@ -33,7 +31,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.sameInstance;
@@ -94,12 +91,12 @@ class MavenConsoleTest {
     void testKeepsMavenChannels() throws Exception {
         var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
         var original = Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream("first\n".getBytes(UTF_8))))
-                .output(Console.Output.create(OutputStream.nullOutputStream(), Ansi.ansi()))
-                .error(Console.Output.create(OutputStream.nullOutputStream(), Ansi.ansi()))
+                .input("first\n")
+                .output(Ansi.ansi())
+                .error(Ansi.ansi())
                 .build();
         var receiving = ConsoleRecorder.create(Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream("second\n".getBytes(UTF_8))))
+                .input("second\n")
                 .build());
         var console = Console.callWith(original, () -> new MavenConsole(nativeLogger));
         Console.runWith(receiving, () -> {
@@ -113,35 +110,34 @@ class MavenConsoleTest {
     }
 
     @Test
-    void testPrintStreamsShareLines() {
+    void testIndependentPrintStreams() {
         var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
         var console = new MavenConsole(nativeLogger);
         try (var first = console.out().printStream(); var second = console.out().printStream()) {
             first.print("é\uD83D");
             first.flush();
-            second.print("second\r\n");
             first.print("\uDE42");
+            first.flush();
             verify(nativeLogger, never()).info("é🙂");
+            second.print("second\r\n");
+            verify(nativeLogger).info("second");
         }
-        verify(nativeLogger).info("ésecond");
+        verify(nativeLogger).info("é🙂");
         console.out().println("still usable");
-        verify(nativeLogger).info("🙂still usable");
+        verify(nativeLogger).info("still usable");
     }
 
     @Test
     void testForwardsUnterminatedChildLines() throws Exception {
         var nativeLogger = mock(org.codehaus.plexus.logging.Logger.class);
         var console = new MavenConsole(nativeLogger);
-        try (var out = OutputStreams.lines((line, terminator) -> console.out().println(line));
-             var err = OutputStreams.lines((line, terminator) -> console.err().println(line))) {
-            ProcessMonitor.builder()
-                    .console(Console.builder().output(out).error(err).build())
-                    .processBuilder(new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                                                       "-cp", System.getProperty("java.class.path"),
-                                                       Child.class.getName(), "unterminated"))
-                    .build()
-                    .execute(10, TimeUnit.SECONDS);
-        }
+        ProcessMonitor.builder()
+                .console(console)
+                .processBuilder(new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                                                   "-cp", System.getProperty("java.class.path"),
+                                                   Child.class.getName(), "unterminated"))
+                .build()
+                .execute(10, TimeUnit.SECONDS);
         verify(nativeLogger).info("final output");
         verify(nativeLogger).warn("final warning");
     }

@@ -15,16 +15,22 @@
  */
 package io.helidon.build.common.maven.logging;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.Objects;
 
 import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.Unchecked.CheckedConsumer;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.console.Console;
 
 /**
  * Fixed console backed by a native Maven logger.
  */
 public final class MavenConsole implements Console {
-    private final Console channels;
+    private final Input input;
+    private final Output output;
+    private final Output error;
 
     /**
      * Capture the current input, rendering, and recording context.
@@ -34,25 +40,53 @@ public final class MavenConsole implements Console {
     public MavenConsole(org.codehaus.plexus.logging.Logger logger) {
         Objects.requireNonNull(logger, "logger is null");
         Console context = Console.current();
-        this.channels = Console.builder()
-                .from(context)
-                .output(OutputStreams.lines((line, terminator) -> logger.info(line)))
-                .error(OutputStreams.lines((line, terminator) -> logger.warn(line)))
-                .build();
+        this.input = context.in();
+        this.output = new MavenOutput(context.out().renderer(), logger::info);
+        this.error = new MavenOutput(context.err().renderer(), logger::warn);
     }
 
     @Override
     public Console.Input in() {
-        return channels.in();
+        return input;
     }
 
     @Override
     public Console.Output out() {
-        return channels.out();
+        return output;
     }
 
     @Override
     public Console.Output err() {
-        return channels.err();
+        return error;
+    }
+
+    private static final class MavenOutput implements Output {
+        private final CheckedConsumer<String, IOException> writeLine;
+        private final Output direct;
+
+        private MavenOutput(Ansi renderer, CheckedConsumer<String, IOException> writeLine) {
+            this.writeLine = writeLine;
+            this.direct = Output.create(OutputStreams.lines(writeLine), renderer);
+        }
+
+        @Override
+        public void print(String text) {
+            direct.print(text);
+        }
+
+        @Override
+        public void flush() {
+            direct.flush();
+        }
+
+        @Override
+        public OutputStream outputStream() {
+            return OutputStreams.lines(writeLine);
+        }
+
+        @Override
+        public Ansi renderer() {
+            return direct.renderer();
+        }
     }
 }

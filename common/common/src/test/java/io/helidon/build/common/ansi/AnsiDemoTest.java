@@ -46,8 +46,8 @@ class AnsiDemoTest {
         var stream = new PrintStream(bytes, false, UTF_8);
         var console = Console.builder()
                 .input(Console.Input.empty())
-                .output(Console.Output.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(Console.Output.create(stream, ansi ? Ansi.ansi() : Ansi.plain()))
+                .output(stream, ansi ? Ansi.ansi() : Ansi.plain())
+                .error(stream, ansi ? Ansi.ansi() : Ansi.plain())
                 .build();
         AnsiDemo.run(console);
         return bytes.toString(UTF_8);

@@ -15,7 +15,6 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.util.List;
@@ -70,7 +69,7 @@ class PrompterTest {
 
     private static Console console(String input, OutputStream output) {
         return Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream(input.getBytes(UTF_8))))
+                .input(input)
                 .output(output)
                 .build();
     }

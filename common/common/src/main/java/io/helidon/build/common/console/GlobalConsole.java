@@ -26,9 +26,9 @@ final class GlobalConsole implements Console {
     static final Console INSTANCE = new GlobalConsole();
 
     private static final Ambient<Console> AMBIENT = new Ambient<>(() -> Console.builder()
-            .input(Console.Input.create(new FileInputStream(FileDescriptor.in)))
-            .output(Console.Output.create(PrintStreams.STDOUT, Ansi.global()))
-            .error(Console.Output.create(PrintStreams.STDERR, Ansi.global()))
+            .input(new FileInputStream(FileDescriptor.in))
+            .output(PrintStreams.STDOUT, Ansi.global())
+            .error(PrintStreams.STDERR, Ansi.global())
             .build());
 
     private GlobalConsole() {

@@ -16,7 +16,6 @@
 package io.helidon.build.cli.impl;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -228,8 +227,8 @@ class EmbeddedModeTest {
             AnsiState.disable();
         }
         return ConsoleRecorder.create(Console.builder()
-                .output(Console.Output.create(OutputStream.nullOutputStream(), Ansi.global()))
-                .error(Console.Output.create(OutputStream.nullOutputStream(), Ansi.global()))
+                .output(Ansi.global())
+                .error(Ansi.global())
                 .build());
     }
 

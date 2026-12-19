@@ -15,7 +15,6 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.ByteArrayInputStream;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -113,7 +112,7 @@ class GlobalConsoleTest {
     @Test
     void testCachedChannelsStayBound() throws Exception {
         var recorded = ConsoleRecorder.create(Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
+                .input((byte) 42)
                 .build());
         var global = Console.global();
         class Channels {

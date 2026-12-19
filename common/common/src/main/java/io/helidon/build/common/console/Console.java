@@ -15,6 +15,7 @@
  */
 package io.helidon.build.common.console;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -27,6 +28,8 @@ import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Unchecked.CheckedRunnable;
 import io.helidon.build.common.Unchecked.CheckedSupplier;
 import io.helidon.build.common.ansi.Ansi;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * Input, output, and rendering for one execution context.
@@ -251,10 +254,10 @@ public interface Console {
         void flush();
 
         /**
-         * Open a view of the destination stream.
-         * Closing the view flushes the destination and leaves it open.
+         * Open a stream for writing to this channel.
+         * Closing the stream finishes its buffered output and leaves the channel usable.
          *
-         * @return output stream view
+         * @return output stream
          */
         OutputStream outputStream();
 
@@ -345,7 +348,7 @@ public interface Console {
 
         /**
          * Open a UTF-8 print stream.
-         * Closing the print stream flushes the destination and leaves it open.
+         * Closing the print stream finishes its buffered output and leaves the channel usable.
          * The print stream reports I/O failures as {@link UncheckedIOException}.
          *
          * @return print stream
@@ -393,13 +396,64 @@ public interface Console {
         }
 
         /**
+         * Set console input from a stream.
+         *
+         * @param source input stream
+         * @return this builder
+         */
+        public Builder input(InputStream source) {
+            return input(Input.create(source));
+        }
+
+        /**
+         * Set console input backed by the given bytes.
+         *
+         * @param bytes input bytes
+         * @return this builder
+         */
+        public Builder input(byte... bytes) {
+            return input(new ByteArrayInputStream(bytes));
+        }
+
+        /**
+         * Set console input from UTF-8 text.
+         *
+         * @param text input text
+         * @return this builder
+         */
+        public Builder input(String text) {
+            return input(text.getBytes(UTF_8));
+        }
+
+        /**
          * Set borrowed standard output, retaining the current channel renderer.
          *
          * @param value destination
          * @return this builder
          */
         public Builder output(OutputStream value) {
-            return output(Output.create(value, output.renderer()));
+            return output(value, output.renderer());
+        }
+
+        /**
+         * Set borrowed standard output with the given renderer.
+         *
+         * @param destination output stream
+         * @param renderer rich-text renderer
+         * @return this builder
+         */
+        public Builder output(OutputStream destination, Ansi renderer) {
+            return output(Output.create(destination, renderer));
+        }
+
+        /**
+         * Discard standard output and use the given renderer for text rendering.
+         *
+         * @param renderer rich-text renderer
+         * @return this builder
+         */
+        public Builder output(Ansi renderer) {
+            return output(OutputStream.nullOutputStream(), renderer);
         }
 
         /**
@@ -420,7 +474,28 @@ public interface Console {
          * @return this builder
          */
         public Builder error(OutputStream value) {
-            return error(Output.create(value, error.renderer()));
+            return error(value, error.renderer());
+        }
+
+        /**
+         * Set borrowed standard error with the given renderer.
+         *
+         * @param destination output stream
+         * @param renderer rich-text renderer
+         * @return this builder
+         */
+        public Builder error(OutputStream destination, Ansi renderer) {
+            return error(Output.create(destination, renderer));
+        }
+
+        /**
+         * Discard standard error and use the given renderer for text rendering.
+         *
+         * @param renderer rich-text renderer
+         * @return this builder
+         */
+        public Builder error(Ansi renderer) {
+            return error(OutputStream.nullOutputStream(), renderer);
         }
 
         /**

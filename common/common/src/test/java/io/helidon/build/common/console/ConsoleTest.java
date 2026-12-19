@@ -117,7 +117,7 @@ class ConsoleTest {
     @Test
     void testFromCapturesImmediately() {
         var first = Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
+                .input((byte) 42)
                 .build();
         var builder = Console.callWith(first, () -> Console.builder().from(Console.global()));
         try (var binding = Console.bind(Console.builder().build())) {
@@ -135,7 +135,7 @@ class ConsoleTest {
     @Test
     void testReplacementKeepsRenderer() {
         var source = Console.builder()
-                .output(Console.Output.create(OutputStream.nullOutputStream(), Ansi.ansi()))
+                .output(Ansi.ansi())
                 .build();
         var destination = new ByteArrayOutputStream();
         var console = Console.builder().from(source).output(destination).build();

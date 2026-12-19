@@ -15,7 +15,6 @@
  */
 package io.helidon.build.cli.harness;
 
-import java.io.OutputStream;
 
 import io.helidon.build.cli.harness.CommandContext.ExitStatus;
 import io.helidon.build.cli.harness.CommandModel.KeyValueInfo;
@@ -91,7 +90,7 @@ class ExecTest {
 
     private static String execRaw(boolean ansi, String... args) {
         var output = ConsoleRecorder.create(Console.builder()
-                .output(Console.Output.create(OutputStream.nullOutputStream(), ansi ? Ansi.ansi() : Ansi.plain()))
+                .output(ansi ? Ansi.ansi() : Ansi.plain())
                 .build());
         Console.runWith(output, () -> new CommandRunner(new CommandContext(REGISTRY, null, true), args).execute());
         return Strings.normalizeNewLines(output.stdOut());

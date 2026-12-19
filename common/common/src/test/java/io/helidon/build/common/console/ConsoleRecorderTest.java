@@ -15,7 +15,6 @@
  */
 package io.helidon.build.common.console;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
@@ -85,7 +84,7 @@ class ConsoleRecorderTest {
     void testKeepsChannelsAcrossBindings() {
         var bytes = new ByteArrayOutputStream();
         var source = Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream(new byte[]{42})))
+                .input((byte) 42)
                 .output(bytes)
                 .build();
         var recorder = Console.callWith(source, () -> ConsoleRecorder.create(Console.global()));

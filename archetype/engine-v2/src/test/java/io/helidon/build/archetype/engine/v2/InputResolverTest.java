@@ -16,7 +16,6 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -97,7 +96,7 @@ class InputResolverTest {
         var resolver = new InteractiveResolver(context);
         var node = step("step", inputText("first"), inputText("second"));
         var recorder = ConsoleRecorder.create(Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream("café 東京\nnaïve 🌍\n".getBytes(UTF_8))))
+                .input("café 東京\nnaïve 🌍\n")
                 .build());
         Console.runWith(recorder, () -> ScriptInvoker.invoke(node, context, resolver));
         assertThat(context.scope().get("first").value().getString(), is("café 東京"));
@@ -652,7 +651,7 @@ class InputResolverTest {
 
     static Context prompt(Node node, String userInput, Context context) {
         var console = Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream((userInput == null ? "" : userInput).getBytes(UTF_8))))
+                .input(userInput == null ? "" : userInput)
                 .build();
         Console.runWith(console, () -> ScriptInvoker.invoke(node, context, new InteractiveResolver(context)));
         return context;
@@ -660,10 +659,11 @@ class InputResolverTest {
 
     static String promptOutput(Node node, boolean ansi) {
         var output = new ByteArrayOutputStream();
+        var renderer = ansi ? Ansi.ansi() : Ansi.plain();
         var console = Console.builder()
-                .input(Console.Input.create(new ByteArrayInputStream(System.lineSeparator().getBytes(UTF_8))))
-                .output(Console.Output.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
-                .error(Console.Output.create(output, ansi ? Ansi.ansi() : Ansi.plain()))
+                .input(System.lineSeparator())
+                .output(output, renderer)
+                .error(output, renderer)
                 .build();
         var context = new Context();
         Console.runWith(console, () -> ScriptInvoker.invoke(node, context, new InteractiveResolver(context)));

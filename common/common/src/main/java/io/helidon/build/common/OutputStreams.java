@@ -96,6 +96,18 @@ public final class OutputStreams {
     }
 
     /**
+     * Incrementally decode UTF-8 lines and deliver their text without terminators.
+     * Closing the stream delivers any unfinished line.
+     *
+     * @param writeLine line text callback
+     * @return line adapter
+     */
+    public static OutputStream lines(CheckedConsumer<String, IOException> writeLine) {
+        Objects.requireNonNull(writeLine);
+        return lines((line, terminator) -> writeLine.accept(line));
+    }
+
+    /**
      * Incrementally decode UTF-8 lines with lifecycle callbacks.
      * Empty lines are delivered; empty input produces no line. Flushing retains incomplete UTF-8,
      * pending CR, and partial lines. Closing delivers final data, flushes, and closes once,

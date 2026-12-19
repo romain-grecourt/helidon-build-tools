@@ -535,11 +535,13 @@ public class IntegrationTestMojo extends AbstractMojo {
                             "--url", cliDataDirectory.toURI().toString()),
                     Lists.map(values.entrySet(), e -> "-D" + e));
             logger.info("Executing: %s", String.join(" ", cmd));
-            try (OutputStream output = OutputStreams.lines((line, terminator) -> logger.debug("%s", line));
-                 OutputStream error = OutputStreams.lines((line, terminator) -> console.err().println(line))) {
+            try (OutputStream output = OutputStreams.lines(line -> logger.debug("%s", line))) {
                 ProcessMonitor.builder()
                         .processBuilder(new ProcessBuilder(cmd))
-                        .console(Console.builder().from(console).output(output).error(error).build())
+                        .console(Console.builder()
+                                .from(console)
+                                .output(output)
+                                .build())
                         .build()
                         .execute(1, TimeUnit.DAYS);
             }
