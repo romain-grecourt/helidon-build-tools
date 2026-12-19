@@ -31,11 +31,10 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
  * A build step that copies resources.
  */
 public class CopyResources implements BuildStep {
+    private static final Console CONSOLE = Console.global();
 
     @Override
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 Console.Output stdOut,
-                                 Console.Output stdErr) throws Exception {
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (!changes.isEmpty()) {
             final var sources = changes.root();
             if (sources.buildType().directoryType() == DirectoryType.Resources) {
@@ -47,11 +46,11 @@ public class CopyResources implements BuildStep {
 
                 final var changed = changes.addedOrModified();
                 if (!changed.isEmpty()) {
-                    stdOut.println("Copying " + changed.size() + " resource files");
-                    stdOut.flush();
+                    CONSOLE.out().println("Copying " + changed.size() + " resource files");
+                    CONSOLE.out().flush();
                     for (final var srcFile : changed) {
                         final var outFile = toOutputFile(srcDir, srcFile, outDir);
-                        copy(srcFile, outFile, stdOut);
+                        copy(srcFile, outFile);
                     }
                 }
 
@@ -61,23 +60,23 @@ public class CopyResources implements BuildStep {
                 if (!removed.isEmpty()) {
                     for (final var srcFile : removed) {
                         final var outFile = toOutputFile(srcDir, srcFile, outDir);
-                        remove(outFile, stdOut);
+                        remove(outFile);
                     }
                 }
             }
         }
     }
 
-    private void copy(Path srcFile, Path outFile, Console.Output stdOut) throws IOException {
-        stdOut.println("Copying resource " + srcFile);
-        stdOut.flush();
+    private void copy(Path srcFile, Path outFile) throws IOException {
+        CONSOLE.out().println("Copying resource " + srcFile);
+        CONSOLE.out().flush();
         Files.copy(srcFile, outFile, REPLACE_EXISTING);
     }
 
-    private void remove(Path outFile, Console.Output stdOut) throws IOException {
+    private void remove(Path outFile) throws IOException {
         if (Files.exists(outFile)) {
-            stdOut.println("Removing resource " + outFile);
-            stdOut.flush();
+            CONSOLE.out().println("Removing resource " + outFile);
+            CONSOLE.out().flush();
             Files.delete(outFile);
         }
     }

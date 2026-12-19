@@ -19,7 +19,6 @@ package io.helidon.build.devloop.maven;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.maven.MavenCommand;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildMonitor;
@@ -30,31 +29,17 @@ import io.helidon.build.devloop.BuildMonitor;
 public class ForkedMavenExecutor extends BuildExecutor {
 
     private final int maxBuildWaitSeconds;
-    private final Console console;
 
     /**
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor, which provides the output console.
+     * @param monitor The build monitor.
      * @param maxBuildWaitSeconds The maximum number of seconds to wait for a build to complete.
      */
     public ForkedMavenExecutor(Path projectDir, BuildMonitor monitor, int maxBuildWaitSeconds) {
-        this(projectDir, monitor, maxBuildWaitSeconds, Console.global());
-    }
-
-    /**
-     * Constructor with a scoped diagnostic log.
-     *
-     * @param projectDir The project directory.
-     * @param monitor The build monitor.
-     * @param maxBuildWaitSeconds The maximum number of seconds to wait for a build to complete.
-     * @param console process console
-     */
-    public ForkedMavenExecutor(Path projectDir, BuildMonitor monitor, int maxBuildWaitSeconds, Console console) {
         super(projectDir, monitor);
         this.maxBuildWaitSeconds = maxBuildWaitSeconds;
-        this.console = java.util.Objects.requireNonNull(console, "console is null");
     }
 
     @Override
@@ -64,16 +49,10 @@ public class ForkedMavenExecutor extends BuildExecutor {
 
     @Override
     public void execute(String... args) throws Exception {
-        Console output = monitor().console();
         MavenCommand.builder()
                     .inheritInput()
                     .directory(projectDirectory())
                     .arguments(Arrays.asList(args))
-                    .console(Console.builder()
-                            .from(console)
-                            .output(output.out())
-                            .error(output.err())
-                            .build())
                     .maxWaitSeconds(maxBuildWaitSeconds)
                     .build()
                     .execute();

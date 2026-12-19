@@ -33,7 +33,7 @@ public abstract class BuildExecutor implements AutoCloseable {
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor, which provides the output console.
+     * @param monitor The build monitor.
      */
     protected BuildExecutor(Path projectDir, BuildMonitor monitor) {
         this.projectDir = requireDirectory(projectDir);

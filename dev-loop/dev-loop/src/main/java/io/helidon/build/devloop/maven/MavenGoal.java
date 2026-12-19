@@ -15,7 +15,6 @@
  */
 package io.helidon.build.devloop.maven;
 
-import io.helidon.build.common.console.Console;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildStep;
@@ -84,10 +83,7 @@ public class MavenGoal implements BuildStep {
     }
 
     @Override
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 Console.Output stdOut,
-                                 Console.Output stdErr) throws Exception {
-
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (!changes.isEmpty()) {
             execute();
         }

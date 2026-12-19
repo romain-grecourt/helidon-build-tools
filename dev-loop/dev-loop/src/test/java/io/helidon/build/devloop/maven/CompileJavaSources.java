@@ -40,6 +40,7 @@ import io.helidon.build.devloop.BuildStep;
  * See configuration https://github.com/apache/maven-compiler-plugin/blob/master/src/main/java/org/apache/maven/plugin/compiler/AbstractCompilerMojo.java#L612
  */
 public class CompileJavaSources implements BuildStep {
+    private static final Console CONSOLE = Console.global();
     private static final int JAVA_SUFFIX_LENGTH = ".java".length();
     private static final String CLASS_SUFFIX = ".class";
     private static final String INNER_CLASS_SEPARATOR = "$";
@@ -63,9 +64,7 @@ public class CompileJavaSources implements BuildStep {
     }
 
     @Override
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 Console.Output stdOut,
-                                 Console.Output stdErr) throws Exception {
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (!changes.isEmpty()) {
             final var sources = changes.root();
             final var component = sources.component();
@@ -77,8 +76,8 @@ public class CompileJavaSources implements BuildStep {
             if (!removed.isEmpty()) {
                 final var srcDir = sources.path();
                 final var outDir = component.outputRoot().path();
-                stdOut.println("Removing class files of " + removed.size() + " removed source files");
-                stdOut.flush();
+                CONSOLE.out().println("Removing class files of " + removed.size() + " removed source files");
+                CONSOLE.out().flush();
                 for (final var srcFile : removed) {
                     final var relativePackageDir = srcDir.relativize(srcFile).getParent();
                     final var outputPackageDir = outDir.resolve(relativePackageDir);
@@ -90,8 +89,8 @@ public class CompileJavaSources implements BuildStep {
                                                            .collect(Collectors.toList());
                         for (var classFile : classFiles) {
                             if (verbose) {
-                                stdOut.println("Removing: " + classFile);
-                                stdOut.flush();
+                                CONSOLE.out().println("Removing: " + classFile);
+                                CONSOLE.out().flush();
                             }
                             Files.delete(classFile);
                         }
@@ -104,14 +103,14 @@ public class CompileJavaSources implements BuildStep {
             final var recompile = sourcesToCompile(changes);
             if (!recompile.isEmpty()) {
                 final DiagnosticListener<JavaFileObject> diagnostics = d -> {
-                    stdErr.println(format(d));
-                    stdErr.flush();
+                    CONSOLE.err().println(format(d));
+                    CONSOLE.err().flush();
                 };
                 final var compilerFlags = project.compilerFlags();
                 final var sourceFiles = recompile.stream().map(Path::toFile).collect(Collectors.toList());
-                stdOut.println("Compiling " + sourceFiles.size() + " source file" + (sourceFiles.size() == 1 ? "" : "s"));
+                CONSOLE.out().println("Compiling " + sourceFiles.size() + " source file" + (sourceFiles.size() == 1 ? "" : "s"));
                 if (verbose) {
-                    stdOut.println("Classpath: " + project.classpath());
+                    CONSOLE.out().println("Classpath: " + project.classpath());
                 }
                 try (var manager = compiler.getStandardFileManager(diagnostics, null, sourceEncoding)) {
                     manager.setLocation(StandardLocation.CLASS_PATH, project.classpath());

@@ -32,6 +32,7 @@ import io.helidon.build.devloop.BuildMonitor;
  * Output producers remain owned until the build loop closes this executor, because incremental goals retain Maven logging.
  */
 public class EmbeddedMavenExecutor extends BuildExecutor {
+    private static final Console CONSOLE = Console.global();
     private static final AtomicReference<Object> MAVEN_CLI = new AtomicReference<>();
     private static final AtomicReference<Method> DO_MAIN_METHOD = new AtomicReference<>();
     private static final String MAVEN_CLI_CLASS_NAME = "org.apache.maven.cli.MavenCli";
@@ -44,7 +45,7 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor, which provides the output console.
+     * @param monitor The build monitor.
      */
     public EmbeddedMavenExecutor(Path projectDir, BuildMonitor monitor) {
         this(projectDir, monitor, false);
@@ -78,7 +79,7 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
         try {
             if (!inheritLogging && streams == null) {
                 // keep streams usable for incremental Maven goals after doMain returns
-                streams = new Streams(monitor().console());
+                streams = new Streams();
             }
             Object result = doMain.invoke(mavenCli, args, projectDirectory().toString(),
                     streams == null ? null : streams.out, streams == null ? null : streams.err);
@@ -120,10 +121,10 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
         private final PrintStream out;
         private final PrintStream err;
 
-        private Streams(Console console) {
-            this.out = console.out().printStream();
+        private Streams() {
+            this.out = CONSOLE.out().printStream();
             try {
-                this.err = console.err().printStream();
+                this.err = CONSOLE.err().printStream();
             } catch (RuntimeException | Error e) {
                 try (PrintStream ignored = this.out) {
                     throw e;

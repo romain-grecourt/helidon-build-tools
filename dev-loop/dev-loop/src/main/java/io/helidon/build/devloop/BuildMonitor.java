@@ -16,21 +16,10 @@
 
 package io.helidon.build.devloop;
 
-import io.helidon.build.common.console.Console;
-
 /**
  * A receiver of build loop messages and events.
  */
 public interface BuildMonitor {
-
-    /**
-     * Get the console for build output.
-     *
-     * @return build console
-     */
-    default Console console() {
-        return Console.global();
-    }
 
     /**
      * Called when the build loop has started.

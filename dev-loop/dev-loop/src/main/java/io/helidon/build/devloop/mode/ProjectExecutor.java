@@ -35,6 +35,7 @@ import io.helidon.build.devloop.Project;
  */
 public class ProjectExecutor {
 
+    private static final Console CONSOLE = Console.global();
     private static final String JAVA_EXEC = OSType.CURRENT_OS.javaExecutable();
     private static final long ERROR_MESSAGES_DONE_NANOS = 100 * 1000;
     private static final List<String> EXIT_MESSAGE_FRAGMENTS = List.of(
@@ -42,7 +43,6 @@ public class ProjectExecutor {
             "BindException: Address already in use",
             "--enable-preview"
     );
-    private final Console console;
     private final TerminalControl terminal;
     private final Project project;
     private final String logPrefix;
@@ -67,8 +67,7 @@ public class ProjectExecutor {
         this.name = project.name();
         this.appJvmArgs = appJvmArgs;
         this.appArgs = appArgs;
-        this.console = Console.current();
-        terminal = new TerminalControl(console.out());
+        terminal = new TerminalControl(CONSOLE.out());
     }
 
     /**
@@ -169,7 +168,7 @@ public class ProjectExecutor {
         } else {
             message = String.format("%s%s %s", logPrefix, styledName, styledState);
         }
-        console.out().render(message);
+        CONSOLE.out().render(message);
     }
 
     private void start(List<String> command) {
@@ -179,9 +178,9 @@ public class ProjectExecutor {
                 .command(command);
         try {
             stateChanged("bold,bright,green", "starting");
-            console.out().println();
-            console.out().flush();
-            Console.Output destination = console.err();
+            CONSOLE.out().println();
+            CONSOLE.out().flush();
+            Console.Output destination = CONSOLE.err();
             OutputStream error = OutputStreams.lines((line, terminator) -> {
                 observeStdErr(line);
                 destination.print(line + terminator);
@@ -191,7 +190,7 @@ public class ProjectExecutor {
                     .afterShutdown(terminal::reset)
                     .closeAfterOutput(error)
                     .console(Console.builder()
-                            .from(console)
+                            .from(CONSOLE)
                             .error(error)
                             .build())
                     .build()

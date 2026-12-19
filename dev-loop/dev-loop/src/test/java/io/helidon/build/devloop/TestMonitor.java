@@ -16,29 +16,15 @@
 
 package io.helidon.build.devloop;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.io.UncheckedIOException;
-import java.util.concurrent.CountDownLatch;
-
-import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.console.Console;
-
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 
 /**
  * A build monitor used for testing.
  */
 public class TestMonitor implements BuildMonitor {
 
-    private static final String EOL = System.lineSeparator();
-    private final CountDownLatch stoppedLatch;
-    private final StringBuilder output;
+    private static final Console CONSOLE = Console.global();
     private final int stopCycle;
-    private final Console console;
-    private final OutputStream out;
-    private final OutputStream err;
     private int lastCycle;
     private boolean started;
     private boolean[] cycleStart;
@@ -54,8 +40,6 @@ public class TestMonitor implements BuildMonitor {
     private boolean stopped;
 
     public TestMonitor(int stopCycle) {
-        this.stoppedLatch = new CountDownLatch(1);
-        this.output = new StringBuilder();
         this.stopCycle = stopCycle;
         this.cycleStart = new boolean[stopCycle + 1];
         this.changed = new boolean[stopCycle + 1];
@@ -67,19 +51,6 @@ public class TestMonitor implements BuildMonitor {
         this.loopFailed = new Throwable[stopCycle + 1];
         this.ready = new boolean[stopCycle + 1];
         this.cycleEnd = new boolean[stopCycle + 1];
-        this.out = OutputStreams.lines(STDOUT, this::capture);
-        this.err = OutputStreams.lines(STDERR, this::capture);
-        this.console = Console.builder().from(Console.global()).output(out).error(err).build();
-    }
-
-    private String capture(String text) {
-        output.append(text).append(EOL);
-        return text.startsWith("[") ? "   " + text : text;
-    }
-
-    @Override
-    public Console console() {
-        return console;
     }
 
     @Override
@@ -144,17 +115,7 @@ public class TestMonitor implements BuildMonitor {
     @Override
     public void onStopped() {
         log("onStopped");
-        try (var stdout = out; var stderr = err) {
-            stopped = true;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        } finally {
-            stoppedLatch.countDown();
-        }
-    }
-
-    public String outputAsString() {
-        return String.join(EOL, output);
+        stopped = true;
     }
 
     public int lastCycle() {
@@ -210,7 +171,7 @@ public class TestMonitor implements BuildMonitor {
     }
 
     private void log(String eventName) {
-        console.out().printf("loop: %s\n", eventName);
+        CONSOLE.out().printf("loop: %s%n", eventName);
     }
 
     private void logCycle(String eventName, int cycleNumber) {
@@ -219,6 +180,6 @@ public class TestMonitor implements BuildMonitor {
 
     private void logCycle(String eventName, int cycleNumber, Object message) {
         lastCycle = cycleNumber;
-        console.out().printf("loop %d: %s %s\n", cycleNumber, eventName, message);
+        CONSOLE.out().printf("loop %d: %s %s%n", cycleNumber, eventName, message);
     }
 }

@@ -16,8 +16,6 @@
 
 package io.helidon.build.devloop;
 
-import io.helidon.build.common.console.Console;
-
 /**
  * A project build step.
  */
@@ -36,11 +34,7 @@ public interface BuildStep {
      * Execute the build step for the given changed files only. Any component that does not match this predicate is ignored.
      *
      * @param changes The changes.
-     * @param stdOut Console output for stdout.
-     * @param stdErr Console output for stderr.
      * @throws Exception on error.
      */
-    void incrementalBuild(BuildRoot.Changes changes,
-                          Console.Output stdOut,
-                          Console.Output stdErr) throws Exception;
+    void incrementalBuild(BuildRoot.Changes changes) throws Exception;
 }

@@ -32,7 +32,6 @@ import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import io.helidon.build.cli.common.ProjectConfig;
-import io.helidon.build.common.console.Console;
 
 import static io.helidon.build.common.FileChanges.DetectionType.LATEST;
 import static io.helidon.build.common.FileChanges.changedSince;
@@ -302,16 +301,12 @@ public class Project {
      * Perform an incremental build for the given changes.
      *
      * @param changes The changes.
-     * @param stdOut A printer for stdout.
-     * @param stdErr A printer for stderr.
      * @throws Exception on error.
      */
-    protected void incrementalBuild(List<BuildRoot.Changes> changes,
-                                    Console.Output stdOut,
-                                    Console.Output stdErr) throws Exception {
+    protected void incrementalBuild(List<BuildRoot.Changes> changes) throws Exception {
         if (!changes.isEmpty()) {
             for (final BuildRoot.Changes changed : changes) {
-                changed.root().component().incrementalBuild(changed, stdOut, stdErr);
+                changed.root().component().incrementalBuild(changed);
             }
             config.buildSucceeded();
             config.store();

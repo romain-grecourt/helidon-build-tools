@@ -20,8 +20,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.helidon.build.common.console.Console;
-
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -99,16 +97,12 @@ public class BuildComponent {
      * Execute the build step for the given changed files only.
      *
      * @param changes The changes.
-     * @param stdOut A consumer for stdout.
-     * @param stdErr A consumer for stderr.
      * @throws Exception on error.
      */
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 Console.Output stdOut,
-                                 Console.Output stdErr) throws Exception {
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (changes.root().component() == this) {
             for (BuildStep step : buildSteps) {
-                step.incrementalBuild(changes, stdOut, stdErr);
+                step.incrementalBuild(changes);
             }
         } else {
             throw new IllegalArgumentException("Changed component != this");

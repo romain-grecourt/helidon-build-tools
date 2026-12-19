@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.helidon.build.common.FileChanges.DetectionType;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
@@ -148,7 +150,8 @@ class BuildLoopTestIT {
     void testSeCleanInitialBuild(String basedir) throws Exception {
         final var projectDir = Path.of(basedir);
         final var loop = TestUtils.newLoop(projectDir, true, false, 1);
-        final var monitor = TestUtils.<TestMonitor>run(loop);
+        final var output = ConsoleRecorder.create(Console.current());
+        final var monitor = Console.callWith(output, () -> TestUtils.<TestMonitor>run(loop));
         final var project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
@@ -182,8 +185,7 @@ class BuildLoopTestIT {
         assertThat(mainClass.hasChanged(), is(false));
         assertThat(mainClass.hasChanged(), is(false));
 
-        final var allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("Changes detected - recompiling the module!"));
+        assertThat(output.output(), containsString("Changes detected - recompiling the module!"));
     }
 
     @ParameterizedTest
@@ -204,7 +206,8 @@ class BuildLoopTestIT {
         };
 
         final var loop = newLoop(projectDir, false, false, monitor);
-        TestUtils.run(loop);
+        final var output = ConsoleRecorder.create(Console.current());
+        Console.runWith(output, () -> TestUtils.run(loop));
 
         final var project = loop.project();
         assertThat(project, is(not(nullValue())));
@@ -248,8 +251,7 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(false));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final var allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("Compiling " + sourceFilesTouched.get() + " source file"));
+        assertThat(output.output(), containsString("Compiling " + sourceFilesTouched.get() + " source file"));
     }
 
     @ParameterizedTest
@@ -270,7 +272,8 @@ class BuildLoopTestIT {
         };
 
         final var loop = newLoop(projectDir, false, false, monitor);
-        TestUtils.run(loop);
+        final var output = ConsoleRecorder.create(Console.current());
+        Console.runWith(output, () -> TestUtils.run(loop));
 
         final var project = loop.project();
         assertThat(project, is(not(nullValue())));
@@ -314,8 +317,7 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(false));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final var allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("Copying " + resourceFilesTouched.get() + " resource files"));
+        assertThat(output.output(), containsString("Copying " + resourceFilesTouched.get() + " resource files"));
     }
 
     @ParameterizedTest
@@ -333,7 +335,8 @@ class BuildLoopTestIT {
         };
 
         final var loop = newLoop(projectDir, false, false, monitor);
-        TestUtils.run(loop);
+        final var output = ConsoleRecorder.create(Console.current());
+        Console.runWith(output, () -> TestUtils.run(loop));
 
         final var project = loop.project();
         assertThat(project, is(not(nullValue())));
@@ -377,8 +380,7 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(true));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final var allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("BUILD SUCCESS"));
+        assertThat(output.output(), containsString("BUILD SUCCESS"));
     }
 
     @ParameterizedTest

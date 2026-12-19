@@ -35,6 +35,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 
 class BuildLoopConsoleTest {
+    private static final Console CONSOLE = Console.global();
     private static final Logger LOGGER = Logger.global();
 
     @TempDir
@@ -47,17 +48,21 @@ class BuildLoopConsoleTest {
         var monitor = new TestMonitor(0) {
             @Override
             public void onStarted() {
-                Console.global().out().println("started");
+                CONSOLE.out().println("started");
+            }
+
+            @Override
+            public void onCycleStart(int cycle) {
             }
 
             @Override
             public void onLoopFail(int cycle, Throwable error) {
-                Console.global().out().println("failed");
+                CONSOLE.out().println("failed");
             }
 
             @Override
             public void onStopped() {
-                Console.global().out().println("stopped");
+                CONSOLE.out().println("stopped");
             }
         };
         var loop = loop(monitor);
@@ -105,17 +110,21 @@ class BuildLoopConsoleTest {
             }
 
             @Override
+            public void onCycleStart(int cycle) {
+            }
+
+            @Override
             public void onLoopFail(int cycle, Throwable error) {
                 cleanupFailure.set(error);
             }
 
             @Override
             public void onStopped() {
-                Console.global().out().println("stopped");
+                CONSOLE.out().println("stopped");
             }
         };
         var loop = loop(monitor, () -> {
-            Console.global().out().println("closed");
+            CONSOLE.out().println("closed");
             throw new IllegalStateException("cleanup failed");
         });
         Console.runWith(captured, loop::start);
