@@ -17,40 +17,55 @@ package io.helidon.build.maven.enforcer;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.logging.LoggerRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static io.helidon.build.common.FileUtils.resourceAsPath;
+import static io.helidon.build.common.test.utils.LogMatchers.matches;
 import static io.helidon.build.maven.enforcer.GitCommands.gitLog;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+@ExtendWith(AmbientExtension.class)
 class GitCommandTest {
+
+    private final LoggerRecorder recorder;
+
+    GitCommandTest(LoggerRecorder recorder) {
+        this.recorder = recorder;
+    }
+
+    @BeforeAll
+    static void plainOutput() {
+        AnsiState.disable();
+    }
 
     @Test
     void testGitLog() throws IOException {
-        int warnings = Log.warnings();
-        Iterator<String> expected = List.of(
-                "foo/bar", "bar/foo", "foo/foo4", "foo/foo3", "foo/foo2", "foo/foo1").iterator();
-        InputStream is = Files.newInputStream(resourceAsPath("/git.txt", GitCommandTest.class));
-        Map<String, Integer> files = gitLog(Path.of("/root"), is);
+        var is = Files.newInputStream(resourceAsPath("/git.txt", GitCommandTest.class));
+        var files = gitLog(Path.of("/root"), is);
+        assertThat(files, is(Map.of(
+                "foo/bar", 2000,
+                "bar/foo", 2000,
+                "foo/foo4", 2000,
+                "foo/foo3", 2000,
+                "foo/foo2", 2000,
+                "foo/foo1", 2000
+        )));
 
-        for (Map.Entry<String, Integer> entry : files.entrySet()) {
-            assertThat(entry.getKey(), is(expected.next()));
-            assertThat(entry.getValue(), is(2000));
-        }
-
-        assertThat(expected.hasNext(), is(false));
-        assertThat("Warning message must be logged", Log.warnings(), is(warnings + 1));
+        assertThat(recorder.output(), matches("""
+                WARNING: Unknown git operation for file: ${path:/root/foo/foo5}, ignored.
+                """));
     }
 
     @Test

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2023, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.Strings.normalizePath;
 
@@ -30,6 +30,8 @@ import static io.helidon.build.common.Strings.normalizePath;
  * Utility class for gitignore parsing.
  */
 class GitIgnore implements FileMatcher {
+
+    private static final Logger LOGGER = Logger.global();
 
     private final List<Pattern> excludes;
     private final List<Pattern> includes;
@@ -130,7 +132,7 @@ class GitIgnore implements FileMatcher {
         String path = file.relativePath();
         for (Pattern pattern : includes) {
             if (pattern.matcher(path).matches()) {
-                Log.debug("Including " + path);
+                LOGGER.debug("Including " + path);
                 return false;
             }
         }

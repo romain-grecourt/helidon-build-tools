@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2018, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.Ambient;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.devloop.ProjectSupplier;
 import io.helidon.build.devloop.maven.DevLoopBuildConfig;
 import io.helidon.build.devloop.maven.MavenEnvironment;
@@ -157,18 +160,32 @@ public class DevMojo extends AbstractMojo {
             getLog().info("Skipping execution.");
             return;
         }
+        Level level = terminalMode && getLog().isDebugEnabled() ? Level.DEBUG : Level.initial();
+        // use the host streams directly to avoid feeding Maven output back into its logger
+        Console console = Console.builder()
+                .from(Console.global())
+                .output(System.out)
+                .error(System.err)
+                .build();
+        Ambient.runWith(Ambient.of(console, Logger.create(level)), this::doExecute);
+    }
+
+    private void doExecute() throws MojoExecutionException {
         try {
             MavenProjectConfigCollector.assertSupportedProject(session);
-            if (terminalMode && getLog().isDebugEnabled()) {
-                LogLevel.set(LogLevel.DEBUG);
-            }
 
             final DevLoopBuildConfig configuration = buildConfig(true);
             final ProjectSupplier projectSupplier = new MavenProjectSupplier(configuration);
             final List<String> jvmArgs = toList(appJvmArgs);
             final List<String> args = toList(appArgs);
             final Path dir = devProjectDir.toPath();
-            final DevLoop loop = new DevLoop(dir, projectSupplier, clean, terminalMode, jvmArgs, args, configuration);
+            final DevLoop loop = new DevLoop(dir,
+                                             projectSupplier,
+                                             clean,
+                                             terminalMode,
+                                             jvmArgs,
+                                             args,
+                                             configuration);
             loop.start(Integer.MAX_VALUE);
         } catch (Exception e) {
             throw new MojoExecutionException("Error", e);
@@ -190,4 +207,5 @@ public class DevMojo extends AbstractMojo {
     private static List<String> toList(String args) {
         return args == null ? emptyList() : Arrays.asList(args.split(" "));
     }
+
 }

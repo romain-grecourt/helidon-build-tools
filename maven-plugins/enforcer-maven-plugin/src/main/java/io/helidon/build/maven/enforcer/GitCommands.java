@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,12 +35,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Utility class for git commands.
  */
 public final class GitCommands {
+    private static final Logger LOGGER = Logger.global();
     private static final Pattern DATE_PATTERN = Pattern.compile("(\\d\\d\\d\\d)-\\d\\d-\\d\\d");
 
     private GitCommands() {
@@ -73,7 +74,7 @@ public final class GitCommands {
      *
      * @param root      root of the repository
      * @param checkPath path to check (within the repository)
-     * @return list of files tracked within the checkPath
+     * @return set of files tracked within the checkPath
      */
     static Set<FileRequest> gitTracked(Path root, Path checkPath) {
 
@@ -339,7 +340,7 @@ public final class GitCommands {
                         copy(fileToYear, relativePath, lastYear);
                         break;
                     case UNKNOWN:
-                        Log.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
+                        LOGGER.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
                         break;
                     case CHANGED:
                     case UNMERGED:

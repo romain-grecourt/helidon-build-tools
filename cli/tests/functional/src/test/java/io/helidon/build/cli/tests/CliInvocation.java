@@ -15,22 +15,19 @@
  */
 package io.helidon.build.cli.tests;
 
-import java.io.IOException;
-import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.unique;
 
 final class CliInvocation extends ProcessInvocation {
+
+    private static final Logger LOGGER = Logger.global();
 
     private Path bin;
     private Path inputFile;
@@ -57,25 +54,13 @@ final class CliInvocation extends ProcessInvocation {
         cmd.add(bin.toString());
         cmd.addAll(args);
         ensureDirectory(cwd);
-        Recorder recorder = new Recorder();
-        Path logFile = unique(logDir != null ? logDir : cwd, "cli", ".log");
-        try {
-            PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-            ProcessMonitor processMonitor = ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder()
-                            .command(cmd)
-                            .directory(cwd.toFile()))
-                    .stdIn(inputFile != null ? inputFile.toFile() : null)
-                    .stdOut(PrintStreams.accept(printStream, recorder::record))
-                    .stdErr(PrintStreams.accept(printStream, recorder::record))
-                    .capture(true)
-                    .build();
-            Log.debug("Executing: " + String.join(" ", cmd));
-            return new Monitor(processMonitor.start(), recorder, cwd);
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        } catch (Exception ex) {
-            throw new MonitorException(recorder.output(), ex);
+        var logFile = unique(logDir != null ? logDir : cwd, "cli", ".log");
+        var builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+        if (inputFile != null) {
+            builder.redirectInput(inputFile.toFile());
         }
+        var processMonitor = ProcessMonitor.builder().processBuilder(builder).build();
+        LOGGER.debug("Executing: " + String.join(" ", cmd));
+        return Logger.callWith(Logger.create(Logger.Level.INFO), () -> start(logFile, processMonitor::start));
     }
 }

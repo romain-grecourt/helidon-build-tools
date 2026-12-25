@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,12 +17,10 @@
 package io.helidon.build.devloop.maven;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
-import io.helidon.build.devloop.BuildComponent;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildStep;
 import io.helidon.build.devloop.DirectoryType;
@@ -33,59 +31,58 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
  * A build step that copies resources.
  */
 public class CopyResources implements BuildStep {
+    private static final Console CONSOLE = Console.global();
 
     @Override
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 PrintStream stdOut,
-                                 PrintStream stdErr) throws Exception {
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (!changes.isEmpty()) {
-            final BuildRoot sources = changes.root();
+            final var sources = changes.root();
             if (sources.buildType().directoryType() == DirectoryType.Resources) {
-                final BuildComponent component = sources.component();
-                final Path srcDir = sources.path();
-                final Path outDir = component.outputRoot().path();
+                final var component = sources.component();
+                final var srcDir = sources.path();
+                final var outDir = component.outputRoot().path();
 
                 // Copy any changes
 
-                final Set<Path> changed = changes.addedOrModified();
+                final var changed = changes.addedOrModified();
                 if (!changed.isEmpty()) {
-                    stdOut.println("Copying " + changed.size() + " resource files");
-                    stdOut.flush();
-                    for (final Path srcFile : changed) {
-                        final Path outFile = toOutputFile(srcDir, srcFile, outDir);
-                        copy(srcFile, outFile, stdOut);
+                    CONSOLE.out().println("Copying " + changed.size() + " resource files");
+                    CONSOLE.out().flush();
+                    for (final var srcFile : changed) {
+                        final var outFile = toOutputFile(srcDir, srcFile, outDir);
+                        copy(srcFile, outFile);
                     }
                 }
 
                 // Remove any removed files
 
-                final Set<Path> removed = changes.removed();
+                final var removed = changes.removed();
                 if (!removed.isEmpty()) {
-                    for (final Path srcFile : removed) {
-                        final Path outFile = toOutputFile(srcDir, srcFile, outDir);
-                        remove(outFile, stdOut);
+                    for (final var srcFile : removed) {
+                        final var outFile = toOutputFile(srcDir, srcFile, outDir);
+                        remove(outFile);
                     }
                 }
             }
         }
     }
 
-    private void copy(Path srcFile, Path outFile, PrintStream stdOut) throws IOException {
-        stdOut.println("Copying resource " + srcFile);
-        stdOut.flush();
+    private void copy(Path srcFile, Path outFile) throws IOException {
+        CONSOLE.out().println("Copying resource " + srcFile);
+        CONSOLE.out().flush();
         Files.copy(srcFile, outFile, REPLACE_EXISTING);
     }
 
-    private void remove(Path outFile, PrintStream stdOut) throws IOException {
+    private void remove(Path outFile) throws IOException {
         if (Files.exists(outFile)) {
-            stdOut.println("Removing resource " + outFile);
-            stdOut.flush();
+            CONSOLE.out().println("Removing resource " + outFile);
+            CONSOLE.out().flush();
             Files.delete(outFile);
         }
     }
 
     private Path toOutputFile(Path srcDir, Path srcFile, Path outDir) {
-        final Path relativePath = srcDir.relativize(srcFile);
+        final var relativePath = srcDir.relativize(srcFile);
         return outDir.resolve(relativePath);
     }
 

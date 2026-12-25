@@ -16,39 +16,27 @@
 
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
+import java.io.OutputStream;
 import java.util.function.Predicate;
 
 import io.helidon.build.cli.harness.Command;
 import io.helidon.build.cli.harness.CommandContext;
-import io.helidon.build.cli.harness.CommandContext.Verbosity;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
-import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.PrintStreams.PrintStreamAdapter;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.ansi.AnsiConsoleInstaller;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.TerminalControl;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenCommand;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_CLI_PLUGIN_VERSION_PROPERTY;
-import static io.helidon.build.cli.harness.CommandContext.Verbosity.DEBUG;
-import static io.helidon.build.cli.harness.CommandContext.Verbosity.NORMAL;
 import static io.helidon.build.cli.impl.CommandRequirements.requireMinimumMavenVersion;
 import static io.helidon.build.cli.impl.CommandRequirements.requireValidMavenProjectConfig;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBrightGreen;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Red;
-import static io.helidon.build.common.ansi.ConsoleUtils.clearScreen;
-import static io.helidon.build.common.ansi.ConsoleUtils.hideCursor;
-import static io.helidon.build.common.ansi.ConsoleUtils.rewriteLine;
-import static io.helidon.build.common.ansi.ConsoleUtils.showCursor;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_HEADER;
-import static io.helidon.build.devloop.common.DevLoopMessages.DEV_LOOP_STYLED_MESSAGE_PREFIX;
+import static io.helidon.build.common.logging.Logger.Level.VERBOSE;
 import static java.lang.System.currentTimeMillis;
 
 /**
@@ -57,10 +45,8 @@ import static java.lang.System.currentTimeMillis;
 @Command(name = "dev", description = "Continuous application development")
 public final class DevCommand extends BaseCommand {
 
-    private static final String HEADER = "%n" + Bold.apply(DEV_LOOP_HEADER + " %s ");
-    private static final String STARTING = BoldBrightGreen.apply("starting");
-    private static final String EXITING = BoldBrightGreen.apply("exiting");
-    private static final PrintStream RED_STDERR = PrintStreams.apply(STDERR, Red::apply);
+    private static final Console CONSOLE = Console.global();
+    private static final Logger LOGGER = Logger.global();
 
     private final CommonOptions commonOptions;
     private final boolean clean;
@@ -69,7 +55,7 @@ public final class DevCommand extends BaseCommand {
     private final String appArgs;
     private final String pluginVersion;
     private final boolean useCurrentPluginVersion;
-    private TerminalModeOutput terminalModeOutput;
+    private final TerminalControl terminal = new TerminalControl(CONSOLE.out());
 
     /**
      * Constructor for {@link InitCommand}.
@@ -143,7 +129,7 @@ public final class DevCommand extends BaseCommand {
         String defaultPluginVersion = defaultHelidonPluginVersion(pluginVersion, useCurrentPluginVersion);
         String cliPluginVersion = cliPluginVersion(defaultPluginVersion);
         if (cliPluginVersion != null) {
-            Log.verbose("Using CLI plugin version %s", cliPluginVersion);
+            LOGGER.verbose("Using CLI plugin version %s", cliPluginVersion);
             devGoal += ":" + cliPluginVersion;
             // Pass along the version so that the loop can specify it when doing full builds
             cliPluginVersionProperty = String.format("-D%s=%s", HELIDON_CLI_PLUGIN_VERSION_PROPERTY, cliPluginVersion);
@@ -155,63 +141,52 @@ public final class DevCommand extends BaseCommand {
         String jvmArgs = appJvmArgs == null ? null : "-Ddev.appJvmArgs=" + appJvmArgs;
         String args = appArgs == null ? null : "-Ddev.appArgs=" + appArgs;
 
-        // Clear terminal and print header if in terminal mode
-
-        Verbosity verbosity = context.verbosity();
-        boolean terminalMode = verbosity == NORMAL;
-        if (terminalMode) {
-            clearScreen();
-            printState(STARTING, false);
-            terminalModeOutput = new TerminalModeOutput();
+        boolean terminalMode = !LOGGER.isEnabled(VERBOSE);
+        MavenCommand.Builder command = MavenCommand.builder()
+                .inheritInput()
+                .beforeShutdown(this::exiting)
+                .addArgument(devGoal)
+                .addArgument("-Ddev.clean=" + clean)
+                .addArgument("-Ddev.fork=" + fork)
+                .addArgument("-Ddev.terminalMode=" + terminalMode)
+                .addArguments(context.propertyArgs(true))
+                .addOptionalArgument(cliPluginVersionProperty)
+                .addOptionalArgument(jvmArgs)
+                .addOptionalArgument(args)
+                .directory(commonOptions.project());
+        if (!terminalMode) {
+            command.build().execute();
+            return;
         }
 
-        // Execute helidon-maven-cli-plugin to enter dev loop
+        terminal.clearScreen();
+        terminal.println();
+        terminal.render("$(bold helidon dev) $(bold,bright,green starting)");
+        terminal.flush();
 
-        PrintStream stdOut = terminalMode
-                ? terminalModeOutput
-                : STDOUT;
-
-        Predicate<String> filter = terminalMode
-                ? terminalModeOutput
-                : DevCommand::printAllLines;
-
-        MavenCommand.builder()
-                    .beforeShutdown(DevCommand::exiting)
-                    .verbose(verbosity == DEBUG)
-                    .stdOut(stdOut)
-                    .stdErr(RED_STDERR)
-                    .filter(filter)
-                    .addArgument(devGoal)
-                    .addArgument("-Ddev.clean=" + clean)
-                    .addArgument("-Ddev.fork=" + fork)
-                    .addArgument("-Ddev.terminalMode=" + terminalMode)
-                    .addArguments(context.propertyArgs(true))
-                    .addOptionalArgument(cliPluginVersionProperty)
-                    .addOptionalArgument(jvmArgs)
-                    .addOptionalArgument(args)
-                    .directory(commonOptions.project())
-                    .build()
-                    .execute();
+        TerminalModeOutput terminalModeOutput = new TerminalModeOutput(terminal);
+        OutputStream stdOut = OutputStreams.text(terminalModeOutput::writeText, terminalModeOutput::flush, () -> { });
+        try (OutputStream output = OutputStreams.lines(stdOut, terminalModeOutput, line -> line);
+             OutputStream error = OutputStreams.lines(CONSOLE.err().outputStream(), terminalModeOutput, line -> line)) {
+            Console.runWith(Console.builder()
+                    .from(CONSOLE)
+                    .output(output)
+                    .error(error)
+                    .build(), command.build()::execute);
+        }
     }
 
-    private static void exiting() {
-        showCursor();
-        printState(EXITING, true);
-    }
-
-    private static void printState(String state, boolean newline) {
-        STDOUT.printf(newline ? HEADER + "%n" : HEADER, state);
-        STDOUT.flush();
-    }
-
-    private static boolean printAllLines(String line) {
-        return true;
+    private void exiting() {
+        terminal.showCursor();
+        terminal.println();
+        terminal.renderLine("$(bold helidon dev) $(bold,bright,green exiting)");
+        terminal.flush();
     }
 
     /**
      * A stateful filter/transform that cleans up output from {@code DevLoop}.
      */
-    private static class TerminalModeOutput extends PrintStreamAdapter implements Predicate<String> {
+    private static class TerminalModeOutput implements Predicate<String> {
 
         private static final String[] SPINNER = {
                 ".   ",
@@ -221,7 +196,7 @@ public final class DevCommand extends BaseCommand {
                 "  . "
         };
 
-        private final boolean ansiEnabled;
+        private final TerminalControl terminal;
         private boolean debugger;
         private long lastProgressMillis;
         private int progressIndex;
@@ -237,8 +212,8 @@ public final class DevCommand extends BaseCommand {
         private boolean appendLine;
         private boolean insertLineIfError;
 
-        private TerminalModeOutput() {
-            this.ansiEnabled = AnsiConsoleInstaller.areAnsiEscapesEnabled();
+        private TerminalModeOutput(TerminalControl terminal) {
+            this.terminal = terminal;
         }
 
         @Override
@@ -248,14 +223,13 @@ public final class DevCommand extends BaseCommand {
                     clearProgressIndicator();
                     if (skipHeader) {
                         skipHeader = false;
-                        STDOUT.println();
+                        terminal.println();
                     } else {
                         header(line);
                     }
-                    STDOUT.flush();
+                    terminal.flush();
                     return false;
-                } else if (line.startsWith(DEV_LOOP_STYLED_MESSAGE_PREFIX)
-                           || line.startsWith("|")) {
+                } else if (AnsiEscapes.strip(line).startsWith("|")) {
                     if (line.contains("building")) {
                         insertLineIfError = true;
                         building = true;
@@ -266,8 +240,7 @@ public final class DevCommand extends BaseCommand {
                     } else if (line.contains("starting")) {
                         appendLine = true;
                         building = false;
-                    } else if (line.contains("build failed")
-                               || line.contains("failed")) {
+                    } else if (line.contains("failed")) {
                         insertLine = true;
                         building = false;
                     }
@@ -285,8 +258,7 @@ public final class DevCommand extends BaseCommand {
                     buildFailed = true;
                     building = false;
                     return false;
-                } else if (line.contains("BUILD SUCCESS")
-                           || line.contains("[Help")) {
+                } else if (line.contains("BUILD SUCCESS") || line.contains("[Help")) {
                     suspendOutput();
                     building = false;
                     buildFailed = false;
@@ -296,7 +268,7 @@ public final class DevCommand extends BaseCommand {
                 }
             } else if (line.endsWith("loop started")) {
                 devLoopStarted = true;
-                insertLine = !ansiEnabled;
+                insertLine = !AnsiState.enabled();
                 return false;
             } else if (line.startsWith("Listening for transport")) {
                 debugger = true;
@@ -320,7 +292,7 @@ public final class DevCommand extends BaseCommand {
                     }
                 }
                 insertLine = true;
-                insertLineIfError = ansiEnabled;
+                insertLineIfError = AnsiState.enabled();
                 return true;
             } else {
                 return false;
@@ -338,18 +310,18 @@ public final class DevCommand extends BaseCommand {
         private void updateProgress(String line) {
             if (!progressCompleted) {
                 if (debugger) {
-                    STDOUT.println();
+                    terminal.println();
                     progressCompleted = true;
                 } else if (!skipHeader) {
                     if (line.contains("Downloading from")) {
-                        header(Bold.apply(DEV_LOOP_HEADER));
-                        STDOUT.print(DEV_LOOP_STYLED_MESSAGE_PREFIX + BoldBlue.apply(" downloading artifacts "));
-                        STDOUT.flush();
+                        header("$(bold helidon dev)");
+                        terminal.render("$(bold |) $(bold,blue  downloading artifacts )");
+                        terminal.flush();
                         skipHeader = true;
                         progressStarted = false;
                     }
                 }
-                if (ansiEnabled) {
+                if (AnsiState.enabled()) {
                     updateProgressIndicator();
                 }
             }
@@ -360,12 +332,12 @@ public final class DevCommand extends BaseCommand {
             if (progressStarted) {
                 final long elapsedMillis = currentMillis - lastProgressMillis;
                 if (elapsedMillis >= 100L) {
-                    rewriteLine(SPINNER[progressIndex++]);
+                    terminal.rewriteLine(SPINNER[progressIndex++]);
                 }
             } else {
-                hideCursor();
-                STDOUT.print(SPINNER[progressIndex++]);
-                STDOUT.flush();
+                terminal.hideCursor();
+                terminal.render(SPINNER[progressIndex++]);
+                terminal.flush();
                 progressStarted = true;
             }
             if (progressIndex == SPINNER.length) {
@@ -378,18 +350,18 @@ public final class DevCommand extends BaseCommand {
             if (progressStarted) {
                 final int charsToClear = SPINNER[0].length();
                 final String blank = " ".repeat(charsToClear);
-                rewriteLine(charsToClear, blank);
-                showCursor();
+                terminal.rewriteLine(charsToClear, blank);
+                terminal.showCursor();
                 progressCompleted = true;
             }
         }
 
         private void header(String line) {
-            if (clearScreen()) {
-                STDOUT.println();
-                STDOUT.println(line);
+            if (terminal.clearScreen()) {
+                terminal.renderLine("%n%s%n", line);
+            } else {
+                terminal.println();
             }
-            STDOUT.println();
         }
 
         private static String errorMessage(String line) {
@@ -397,7 +369,8 @@ public final class DevCommand extends BaseCommand {
                 int levelEnd = line.indexOf("]");
                 if (levelEnd > 0) {
                     String level = line.substring(0, levelEnd);
-                    if (level.contains("ERROR") || level.contains("FATAL")) {
+                    if (level.contains("ERROR")
+                        || level.contains("FATAL")) {
                         return line.substring(levelEnd + 2);
                     }
                 }
@@ -405,38 +378,36 @@ public final class DevCommand extends BaseCommand {
             return null;
         }
 
-        @Override
-        public void print(String line) {
+        private void writeText(String line) {
             if (line == null) {
                 return;
             }
             if (!line.isBlank()) {
                 if (insertLine) {
-                    STDOUT.println();
+                    terminal.println();
                     insertLine = false;
                 }
                 if (line.startsWith("[")) {
                     String errorMessage = errorMessage(line);
                     if (Strings.isValid(errorMessage)) {
                         if (insertLineIfError) {
-                            System.out.println();
+                            terminal.println();
                             insertLineIfError = false;
                         }
-                        STDOUT.println(errorMessage);
+                        terminal.println(errorMessage);
                     }
                 } else {
-                    STDOUT.print(line);
+                    terminal.print(line);
                 }
                 if (appendLine) {
-                    STDOUT.println();
+                    terminal.println();
                     appendLine = false;
                 }
             }
         }
 
-        @Override
-        public void flush() {
-            STDOUT.flush();
+        private void flush() {
+            terminal.flush();
         }
     }
 }

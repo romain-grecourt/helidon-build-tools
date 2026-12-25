@@ -17,6 +17,7 @@
 package io.helidon.build.linker;
 
 import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.lang.module.ModuleDescriptor;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -29,15 +30,19 @@ import java.util.TreeSet;
 import java.util.spi.ToolProvider;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
-import static io.helidon.build.common.InputStreams.toPrintStream;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
 
 /**
  * Collects Java module dependencies for a set of jars.
  */
 public final class JavaDependencies {
+
+    private static final Console CONSOLE = Console.global();
+    private static final Logger LOGGER = Logger.global();
 
     private final ToolProvider jdeps = ToolProvider.findFirst("jdeps")
             .orElseThrow(() -> new IllegalStateException("jdeps not found"));
@@ -46,10 +51,10 @@ public final class JavaDependencies {
     }
 
     /**
-     * Collect the dependencies of the given jars on the given Java Runtime.
+     * Collect dependencies for the given jars.
      *
-     * @param jars The jars.
-     * @return The module names.
+     * @param jars jars
+     * @return module names
      */
     public static Set<String> collect(List<Jar> jars) {
         return new JavaDependencies().collect0(jars);
@@ -60,7 +65,7 @@ public final class JavaDependencies {
         for (Jar jar : jars) {
             ModuleDescriptor descriptor = jar.moduleDescriptor();
             if (descriptor != null) {
-                Log.info("  Checking module %s", descriptor.name());
+                LOGGER.info("  Checking module %s", descriptor.name());
                 for (ModuleDescriptor.Requires require : descriptor.requires()) {
                     String name = require.name();
                     if (CURRENT_JDK.moduleNames().contains(name)) {
@@ -108,29 +113,33 @@ public final class JavaDependencies {
         args.add(jar.path().toString());
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        int result = jdeps.run(toPrintStream(out, false), System.err, args.toArray(new String[0]));
+        int result;
+        try (PrintStream output = PrintStreams.unchecked(out);
+             PrintStream error = CONSOLE.err().printStream()) {
+            result = jdeps.run(output, error, args.toArray(new String[0]));
+        }
         if (result != 0) {
             throw new RuntimeException("Could not collect dependencies of " + jar);
         }
         return out.toString(StandardCharsets.UTF_8);
     }
 
-    private static String parseLine(Jar jar, String line) {
+    private String parseLine(Jar jar, String line) {
         if (line.contains("split package")) {
             if (line.contains("javax.annotation") || line.contains("javax.activation")) {
                 // known split packages;
                 return null;
             }
-            Log.warn(jar + " -> " + line);
+            LOGGER.warn(jar + " -> " + line);
             return null;
         } else if (line.contains("not found")) {
-            Log.debug(jar + " -> " + line);
+            LOGGER.debug(jar + " -> " + line);
             return null;
         } else if (line.contains("unnamed module")) {
-            Log.debug(jar + " -> " + line);
+            LOGGER.debug(jar + " -> " + line);
             return null;
         } else if (line.contains("jdk8internals") || line.contains("JDK removed internal API")) {
-            Log.debug(jar + " -> " + line);
+            LOGGER.debug(jar + " -> " + line);
             return null;
         } else if (!line.contains(":") && line.contains("/")) {
             return parseLine(jar, line.split("/")[0]);

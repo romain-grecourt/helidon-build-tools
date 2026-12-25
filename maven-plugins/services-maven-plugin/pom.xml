@@ -32,9 +32,9 @@
     <description>Helidon maven plugin to generate META-INF/services from module-info.java</description>
 
     <packaging>maven-plugin</packaging>
-
     <properties>
         <spotbugs.exclude>etc/spotbugs/exclude.xml</spotbugs.exclude>
+        <maven.compiler.release>17</maven.compiler.release>
     </properties>
 
     <dependencies>

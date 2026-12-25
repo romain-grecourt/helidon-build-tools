@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,123 +16,122 @@
 package io.helidon.build.cli.harness;
 
 import java.util.Objects;
+import java.util.Properties;
+import java.util.function.BiFunction;
 
-import io.helidon.build.cli.harness.CommandContext.ExitAction;
-import io.helidon.build.cli.harness.CommandParser.CommandParserException;
+import io.helidon.build.cli.harness.CommandParser.Resolver;
 import io.helidon.build.common.Proxies;
-import io.helidon.build.common.ansi.AnsiConsoleInstaller;
+import io.helidon.build.common.RequirementFailure;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.ansi.AnsiException;
+import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Command runner.
  */
 public final class CommandRunner {
 
-    private final CommandParser parser;
-    private final CommandContext context;
+    private final CommandRegistry registry;
+    private final BiFunction<String, String, String> lookup;
+    private final String[] args;
 
-    /**
-     * Create a new instance.
-     *
-     * @param context command context
-     * @param args    raw arguments
-     */
-    CommandRunner(CommandContext context, String[] args) {
-        this.context = Objects.requireNonNull(context, "context is null");
-        this.parser = CommandParser.create(args == null ? new String[0] : args);
-        this.context.parser(parser);
-    }
-
-    /**
-     * Initialize the proxy configuration.
-     *
-     * @return this runner
-     */
-    public CommandRunner initProxy() {
-        Proxies.setProxyPropertiesFromEnv();
-        return this;
+    private CommandRunner(Builder builder) {
+        registry = Objects.requireNonNull(builder.registry, "registry is null");
+        lookup = builder.lookup;
+        args = Objects.requireNonNull(builder.args, "args is null").clone();
     }
 
     /**
      * Execute the command.
      *
-     * @return this runner
+     * @throws CommandFailedException if the command fails
      */
-    public ExitAction execute() {
-        parser.error().ifPresentOrElse(context::error, this::doExecute);
-        return context.exitAction();
-    }
+    public void execute() {
+        var parser = new CommandParser(args);
+        var internalOptions = new InternalOptions(lookup);
+        String commandName = null;
 
-    /**
-     * Execute the current command from the parser.
-     */
-    private void doExecute() {
-        parser.commandName().ifPresentOrElse(this::doExecuteCommandName, this::printUsage);
-    }
-
-    /**
-     * Execute the command represented by the given name.
-     *
-     * @param command command name
-     */
-    private void doExecuteCommandName(String command) {
-        context.command(command).map(this::mapHelp)
-               .ifPresentOrElse(this::doExecuteCommand, () -> context.commandNotFoundError(command));
-    }
-
-    /**
-     * Execute the given {@link CommandModel} instance.
-     *
-     * @param command command to execute
-     */
-    private void doExecuteCommand(CommandModel command) {
-        CommandParser.Resolver globalResolver = parser.globalResolver();
-        if (context.richTextDisabled()) {
-            AnsiConsoleInstaller.disable();
-        }
-        if (globalResolver.resolve(GlobalOptions.VERBOSE_FLAG_INFO)) {
-            context.verbosity(CommandContext.Verbosity.VERBOSE);
-        } else if (globalResolver.resolve(GlobalOptions.DEBUG_FLAG_INFO)) {
-            context.verbosity(CommandContext.Verbosity.DEBUG);
-        } else {
-            context.verbosity(CommandContext.Verbosity.NORMAL);
-        }
         try {
-            CommandParser.Resolver resolver = parser.parseCommand(command);
-            context.properties().putAll(resolver.properties());
-            context.properties().forEach((key, value) -> System.setProperty((String) key, (String) value));
+            CommandModel command;
+            Resolver resolver = null;
+            CommandContext context;
+
+            try {
+                parser.parse();
+                command = resolveCommand(parser);
+                commandName = command.command().name();
+                resolver = parser.parseCommand(command);
+            } finally {
+                Resolver globals = parser.globalResolver();
+                GlobalOptions globalOptions = new GlobalOptions(globals.params());
+
+                Properties properties = new Properties();
+                properties.putAll(globals.properties());
+                if (resolver != null) {
+                    properties.putAll(resolver.properties());
+                }
+
+                context = new CommandContext(registry, internalOptions, globalOptions, properties, parser.commandName());
+
+                // setup system properties
+                for (String key : properties.stringPropertyNames()) {
+                    System.setProperty(key, properties.getProperty(key));
+                }
+
+                // setup ANSI state
+                if (globalOptions.plain() || internalOptions.richTextDisabled()) {
+                    AnsiState.disable();
+                }
+
+                // setup logging level
+                var logger = Logger.global();
+                if (globalOptions.verbose()) {
+                    logger.level(Logger.Level.VERBOSE);
+                } else if (globalOptions.debug()) {
+                    logger.level(Logger.Level.DEBUG);
+                } else if (properties.containsKey(Logger.LEVEL_PROPERTY)) {
+                    logger.level(Logger.Level.initial());
+                }
+            }
+
+            Proxies.setProxyPropertiesFromEnv();
             command.createExecution(resolver).execute(context);
         } catch (CommandParserException ex) {
-            context.error("%s%nSee '%s %s --help'", ex.getMessage(), context.cliName(), command.command().name());
-        } catch (Throwable t) {
-            context.error(t);
+            String message = ex.getMessage();
+            if (commandName != null) {
+                message = String.format("%s%nSee '%s %s --help'", message, registry.cliName(), commandName);
+            }
+            throw new CommandFailedException(message, ex, false);
+        } catch (CommandFailedException ex) {
+            throw ex;
+        } catch (AnsiException ex) {
+            throw new CommandFailedException(AnsiEscapes.strip(ex.getMessage()), ex, false);
+        } catch (RequirementFailure ex) {
+            String message = ex.getMessage();
+            var rendered = new AnsiException(ex, "$(red %s)", Ansi.escape(message));
+            throw new CommandFailedException(message, rendered, false);
+        } catch (Throwable failure) {
+            String message = failure.getMessage();
+            if (message == null && failure.getCause() != null) {
+                message = failure.getCause().getMessage();
+            }
+            if (message == null) {
+                message = "Unknown error";
+            }
+            boolean showStackTrace = parser.globalResolver().resolve(GlobalOptions.ERROR_FLAG_INFO);
+            throw new CommandFailedException(message, failure, showStackTrace);
         }
     }
 
-    /**
-     * Resolve the {@code --help} option and return the {@code help} command if found.
-     *
-     * @param command fallback command
-     * @return {@code help} command if the {@code --help} option is provided, otherwise the supplied fallback command
-     */
-    private CommandModel mapHelp(CommandModel command) {
+    private CommandModel resolveCommand(CommandParser parser) {
+        String name = parser.commandName();
+        if (name == null) {
+            return new UsageCommand();
+        }
+        CommandModel command = registry.get(name).orElseThrow(() -> registry.commandNotFoundError(name));
         return parser.globalResolver().resolve(GlobalOptions.HELP_FLAG_INFO) ? new HelpCommand() : command;
-    }
-
-    /**
-     * No command provided, print the usage.
-     */
-    private void printUsage() {
-        doExecuteCommand(new UsageCommand());
-    }
-
-    /**
-     * Execute a sub-command.
-     *
-     * @param context command context
-     * @param args    raw command line arguments
-     */
-    static void execute2(CommandContext context, String... args) {
-        new CommandRunner(context, args).execute();
     }
 
     /**
@@ -147,9 +146,11 @@ public final class CommandRunner {
     /**
      * CommandRunner builder.
      */
-    public static final class Builder extends CommandContext.Builder<Builder> {
+    public static final class Builder {
 
-        private String[] args;
+        private String[] args = new String[0];
+        private BiFunction<String, String, String> lookup;
+        private CommandRegistry registry;
 
         /**
          * Set the raw command line arguments.
@@ -163,12 +164,45 @@ public final class CommandRunner {
         }
 
         /**
-         * Build the command runner instance.
+         * Set the CLI class used to load the command registry.
+         *
+         * @param cliClass CLI class
+         * @return this builder
+         */
+        public Builder cliClass(Class<?> cliClass) {
+            this.registry = CommandRegistry.load(cliClass);
+            return this;
+        }
+
+        /**
+         * Set the internal option lookup.
+         *
+         * @param lookup function used to look up internal options
+         * @return this builder
+         */
+        public Builder optionLookup(BiFunction<String, String, String> lookup) {
+            this.lookup = lookup;
+            return this;
+        }
+
+        /**
+         * Set the registry.
+         *
+         * @param registry registry
+         * @return this builder
+         */
+        public Builder registry(CommandRegistry registry) {
+            this.registry = registry;
+            return this;
+        }
+
+        /**
+         * Build a command runner.
          *
          * @return CommandRunner
          */
         public CommandRunner build() {
-            return new CommandRunner(buildContext(), args);
+            return new CommandRunner(this);
         }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2018, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,9 +18,10 @@ package io.helidon.build.maven;
 
 import java.util.List;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -30,6 +31,9 @@ import org.apache.maven.plugins.annotations.Parameter;
  */
 @Mojo(name = "log", defaultPhase = LifecyclePhase.NONE)
 public class LogMojo extends AbstractMojo {
+
+    @Component
+    private Logger logger;
 
     /**
      * Skip execution for this plugin.
@@ -46,9 +50,9 @@ public class LogMojo extends AbstractMojo {
     @Override
     public void execute() {
         if (skip) {
-            Log.info("execution skipped");
+            logger.info("execution skipped");
         } else {
-            messages.forEach(msg -> Log.info(msg == null ? "" : msg));
+            messages.forEach(msg -> logger.info(msg == null ? "" : msg));
         }
     }
 }

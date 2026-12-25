@@ -25,7 +25,6 @@ import io.helidon.build.common.maven.MavenCommand;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_CLI_PLUGIN_VERSION_PROPERTY;
 import static io.helidon.build.cli.common.CliProperties.HELIDON_PLUGIN_VERSION_PROPERTY;
-import static io.helidon.build.cli.harness.CommandContext.Verbosity.DEBUG;
 import static io.helidon.build.cli.impl.CommandRequirements.requireMinimumMavenVersion;
 import static io.helidon.build.cli.impl.CommandRequirements.requireValidMavenProjectConfig;
 
@@ -81,11 +80,11 @@ public final class BuildCommand extends BaseCommand {
                 HELIDON_CLI_PLUGIN_VERSION_PROPERTY,
                 cliVersion);
         MavenCommand.Builder builder = MavenCommand.builder()
-                                                   .addArgument("-Dhelidon.cli=true")
+                                                   .inheritInput()
+                                                    .addArgument("-Dhelidon.cli=true")
                                                    .addOptionalArgument(pluginVersionProperty)
                                                    .addOptionalArgument(cliPluginVersionProperty)
                                                    .addArguments(context.propertyArgs(true))
-                                                   .verbose(context.verbosity() == DEBUG)
                                                    .directory(commonOptions.project());
         switch (buildMode) {
             case PLAIN:

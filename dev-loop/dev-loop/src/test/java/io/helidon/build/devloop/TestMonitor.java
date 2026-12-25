@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,25 +16,15 @@
 
 package io.helidon.build.devloop;
 
-import java.io.PrintStream;
-import java.util.concurrent.CountDownLatch;
-
-import io.helidon.build.common.PrintStreams;
-
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
+import io.helidon.build.common.console.Console;
 
 /**
  * A build monitor used for testing.
  */
 public class TestMonitor implements BuildMonitor {
 
-    private static final String EOL = System.lineSeparator();
-    private final CountDownLatch stoppedLatch;
-    private final StringBuilder output;
+    private static final Console CONSOLE = Console.global();
     private final int stopCycle;
-    private final PrintStream out;
-    private final PrintStream err;
     private int lastCycle;
     private boolean started;
     private boolean[] cycleStart;
@@ -50,8 +40,6 @@ public class TestMonitor implements BuildMonitor {
     private boolean stopped;
 
     public TestMonitor(int stopCycle) {
-        this.stoppedLatch = new CountDownLatch(1);
-        this.output = new StringBuilder();
         this.stopCycle = stopCycle;
         this.cycleStart = new boolean[stopCycle + 1];
         this.changed = new boolean[stopCycle + 1];
@@ -63,24 +51,6 @@ public class TestMonitor implements BuildMonitor {
         this.loopFailed = new Throwable[stopCycle + 1];
         this.ready = new boolean[stopCycle + 1];
         this.cycleEnd = new boolean[stopCycle + 1];
-        this.out = PrintStreams.apply(STDOUT, s -> {
-            output.append(s);
-            return s.charAt(0) == '[' ? "   " + s : s;
-        });
-        this.err = PrintStreams.apply(STDERR, s -> {
-            output.append(s);
-            return s.charAt(0) == '[' ? "   " + s : s;
-        });
-    }
-
-    @Override
-    public PrintStream stdOut() {
-        return out;
-    }
-
-    @Override
-    public PrintStream stdErr() {
-        return err;
     }
 
     @Override
@@ -146,11 +116,6 @@ public class TestMonitor implements BuildMonitor {
     public void onStopped() {
         log("onStopped");
         stopped = true;
-        stoppedLatch.countDown();
-    }
-
-    public String outputAsString() {
-        return String.join(EOL, output);
     }
 
     public int lastCycle() {
@@ -206,7 +171,7 @@ public class TestMonitor implements BuildMonitor {
     }
 
     private void log(String eventName) {
-        out.printf("loop: %s\n", eventName);
+        CONSOLE.out().printf("loop: %s%n", eventName);
     }
 
     private void logCycle(String eventName, int cycleNumber) {
@@ -215,6 +180,6 @@ public class TestMonitor implements BuildMonitor {
 
     private void logCycle(String eventName, int cycleNumber, Object message) {
         lastCycle = cycleNumber;
-        out.printf("loop %d: %s %s\n", cycleNumber, eventName, message);
+        CONSOLE.out().printf("loop %d: %s %s%n", cycleNumber, eventName, message);
     }
 }

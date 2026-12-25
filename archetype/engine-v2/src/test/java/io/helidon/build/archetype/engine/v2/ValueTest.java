@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2025, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,6 +32,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Tests {@link Value}.
  */
 class ValueTest {
+
+    @Test
+    void testFilterAfterFallback() {
+        var fallback = Value.of("label");
+        Value<String> absent = Value.empty();
+
+        assertThat(absent.or(() -> fallback).filter(label -> !label.isBlank()), is(fallback));
+        assertThat(Value.EMPTY_STRING.or(() -> fallback).filter(label -> !label.isBlank()).isEmpty(), is(true));
+        assertThat(absent.filter(label -> {
+            throw new AssertionError("Predicate called for an empty value");
+        }), is(absent));
+    }
 
     @Test
     void testList() {

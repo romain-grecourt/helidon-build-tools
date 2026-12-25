@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,9 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildMonitor;
 
@@ -30,26 +33,21 @@ import io.helidon.build.devloop.BuildMonitor;
  * {@code ClassLoader} correctly.
  */
 public class EmbeddedMavenExecutor extends BuildExecutor {
+    private static final Console CONSOLE = Console.global();
     private static final AtomicReference<Object> MAVEN_CLI = new AtomicReference<>();
     private static final AtomicReference<Method> DO_MAIN_METHOD = new AtomicReference<>();
     private static final String MAVEN_CLI_CLASS_NAME = "org.apache.maven.cli.MavenCli";
     private static final String DO_MAIN_METHOD_NAME = "doMain";
 
-    private final PrintStream out;
-    private final PrintStream err;
-
     /**
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor. All output is written to {@link BuildMonitor#stdOut()} and
-     * {@link BuildMonitor#stdErr()}.
+     * @param monitor The build monitor.
      */
     public EmbeddedMavenExecutor(Path projectDir, BuildMonitor monitor) {
         super(projectDir, monitor);
         initialize();
-        this.out = monitor.stdOut();
-        this.err = monitor.stdErr();
     }
 
     @Override
@@ -64,6 +62,9 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
         final ClassLoader origLoader = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(mavenCli.getClass().getClassLoader());
         try {
+            // Maven caches streams, use stable forwarding streams backed by the global console
+            PrintStream out = PrintStreams.unchecked(OutputStreams.forwarding(() -> CONSOLE.out().destination()));
+            PrintStream err = PrintStreams.unchecked(OutputStreams.forwarding(() -> CONSOLE.err().destination()));
             Object result = doMain.invoke(mavenCli, args, projectDirectory().toString(), out, err);
             int exitValue = ((Number) result).intValue();
             if (exitValue != 0) {

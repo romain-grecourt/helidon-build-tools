@@ -15,9 +15,17 @@
  */
 package io.helidon.build.cli.impl;
 
+import java.io.PrintStream;
+
 import io.helidon.build.cli.common.ImageInfo;
+import io.helidon.build.cli.harness.CommandFailedException;
 import io.helidon.build.cli.harness.CommandLineInterface;
 import io.helidon.build.cli.harness.CommandRunner;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiException;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import sun.misc.Signal;
 
@@ -36,56 +44,68 @@ import sun.misc.Signal;
         })
 public final class Helidon {
 
+    private static final Console CONSOLE = Console.global();
+    private static final Logger LOGGER = Logger.global();
+
     private Helidon() {
     }
 
     /**
-     * Execute the command. Will call {@link System#exit(int)}.
+     * Run the CLI as a standalone process.
      *
      * @param args raw command line arguments
      */
     public static void main(String... args) {
-        execute(args, false);
-    }
-
-    /**
-     * Execute the command in embedded mode. Will not call {@link System#exit(int)} but
-     * return normally on success or throw an exception on failure. This entry point is not
-     * intended for use within a native image (e.g. via JNI).
-     *
-     * @param args raw command line arguments
-     * @throws Error if the command fails.
-     */
-    public static void execute(String... args) {
-        execute(args, true);
-    }
-
-    /**
-     * Execute the command.
-     *
-     * @param args raw command line arguments
-     * @param embedded {@code true} if embedded mode.
-     * @throws Error if the command fails and in embedded mode.
-     */
-    private static void execute(String[] args, boolean embedded) {
-
         if (ImageInfo.inImageRuntimeCode()) {
-            // Register a signal handler for Ctrl-C that calls System.exit in order to trigger
-            // the shutdown hooks
-            Signal.handle(new Signal("INT"), sig -> System.exit(0));
+            // trigger shutdown hooks on Ctrl-C in the native CLI
+            Signal.handle(new Signal("INT"), signal -> System.exit(0));
         }
 
+        Console.Output out = CONSOLE.out();
+        Console.Output err = CONSOLE.err();
+        try {
+            execute(args);
+        } catch (CommandFailedException e) {
+            boolean verbose = LOGGER.isEnabled(Level.VERBOSE);
+            if (verbose) {
+                out.println();
+            }
+            Throwable cause = e.getCause();
+            if (cause instanceof AnsiException) {
+                out.println(cause.getMessage());
+            } else if (e.showStackTrace()) {
+                try (PrintStream errStream = err.printStream()) {
+                    cause.printStackTrace(errStream);
+                }
+            } else {
+                err.renderLine("$(red error:) $(none %s)", Ansi.escape(e.getMessage()));
+            }
+            if (verbose) {
+                out.println();
+            }
+            System.exit(1);
+        } catch (RuntimeException e) {
+            String message = e.getMessage();
+            err.println(message == null ? e.toString() : message);
+            System.exit(1);
+        }
+    }
+
+    /**
+     * Execute a command using the active console, logger, and ANSI state.
+     *
+     * @param args raw command line arguments
+     * @throws CommandFailedException if the command fails
+     */
+    public static void execute(String... args) {
         UserConfig config = UserConfig.current();
         try (var ignored = config.applySystemProperties()) {
             CommandRunner.builder()
-                         .args(args)
-                         .optionLookup(config::property)
-                         .cliClass(Helidon.class)
-                         .embedded(embedded)
-                         .build()
-                         .initProxy()
-                         .execute()
-                         .runExitAction();
+                    .args(args)
+                    .optionLookup(config::property)
+                    .cliClass(Helidon.class)
+                    .build()
+                    .execute();
         }
     }
 }

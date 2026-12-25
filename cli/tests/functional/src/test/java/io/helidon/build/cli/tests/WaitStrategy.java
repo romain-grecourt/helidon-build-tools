@@ -24,9 +24,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import io.helidon.build.cli.tests.ProcessInvocation.Monitor;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 abstract class WaitStrategy {
+
+    private static final Logger LOGGER = Logger.global();
 
     static WaitStrategy waitForPort(int port) {
         return new PortWaitStrategy(port);
@@ -86,11 +88,11 @@ abstract class WaitStrategy {
             SocketAddress sa = new InetSocketAddress("localhost", port);
             try (Socket socket = new Socket()) {
                 socket.connect(sa, 1000);
-                Log.debug("Socket localhost:%d is ready", port);
+                LOGGER.debug("Socket localhost:%d is ready", port);
                 return true;
             } catch (IOException ex) {
                 error = ex;
-                Log.debug("Socket localhost:%d exception: %s", port, ex.getMessage());
+                LOGGER.debug("Socket localhost:%d exception: %s", port, ex.getMessage());
                 return false;
             }
         }

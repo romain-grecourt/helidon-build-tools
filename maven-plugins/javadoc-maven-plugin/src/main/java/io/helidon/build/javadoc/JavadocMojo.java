@@ -18,6 +18,7 @@ package io.helidon.build.javadoc;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
@@ -43,16 +44,16 @@ import java.util.stream.Stream;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.OSType;
-import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.ProcessMonitor;
+import io.helidon.build.common.ProcessMonitor.ProcessException;
 import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
-import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
 import io.helidon.build.common.RingBuffer;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.common.maven.MavenModel;
-import io.helidon.build.common.maven.logging.PlexusLoggerHolder;
 import io.helidon.build.common.maven.plugin.MavenArtifact;
 import io.helidon.build.common.maven.plugin.MavenFilters;
 import io.helidon.build.javadoc.JavadocModule.CompositeJavadocModule;
@@ -98,7 +99,6 @@ import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.findExecutableInJavaHome;
 import static io.helidon.build.common.FileUtils.findExecutableInPath;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
 import static io.helidon.build.common.Strings.normalizePath;
 import static java.io.File.pathSeparator;
 import static java.util.stream.Collectors.toMap;
@@ -119,8 +119,10 @@ public class JavadocMojo extends AbstractMojo {
     private static final String JAVADOC_EXE = OSType.CURRENT_OS == OSType.Windows ? "javadoc.exe" : "javadoc";
 
     @Component
-    @SuppressWarnings("unused")
-    private PlexusLoggerHolder plexusLogHolder;
+    private Console console;
+
+    @Component
+    private Logger logger;
 
     /**
      * The entry point to Aether.
@@ -456,8 +458,12 @@ public class JavadocMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
+        Logger.runWith(logger, this::doExecute);
+    }
+
+    private void doExecute() throws MojoExecutionException {
         if (skip) {
-            Log.info("processing is skipped.");
+            logger.info("processing is skipped.");
             return;
         }
 
@@ -481,22 +487,32 @@ public class JavadocMojo extends AbstractMojo {
         Path optionsFile = writeOptionsFile();
         Path argsFile = writeArgsFile();
 
-        Log.info("Generated options file at %s", optionsFile);
-        Log.info("Generated args file at %s", argsFile);
+        logger.info("Generated options file at %s", optionsFile);
+        logger.info("Generated args file at %s", argsFile);
 
         String exe = javadocExecutable();
         List<String> cmd = List.of(exe, "@" + optionsFile, "@" + argsFile);
 
         try {
             RingBuffer<String> lines = new RingBuffer<>(10);
-            ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder(cmd))
-                    .autoEol(false)
-                    .stdOut(PrintStreams.accept(DEVNULL, Log::info))
-                    .stdErr(PrintStreams.accept(DEVNULL, Log::warn))
-                    .filter(lines::add)
-                    .build()
-                    .execute(1, TimeUnit.DAYS);
+            try (OutputStream out = OutputStreams.lines((line, terminator) -> {
+                     lines.add(line);
+                     console.out().println(line);
+                 });
+                 OutputStream err = OutputStreams.lines((line, terminator) -> {
+                     lines.add(line);
+                     console.err().println(line);
+                 })) {
+                ProcessMonitor.builder()
+                        .processBuilder(new ProcessBuilder(cmd))
+                        .console(Console.builder()
+                                .from(console)
+                                .output(out)
+                                .error(err)
+                                .build())
+                        .build()
+                        .execute(1, TimeUnit.DAYS);
+            }
             if (failOnWarnings) {
                 for (String line : lines) {
                     if (line.matches("\\d+ warnings?")) {
@@ -504,23 +520,21 @@ public class JavadocMojo extends AbstractMojo {
                     }
                 }
             }
-        } catch (IOException
-                 | ProcessTimeoutException
-                 | InterruptedException ex) {
-            throw new RuntimeException(ex);
         } catch (ProcessFailedException ex) {
             if (failOnError) {
                 throw new RuntimeException("Javadoc execution failed", ex);
             } else {
-                Log.error("Javadoc execution failed");
+                logger.error("Javadoc execution failed");
             }
+        } catch (IOException | ProcessException | InterruptedException ex) {
+            throw new RuntimeException(ex);
         }
     }
 
     private void resolveJavadocModules() {
         for (MavenArtifact artifact : Lists.map(project.getArtifacts(), MavenArtifact::new)) {
             if (!"jar".equals(artifact.type())) {
-                Log.debug("Dependency ignored (not a jar type): " + artifact);
+                logger.debug("Dependency ignored (not a jar type): " + artifact);
                 continue;
             }
             JavadocModule module;
@@ -528,33 +542,33 @@ public class JavadocMojo extends AbstractMojo {
                 if (dependencyFilter.test(artifact)) {
                     Path dir = workspace.get(gav(artifact));
                     if (dir != null) {
-                        Log.debug("Resolving source roots in directory: %s", dir);
+                        logger.debug("Resolving source roots in directory: %s", dir);
                         Set<SourceRoot> sourceRoots = sourceRootsFromProjectFiles(dir);
                         module = new SourceModule(artifact, sourceRoots, moduleDescriptor(sourceRoots, artifact));
                     } else {
                         if (sourcesJarFallback) {
-                            Log.info("Resolving source roots from sources-jar for: %s", artifact);
+                            logger.info("Resolving source roots from sources-jar for: %s", artifact);
                             Set<SourceRoot> sourceRoots = sourceRootsFromSourceJar(artifact);
                             module = new SourceModule(artifact, sourceRoots, moduleDescriptor(sourceRoots, artifact));
                         } else {
-                            Log.warn("Unable to resolve source roots for: %s", artifact);
+                            logger.warn("Unable to resolve source roots for: %s", artifact);
                             module = new JarModule(artifact, moduleDescriptor(artifact), true);
                         }
                     }
                 } else {
-                    Log.debug("Dependency not included as a source module: %s", artifact);
+                    logger.debug("Dependency not included as a source module: %s", artifact);
                     module = new JarModule(artifact, moduleDescriptor(artifact), true);
                 }
             } catch (Throwable ex) {
-                LogLevel level;
+                Level level;
                 if (ex.getCause() instanceof IOException) {
-                    level = LogLevel.ERROR;
+                    level = Level.ERROR;
                 } else if (ex instanceof FindException) {
-                    level = LogLevel.DEBUG;
+                    level = Level.DEBUG;
                 } else {
-                    level = LogLevel.ERROR;
+                    level = Level.ERROR;
                 }
-                Log.log(level, ex, "Unable to resolve javadoc module: %s (class-path only)", artifact);
+                logger.log(level, ex, "Unable to resolve javadoc module: %s (class-path only)", artifact);
                 module = new JarModule(artifact, null, true);
             }
 
@@ -565,7 +579,7 @@ public class JavadocMojo extends AbstractMojo {
                 computed = jars.compute(module.name(), module::merge);
             }
             if (computed instanceof CompositeJavadocModule cm) {
-                Log.debug("Found module '%s' in multiple locations: %s",
+                logger.debug("Found module '%s' in multiple locations: %s",
                         cm.name(), Lists.join(cm.artifacts(), MavenArtifact::file, " "));
             }
         }
@@ -596,7 +610,7 @@ public class JavadocMojo extends AbstractMojo {
             String name = stack.pop();
             Set<JavadocModule> edges = required.getOrDefault(name, Set.of());
             JavadocModule module = jars.computeIfAbsent(name, n -> {
-                Log.debug("Resolving %s from provided/optional dependencies", name);
+                logger.debug("Resolving %s from provided/optional dependencies", name);
                 return resolveMissing(name, edges);
             });
             if (module != null) {
@@ -613,7 +627,7 @@ public class JavadocMojo extends AbstractMojo {
         }
 
         if (!unresolved.isEmpty()) {
-            unresolved.forEach((name, modules) -> Log.warn(
+            unresolved.forEach((name, modules) -> logger.warn(
                     "Unresolved module: %s required by %s", name, Lists.join(modules, JavadocModule::name, ", ")));
         }
     }
@@ -636,11 +650,12 @@ public class JavadocMojo extends AbstractMojo {
             }
         });
 
-        if (LogLevel.isDebug()) {
+        if (logger.isEnabled(Level.DEBUG)) {
             List<SourceRoot> sourceRoots = Lists.flatMap(sources.values(), JavadocModule::sourceRoots);
-            Log.debug("Resolved source roots: %s", Lists.join(sourceRoots, s -> normalizePath(s.dir()), ", "));
-            Log.debug("Resolved module-path: %s", modulePath);
-            Log.debug("Resolved class-path: %s", classPath);
+            logger.debug("Resolved source roots: %s",
+                                           Lists.join(sourceRoots, s -> normalizePath(s.dir()), ", "));
+            logger.debug("Resolved module-path: %s", modulePath);
+            logger.debug("Resolved class-path: %s", classPath);
         }
     }
 
@@ -698,7 +713,7 @@ public class JavadocMojo extends AbstractMojo {
         List<String> args = new ArrayList<>();
         sources.forEach((name, module) -> {
             if (!moduleFilter.test(name)) {
-                Log.debug("Excluding module: '%s' (provided by %s)", name, module.artifact());
+                logger.debug("Excluding module: '%s' (provided by %s)", name, module.artifact());
                 return;
             }
             for (SourceRoot sourceRoot : module.sourceRoots()) {
@@ -709,7 +724,7 @@ public class JavadocMojo extends AbstractMojo {
                             args.add(normalizePath(file.toAbsolutePath()));
                         }
                     } else {
-                        Log.debug("Excluding package: '%s' (provided by %s)", pkg, module.artifact());
+                        logger.debug("Excluding package: '%s' (provided by %s)", pkg, module.artifact());
                     }
                 });
             }
@@ -737,15 +752,15 @@ public class JavadocMojo extends AbstractMojo {
                     try {
                         return Stream.of(new JarModule(it, moduleDescriptor(it), false));
                     } catch (Throwable ex) {
-                        LogLevel level;
+                        Level level;
                         if (ex.getCause() instanceof IOException) {
-                            level = LogLevel.ERROR;
+                            level = Level.ERROR;
                         } else if (ex instanceof FindException) {
-                            level = LogLevel.DEBUG;
+                            level = Level.DEBUG;
                         } else {
-                            level = LogLevel.ERROR;
+                            level = Level.ERROR;
                         }
-                        Log.log(level, ex, ex.getMessage());
+                        logger.log(level, ex, ex.getMessage());
                         return Stream.empty();
                     }
                 })
@@ -758,7 +773,7 @@ public class JavadocMojo extends AbstractMojo {
         File sourcesJar = resolveArtifact(dep.sourcesJar());
         Path sourceRoot = workDir.resolve("source-jars").resolve(dep.toString());
         try {
-            Log.debug("Unpacking %s to %s", sourcesJar, sourceRoot);
+            logger.debug("Unpacking %s to %s", sourcesJar, sourceRoot);
             Files.createDirectories(sourceRoot);
             UnArchiver unArchiver = archiverManager.getUnArchiver(sourcesJar);
             unArchiver.setSourceFile(sourcesJar);
@@ -788,7 +803,7 @@ public class JavadocMojo extends AbstractMojo {
         Map<Path, String> packages = new HashMap<>();
         for (Path sourceFile : sourceFiles) {
             String pkg = packages.computeIfAbsent(sourceFile.getParent(), ignored -> {
-                Log.debug("Parsing package name of %s", sourceFile);
+                logger.debug("Parsing package name of %s", sourceFile);
                 return JavaParser.pkg(sourceFile);
             });
             Path dir = sourceRoot(sourceFile, pkg);
@@ -798,7 +813,7 @@ public class JavadocMojo extends AbstractMojo {
                         .computeIfAbsent(pkg, p -> new HashSet<>())
                         .add(sourceFile);
             } else {
-                Log.debug("Excluding source root: %s", dir);
+                logger.debug("Excluding source root: %s", dir);
             }
         }
         return new HashSet<>(sourceRoots.values());
@@ -828,12 +843,12 @@ public class JavadocMojo extends AbstractMojo {
     }
 
     private ModuleDescriptor moduleDescriptor(Path path) {
-        Log.debug("Parsing %s", path);
+        logger.debug("Parsing %s", path);
         return JavaParser.module(path);
     }
 
     private ModuleDescriptor moduleDescriptor(MavenArtifact artifact) {
-        Log.debug("Resolving module descriptor for %s", artifact);
+        logger.debug("Resolving module descriptor for %s", artifact);
         ModuleFinder mf = ModuleFinder.of(artifact.file());
         return mf.findAll().iterator().next().descriptor();
     }
@@ -892,7 +907,7 @@ public class JavadocMojo extends AbstractMojo {
                     .filter(pomScanningFilter)
                     .map(it -> {
                         Path file = it.resolve("pom.xml");
-                        Log.debug("Reading model %s", file);
+                        logger.debug("Reading model %s", file);
                         return Map.entry(MavenModel.read(file), it);
                     })
                     .filter(it -> pomFilter.test(it.getKey()))
@@ -948,15 +963,15 @@ public class JavadocMojo extends AbstractMojo {
     private String javadocExecutable() {
         return Optional.ofNullable(toolchainManager.getToolchainFromBuildContext("jdk", session))
                 .map(tc -> {
-                    Log.debug("Searching for javadoc executable in toolchain: %s", tc.getType());
+                    logger.debug("Searching for javadoc executable in toolchain: %s", tc.getType());
                     return tc.findTool("javadoc");
                 })
                 .or(() -> {
-                    Log.debug("Unable to find javadoc from toolchain");
+                    logger.debug("Unable to find javadoc from toolchain");
                     return findExecutableInPath(JAVADOC_EXE).map(Path::toString);
                 })
                 .or(() -> {
-                    Log.debug("Searching for javadoc executable in JAVA_HOME");
+                    logger.debug("Searching for javadoc executable in JAVA_HOME");
                     return findExecutableInJavaHome(JAVADOC_EXE).map(Path::toString);
                 }).orElseThrow(() -> new IllegalStateException("Unable to find javadoc executable"));
     }

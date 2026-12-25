@@ -21,6 +21,10 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.Set;
 
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 
@@ -31,6 +35,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.condition.EnabledForJreRange;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.condition.JRE;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 
 import static io.helidon.build.common.FileUtils.listFiles;
@@ -39,8 +44,10 @@ import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.FileUtils.sizeOf;
 import static io.helidon.build.common.OSType.CURRENT_OS;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.lessThan;
+import static org.hamcrest.Matchers.not;
 
 /**
  * Integration test for class {@link Linker}.
@@ -54,16 +61,22 @@ class LinkerTestIT {
     @Order(1)
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testQuickstartSeNoCDS(String basedir) throws Exception {
+    @ExtendWith(AmbientExtension.class)
+    void testQuickstartSeNoCDS(String basedir, ConsoleRecorder console, LoggerRecorder logger) throws Exception {
         Path mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
         Path targetDir = mainJar.getParent();
         Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("se-jri-no-cds"))
-                                            .mainJar(mainJar)
-                                            .replace(true)
-                                            .cacheType(Configuration.CacheType.NONE)
-                                            .build();
-        Path jri = Linker.linker(config).link();
+                .jriDirectory(targetDir.resolve("se-jri-no-cds"))
+                .mainJar(mainJar)
+                .replace(true)
+                .verbose(true)
+                .cacheType(Configuration.CacheType.NONE)
+                .build();
+        logger.level(Level.INFO);
+        var jri = Linker.linker(config).link();
+        assertThat(console.stdOut(), containsString("Creating base image:"));
+        assertThat(console.stdOut(), containsString("Usage:"));
+        assertThat(console.stdOut(), not(containsString("Application classpath:")));
 
         requireDirectory(jri);
         assertApplication(jri, mainJar.getFileName().toString());
@@ -80,13 +93,14 @@ class LinkerTestIT {
         Path mainJar = Path.of(basedir).resolve("target/quickstart-se.jar");
         Path targetDir = mainJar.getParent();
         Configuration config = Configuration.builder()
-                                            .jriDirectory(targetDir.resolve("se-jri-no-cds-or-debug"))
-                                            .mainJar(mainJar)
-                                            .additionalModules("jdk.crypto.ec")
-                                            .replace(true)
-                                            .cacheType(Configuration.CacheType.NONE)
-                                            .stripDebug(true)
-                                            .build();
+                .jriDirectory(targetDir.resolve("se-jri-no-cds-or-debug"))
+                .mainJar(mainJar)
+                .additionalModules("jdk.crypto.ec")
+                .replace(true)
+                .verbose(true)
+                .cacheType(Configuration.CacheType.NONE)
+                .stripDebug(true)
+                .build();
         Path jri = Linker.linker(config).link();
 
         requireDirectory(jri);

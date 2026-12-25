@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
 
-    Copyright (c) 2016, 2025 Oracle and/or its affiliates.
+    Copyright (c) 2016, 2026 Oracle and/or its affiliates.
 
     Licensed under the Apache License, Version 2.0 (the "License");
     you may not use this file except in compliance with the License.
@@ -28,7 +28,7 @@
             files="archetype/engine-v2/src/main/java/io/helidon/build/archetype/engine/v2/ScriptCompiler.java" />
     <suppress checks="IllegalImport"
               files="cli/impl/src/main/java/io/helidon/build/cli/impl/Helidon.java"
-              lines="22"/>
+              lines="30"/>
     <suppress checks="LineLength"
             files="archetype/engine-v1/src/test/resources/META-INF/test.properties" />
     <suppress checks="LineLength"

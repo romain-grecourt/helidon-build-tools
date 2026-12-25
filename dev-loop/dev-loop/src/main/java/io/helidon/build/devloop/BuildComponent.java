@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,6 @@
 
 package io.helidon.build.devloop;
 
-import java.io.PrintStream;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -98,16 +97,12 @@ public class BuildComponent {
      * Execute the build step for the given changed files only.
      *
      * @param changes The changes.
-     * @param stdOut A consumer for stdout.
-     * @param stdErr A consumer for stderr.
      * @throws Exception on error.
      */
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 PrintStream stdOut,
-                                 PrintStream stdErr) throws Exception {
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (changes.root().component() == this) {
             for (BuildStep step : buildSteps) {
-                step.incrementalBuild(changes, stdOut, stdErr);
+                step.incrementalBuild(changes);
             }
         } else {
             throw new IllegalArgumentException("Changed component != this");

@@ -26,7 +26,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.helidon.build.common.FileChanges.DetectionType;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.test.utils.AmbientExtension;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 import io.helidon.build.devloop.maven.MavenProjectSupplier;
@@ -34,6 +36,7 @@ import io.helidon.build.devloop.maven.MavenProjectSupplier;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
@@ -54,9 +57,11 @@ import static org.hamcrest.Matchers.nullValue;
  */
 @Order(4)
 @EnabledIfSystemProperty(named = JUnitLauncher.IDENTITY_PROP, matches = "true")
-@SuppressWarnings({"SpellCheckingInspection", "ExtractMethodRecommender", "WriteOnlyObject"})
+@ExtendWith(AmbientExtension.class)
+@SuppressWarnings({"ExtractMethodRecommender", "WriteOnlyObject"})
 class BuildLoopTestIT {
 
+    private static final Logger LOGGER = Logger.global();
     private static final String VALID_JAVA_PUBLIC_CLASS_PREFIX = "public class ";
     private static final String INVALID_JAVA_PUBLIC_CLASS_PREFIX = "not so much a class ";
 
@@ -68,7 +73,7 @@ class BuildLoopTestIT {
     private static void wait(Path file, String operation) {
         Path fileName = file.getFileName();
         FileTime lastMod = lastModifiedTime(file);
-        Log.info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
+        LOGGER.info("sleeping 1.25 seconds before %s %s, mod time is %s", operation, fileName, lastMod);
         try {
             Thread.sleep(1250);
         } catch (InterruptedException e) {
@@ -78,7 +83,7 @@ class BuildLoopTestIT {
 
     private static FileTime lastModified(Path file) {
         FileTime result = lastModifiedTime(file);
-        Log.info("%s mod time is %s", file.getFileName(), result);
+        LOGGER.info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
 
@@ -145,11 +150,11 @@ class BuildLoopTestIT {
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testSeCleanInitialBuild(String basedir) throws Exception {
+    void testSeCleanInitialBuild(String basedir, ConsoleRecorder output) throws Exception {
         final Path projectDir = Path.of(basedir);
         final BuildLoop loop = TestUtils.newLoop(projectDir, true, false, 1);
         final TestMonitor monitor = TestUtils.run(loop);
-        final Project project = loop.project();
+        Project project = loop.project();
         assertThat(project, is(not(nullValue())));
         assertThat(monitor.started(), is(true));
         assertThat(monitor.stopped(), is(true));
@@ -182,13 +187,12 @@ class BuildLoopTestIT {
         assertThat(mainClass.hasChanged(), is(false));
         assertThat(mainClass.hasChanged(), is(false));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("Changes detected - recompiling the module!"));
+        assertThat(output.output(), containsString("Changes detected - recompiling the module!"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testSeSourceChangeWhileRunning(String basedir) throws Exception {
+    void testSeSourceChangeWhileRunning(String basedir, ConsoleRecorder output) throws Exception {
         final Path projectDir = Path.of(basedir);
         final AtomicInteger sourceFilesTouched = new AtomicInteger();
         Path javaFile = projectDir.resolve("src/main/java/io/helidon/build/devloop/tests/GreetService.java");
@@ -248,13 +252,12 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(false));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("Compiling " + sourceFilesTouched.get() + " source file"));
+        assertThat(output.output(), containsString("Compiling " + sourceFilesTouched.get() + " source file"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testSeResourceChangeWhileRunning(String basedir) throws Exception {
+    void testSeResourceChangeWhileRunning(String basedir, ConsoleRecorder output) throws Exception {
         final Path projectDir = Path.of(basedir);
         final AtomicInteger resourceFilesTouched = new AtomicInteger();
         Path resourceFile = projectDir.resolve("src/main/resources/application.yaml");
@@ -314,13 +317,12 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(false));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("Copying " + resourceFilesTouched.get() + " resource files"));
+        assertThat(output.output(), containsString("Copying " + resourceFilesTouched.get() + " resource files"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testSePomFileChangeWhileRunning(String basedir) throws Exception {
+    void testSePomFileChangeWhileRunning(String basedir, ConsoleRecorder output) throws Exception {
         final Path projectDir = Path.of(basedir);
         final TestMonitor monitor = new TestMonitor(3) {
             @Override
@@ -377,8 +379,7 @@ class BuildLoopTestIT {
         assertThat(monitor.ready(3), is(true));
         assertThat(monitor.cycleEnd(3), is(true));
 
-        final String allOutput = String.join(" ", monitor.outputAsString());
-        assertThat(allOutput, containsString("BUILD SUCCESS"));
+        assertThat(output.output(), containsString("BUILD SUCCESS"));
     }
 
     @ParameterizedTest
@@ -464,22 +465,22 @@ class BuildLoopTestIT {
         TestUtils.run(loop);
         final Project project = loop.project();
 
-        Log.info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
+        LOGGER.info("%d iterations of MavenProjectSupplier.changedSince()", iterations);
         long startTime = System.currentTimeMillis();
         for (int i = 0; i < iterations; i++) {
             MavenProjectSupplier.changedSince(projectDir, timeZero, DetectionType.LATEST);
         }
         final long changedSinceTotal = System.currentTimeMillis() - startTime;
-        Log.info("changedSince: %d ms", changedSinceTotal);
+        LOGGER.info("changedSince: %d ms", changedSinceTotal);
 
 
-        Log.info("%d iterations of project.sourceChangesSince()", iterations);
+        LOGGER.info("%d iterations of project.sourceChangesSince()", iterations);
         startTime = System.currentTimeMillis();
         for (int i = 0; i < iterations; i++) {
             project.sourceChangesSince(timeZero);
         }
         final long sourceChangesSinceTotal = System.currentTimeMillis() - startTime;
-        Log.info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
+        LOGGER.info("sourceChangesSince: %d ms", sourceChangesSinceTotal);
 
         assertThat(sourceChangesSinceTotal, is(lessThan(changedSinceTotal)));
     }

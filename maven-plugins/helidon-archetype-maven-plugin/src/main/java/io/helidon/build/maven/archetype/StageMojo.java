@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,10 +21,11 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
@@ -40,6 +41,9 @@ import static org.apache.maven.plugins.annotations.ResolutionScope.COMPILE_PLUS_
  */
 @Mojo(name = "stage", defaultPhase = PACKAGE, requiresDependencyResolution = COMPILE_PLUS_RUNTIME)
 public class StageMojo extends AbstractMojo {
+
+    @Component
+    private Logger logger;
 
     /**
      * The Maven project this mojo executes on.
@@ -72,7 +76,7 @@ public class StageMojo extends AbstractMojo {
             }
 
             // splash message
-            Log.info("\n" + """
+            logger.info("\n" + """
                 |
                 |                      /')
                 |               $(cyan! /)$(blue /)$(blue! /)$(magenta /)  /' )'

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,6 @@
 package io.helidon.build.devloop;
 
 import java.io.File;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -302,16 +301,12 @@ public class Project {
      * Perform an incremental build for the given changes.
      *
      * @param changes The changes.
-     * @param stdOut A printer for stdout.
-     * @param stdErr A printer for stderr.
      * @throws Exception on error.
      */
-    protected void incrementalBuild(List<BuildRoot.Changes> changes,
-                                    PrintStream stdOut,
-                                    PrintStream stdErr) throws Exception {
+    protected void incrementalBuild(List<BuildRoot.Changes> changes) throws Exception {
         if (!changes.isEmpty()) {
             for (final BuildRoot.Changes changed : changes) {
-                changed.root().component().incrementalBuild(changed, stdOut, stdErr);
+                changed.root().component().incrementalBuild(changed);
             }
             config.buildSucceeded();
             config.store();
@@ -440,7 +435,7 @@ public class Project {
             return this;
         }
 
-        /**
+            /**
          * Returns a new project.
          *
          * @return The project.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,8 +33,8 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.common.FileChanges;
 import io.helidon.build.common.FileChanges.DetectionType;
 import io.helidon.build.common.PathFilters;
-import io.helidon.build.common.Requirements;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.AnsiException;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildRootType;
@@ -72,6 +72,7 @@ import static java.util.Collections.emptyList;
  * A {@code ProjectSupplier} for Maven projects.
  */
 public class MavenProjectSupplier implements ProjectSupplier {
+    private static final Logger LOGGER = Logger.global();
     private static final List<String> PASS_THROUGH_PROPERTIES = List.of("version.plugin.helidon-cli", "maven.repo.local");
     private static final List<String> DEFAULT_EXCLUDES = List.of("**/.*.swp");
     private static final String CLEAN_ARG = "clean";
@@ -120,18 +121,6 @@ public class MavenProjectSupplier implements ProjectSupplier {
     @Override
     public Optional<FileTime> changedSince(Path projectDir, FileTime lastCheckTime) {
         return changedSince(projectDir, lastCheckTime, LATEST);
-    }
-
-    /**
-     * Checks whether any matching file has a modified time more recent than the given time.
-     *
-     * @param projectDir The project directory.
-     * @param lastCheckTime The time to check against.
-     * @param type The type of search.
-     * @return The time, if changed.
-     */
-    public static Optional<FileTime> changedSince(Path projectDir, FileTime lastCheckTime, DetectionType type) {
-        return changedSince(projectDir, lastCheckTime, d -> true, f -> true, type);
     }
 
     /**
@@ -190,8 +179,9 @@ public class MavenProjectSupplier implements ProjectSupplier {
         executor.monitor().onBuildStart(cycleNumber, buildType);
         executor.execute(command);
         projectConfig = projectConfig(executor.projectDirectory());
-        Requirements.require(projectConfig.lastSuccessfulBuildTime() > 0,
-                             "$(cyan helidon-cli-maven-plugin) must be configured as an extension");
+        if (projectConfig.lastSuccessfulBuildTime() <= 0) {
+            throw new AnsiException("$(cyan helidon-cli-maven-plugin) must be configured as an extension");
+        }
     }
 
     private boolean canSkipBuild(Path projectDir) {
@@ -304,7 +294,7 @@ public class MavenProjectSupplier implements ProjectSupplier {
                     builder.component(createBuildComponent(sources, classes, customDirectorySteps(customDir)));
                 }
             } else {
-                Log.warn("%s not found", directory);
+                LOGGER.warn("%s not found", directory);
             }
         }
 
@@ -358,5 +348,23 @@ public class MavenProjectSupplier implements ProjectSupplier {
             }
         });
         return command;
+    }
+
+    /**
+     * Checks whether matching project files changed after the given time.
+     *
+     * @param projectDir project directory
+     * @param lastCheckTime time to check against
+     * @param type search type
+     * @return modification time, if changed
+     */
+    public static Optional<FileTime> changedSince(Path projectDir,
+                                                   FileTime lastCheckTime,
+                                                   DetectionType type) {
+        return FileChanges.changedSince(projectDir,
+                                        lastCheckTime,
+                                        NOT_HIDDEN.and(NOT_TARGET_DIR),
+                                        NOT_HIDDEN,
+                                        type);
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2025, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,9 +31,11 @@ import io.helidon.build.archetype.engine.v2.ScriptCompiler.Options;
 import io.helidon.build.archetype.engine.v2.ScriptCompiler.ValidationException;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.VirtualFileSystem;
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.codehaus.plexus.configuration.PlexusConfiguration;
@@ -75,8 +77,18 @@ public class CompileMojo extends AbstractMojo {
     @Parameter
     private PlexusConfiguration entrypoint;
 
+    /**
+     * Scoped Maven logger.
+     */
+    @Component
+    private Logger logger;
+
     @Override
     public void execute() throws MojoExecutionException {
+        Logger.runWith(logger, this::doExecute);
+    }
+
+    private void doExecute() throws MojoExecutionException {
         try {
             try (FileSystem fs = VirtualFileSystem.create(sourceDirectory.toPath())) {
                 Path cwd = fs.getPath("/");

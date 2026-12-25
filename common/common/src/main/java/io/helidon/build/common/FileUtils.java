@@ -62,7 +62,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.FileSystems.getFileSystem;
@@ -76,6 +76,7 @@ import static java.util.Objects.requireNonNull;
  */
 public final class FileUtils {
 
+    private static final Logger LOGGER = Logger.global();
     private static final Map<String, String> FS_ENV = Map.of(
             "create", "true", // enable creation of new zip files
             "enablePosixFileAttributes", "true" // enable reading of posix attributes
@@ -340,7 +341,7 @@ public final class FileUtils {
 
                 @Override
                 public FileVisitResult visitFileFailed(Path file, IOException ex) {
-                    Log.warn(ex, ex.getMessage());
+                    LOGGER.warn(ex, ex.getMessage());
                     return FileVisitResult.SKIP_SIBLINGS;
                 }
 

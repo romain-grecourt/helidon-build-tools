@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,11 +18,9 @@ package io.helidon.build.cli.harness;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import io.helidon.build.common.logging.Log;
-
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
+import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.ansi.AnsiTable;
+import io.helidon.build.common.console.Console;
 
 /**
  * Built-in usage command.
@@ -31,6 +29,8 @@ final class UsageCommand extends CommandModel {
 
     static final String NAME = "";
     static final Map<String, String> GLOBAL_OPTIONS = createGlobalOptionsMap();
+
+    private static final Console CONSOLE = Console.global();
 
     UsageCommand() {
         super(new CommandInfo(NAME, ""));
@@ -43,7 +43,7 @@ final class UsageCommand extends CommandModel {
 
     @Override
     public CommandExecution createExecution(CommandParser.Resolver resolver) {
-        return this::execute;
+        return UsageCommand::printUsage;
     }
 
     private static Map<String, String> createGlobalOptionsMap() {
@@ -58,24 +58,32 @@ final class UsageCommand extends CommandModel {
         return map;
     }
 
-    private void execute(CommandContext context) {
+    static void printUsage(CommandContext context) {
         Map<String, String> commands = new LinkedHashMap<>();
         for (CommandModel cmdModel : context.allCommands()) {
             CommandInfo cmdInfo = cmdModel.command();
             commands.put(cmdInfo.name(), cmdInfo.description());
         }
-        int maxKeyWidth = OutputHelper.maxKeyWidth(GLOBAL_OPTIONS, commands);
-        String styledName = BoldBlue.apply(context.cliName());
-        String styledCommand = Italic.apply("COMMAND");
-        String styledInfo = BoldBlue.apply(context.cliName()) + " " + styledCommand + " " + BoldBlue.apply("--help");
-        Log.info("%n%s%n", Bold.apply(context.cliDescription()));
-        Log.info("Usage: %s [OPTIONS] %s%n", styledName, styledCommand);
-        Log.info("Options\n");
-        Log.info(OutputHelper.table(GLOBAL_OPTIONS, maxKeyWidth));
-        Log.info("\nCommands\n");
+        var out = CONSOLE.out();
+        var buf = new StringBuilder();
+        var block = Console.Output.create(OutputStreams.text(buf), out.renderer());
+        block.renderLine(
+                "%n$(bold %s)%n%nUsage: $(BLUE %s) [OPTIONS] $(italic COMMAND)%n",
+                context.cliDescription(), context.cliName());
+
+        var table = new AnsiTable<Map.Entry<String, String>>()
+                .indent(2)
+                .separator("    ")
+                .column(Map.Entry::getKey)
+                .column(Map.Entry::getValue)
+                .sizeFrom(GLOBAL_OPTIONS.entrySet(), commands.entrySet());
+        block.renderLine("Options%n%n%s%n%nCommands%n", table.format(GLOBAL_OPTIONS.entrySet()));
         if (!commands.isEmpty()) {
-            Log.info(OutputHelper.table(commands, maxKeyWidth));
+            block.renderLine(table.format(commands.entrySet()));
         }
-        Log.info("%nRun %s for more information on a command.", styledInfo);
+        block.renderLine(
+                "%nRun $(BLUE %s) $(italic COMMAND) $(BLUE --help) for more information on a command.",
+                context.cliName());
+        out.print(buf.toString());
     }
 }

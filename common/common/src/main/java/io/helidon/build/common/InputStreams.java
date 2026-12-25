@@ -22,8 +22,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.PrintStream;
-import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -79,21 +77,6 @@ public final class InputStreams {
     }
 
     /**
-     * Wraps the given output stream as a {@code PrintStream} that uses UTF8 encoding.
-     *
-     * @param out       The stream to wrap.
-     * @param autoFlush {@code true} If stream should flush on each line.
-     * @return The stream.
-     */
-    public static PrintStream toPrintStream(OutputStream out, boolean autoFlush) {
-        try {
-            return new PrintStream(out, autoFlush, UTF_8.displayName());
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    /**
      * Reads the contents of the given input stream as a list of UTF8 lines.
      *
      * @param in The input stream.
@@ -143,6 +126,47 @@ public final class InputStreams {
                     return '\r';
                 }
                 return i;
+            }
+        };
+    }
+
+    /**
+     * Read one UTF-8 line without reading beyond its LF terminator.
+     * A CR immediately before LF is removed.
+     *
+     * @param in input stream
+     * @return line, or null if EOF occurs before any bytes are read
+     * @throws IOException if reading fails
+     */
+    public static String readUtf8Line(InputStream in) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        int previous = -1;
+        int value;
+        while ((value = in.read()) != -1 && value != '\n') {
+            if (previous != -1) {
+                line.write(previous);
+            }
+            previous = value;
+        }
+        if (previous != -1 && (previous != '\r' || value == -1)) {
+            line.write(previous);
+        }
+        return value == -1 && previous == -1 ? null : line.toString(UTF_8);
+    }
+
+    /**
+     * Borrow an input stream. Closing the view leaves the underlying source open.
+     *
+     * @param source borrowed source
+     * @return independently closeable view
+     */
+    public static InputStream borrowed(InputStream source) {
+        return new java.io.FilterInputStream(Objects.requireNonNull(source)) {
+            @Override
+            public void close() throws IOException {
+                InputStream closed = InputStream.nullInputStream();
+                closed.close();
+                in = closed;
             }
         };
     }

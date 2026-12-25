@@ -31,11 +31,14 @@ import io.helidon.build.cli.tests.ProcessInvocation.MonitorException;
 import io.helidon.build.common.LazyValue;
 import io.helidon.build.common.SourcePath;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static io.helidon.build.cli.tests.FunctionalUtils.CLI_DATA_URL;
 import static io.helidon.build.cli.tests.FunctionalUtils.CLI_DIR;
@@ -49,19 +52,17 @@ import static io.helidon.build.common.FileUtils.location;
 import static io.helidon.build.common.FileUtils.unique;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CliFunctionalTest {
 
     private static final Path CWD = location(CliFunctionalTest.class).resolve("../cli-functional-test").normalize();
     private static final LazyValue<Path> INPUT_FILE = new LazyValue<>(CliFunctionalTest::inputFile);
-
-    static {
-        LogLevel.set(LogLevel.DEBUG);
-    }
 
     @BeforeAll
     static void setup() {
@@ -113,8 +114,10 @@ class CliFunctionalTest {
     }
 
     @Test
-    void testBatchEmbedded() {
+    @ExtendWith(AmbientExtension.class)
+    void testBatchEmbedded(LoggerRecorder logger) {
         Path projectDir = unique(CWD, "batch-embedded");
+        logger.level(Level.INFO);
         Helidon.execute(
                 "init",
                 "--batch",
@@ -171,6 +174,7 @@ class CliFunctionalTest {
             Path projectDir = monitor.cwd().resolve("my-project");
             String expectedOutput = String.format("Switch directory to %s to use CLI", projectDir);
             assertThat(monitor.output(), containsString(expectedOutput));
+            assertThat(monitor.rawOutput(), not(containsString("\033[")));
             validateProject(projectDir);
         }
     }
@@ -248,9 +252,8 @@ class CliFunctionalTest {
                         "--version", CLI_VERSION.get())
                 .start()) {
 
-            monitor.await();
-            fail("Exception should have been thrown due to wrong flavor input.");
-        } catch (MonitorException ex) {
+            var ex = assertThrows(MonitorException.class, monitor::await);
+            assertThat(ex.getCause().getMessage(), endsWith("failed with exit code 1"));
             assertThat(ex.output(), containsString("Invalid choice: wrongFlavor"));
         }
     }
@@ -264,9 +267,8 @@ class CliFunctionalTest {
                         "--version", "0.0.0")
                 .start()) {
 
-            monitor.await();
-            fail("Exception should have been thrown because of wrong helidon version.");
-        } catch (MonitorException ex) {
+            var ex = assertThrows(MonitorException.class, monitor::await);
+            assertThat(ex.getCause().getMessage(), endsWith("failed with exit code 1"));
             assertThat(ex.output(), containsString("Helidon version 0.0.0 not found."));
         }
     }

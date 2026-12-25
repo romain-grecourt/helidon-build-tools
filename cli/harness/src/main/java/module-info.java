@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,7 @@
 module io.helidon.build.cli.harness {
     requires java.logging;
     requires static com.github.spotbugs.annotations;
-    requires io.helidon.build.common;
-    requires transitive io.helidon.build.common.ansi;
+    requires transitive io.helidon.build.common;
     exports io.helidon.build.cli.harness;
     uses io.helidon.build.cli.harness.CommandRegistry;
 }

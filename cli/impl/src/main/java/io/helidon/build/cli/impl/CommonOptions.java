@@ -29,11 +29,12 @@ import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.Option.Argument;
 import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.ansi.AnsiTextStyles;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ansi.AnsiTable;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.common.FileUtils.cwd;
@@ -44,6 +45,9 @@ import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
  */
 @CommandFragment
 final class CommonOptions {
+
+    private static final Console CONSOLE = Console.global();
+    private static final Logger LOGGER = Logger.global();
 
     /**
      * Where to look for CLI update information.
@@ -93,19 +97,19 @@ final class CommonOptions {
             UserConfig config = UserConfig.current();
             if (resetCache) {
                 try {
-                    Log.debug("clearing plugins and metadata cache");
+                    LOGGER.debug("clearing plugins and metadata cache");
                     config.clearCache();
                     config.clearPlugins();
                 } catch (Exception e) {
-                    Log.warn("reset failed: ", e);
+                    LOGGER.warn("reset failed: ", e);
                 }
             }
             if (!metadataUrl.equals(Metadata.DEFAULT_URL)) {
-                Log.debug("using metadata url %s", metadataUrl);
+                LOGGER.debug("using metadata url %s", metadataUrl);
             }
             metadata = Metadata.builder()
                                .url(metadataUrl)
-                               .debugPlugin(LogLevel.isDebug())
+                               .debugPlugin(LOGGER.isEnabled(Logger.Level.DEBUG))
                                .updateFrequency(config.checkForUpdatesIntervalHours())
                                .build();
         }
@@ -119,24 +123,29 @@ final class CommonOptions {
                 MavenVersion newCliVersion = cliUpdate.get();
                 MavenVersion helidonVersion = metadata().defaultVersion();
                 Map<Object, Object> releaseNotes = releaseNotes(helidonVersion);
-                Log.info();
+                var out = CONSOLE.out();
+                var buf = new StringBuilder();
+                var block = Console.Output.create(OutputStreams.text(buf), out.renderer());
+                block.println();
                 if (releaseNotes.isEmpty()) {
-                    Log.info("$(bold Version %s of this CLI is now available.)", newCliVersion);
+                    block.renderLine("$(bold Version %s of this CLI is now available.)", newCliVersion);
                 } else {
-                    Log.info("$(bold Version %s of this CLI is now available:)", newCliVersion);
-                    Log.info();
-                    Log.log(LogLevel.INFO, releaseNotes, AnsiTextStyles.Italic, AnsiTextStyles.Plain);
-                    Log.info();
+                    var table = new AnsiTable<Map.Entry<Object, Object>>()
+                            .column(entry -> String.valueOf(entry.getKey()), col -> col.styles("italic"))
+                            .column(entry -> String.valueOf(entry.getValue()), col -> col.styles("plain"));
+                    block.renderLine("$(bold Version %s of this CLI is now available:)%n", newCliVersion);
+                    block.renderLine(table.format(releaseNotes.entrySet()));
+                    block.println();
                 }
-                Log.info("Please see $(blue %s) to update.", UPDATE_URL);
-                Log.info();
+                block.renderLine("Please see $(blue %s) to update.%n", UPDATE_URL);
+                out.print(buf.toString());
             } else {
-                Log.debug("no update available");
+                LOGGER.debug("no update available");
             }
         } catch (Plugins.PluginFailedUnchecked ignore) {
-            // debug message has already been logged
+            // the command can continue if the update check fails
         } catch (Exception e) {
-            Log.debug("check for updates failed: %s", e.toString());
+            LOGGER.debug("check for updates failed: %s", e.toString());
         }
     }
 
@@ -146,9 +155,9 @@ final class CommonOptions {
             metadata().cliReleaseNotesOf(helidonVersion, sinceCliVersion).forEach((v, m) -> notes.put("    " + v, m));
             return notes;
         } catch (Plugins.PluginFailedUnchecked e) {
-            Log.debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
+            LOGGER.debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
         } catch (Exception e) {
-            Log.debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
+            LOGGER.debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
         }
         return Collections.emptyMap();
     }

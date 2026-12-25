@@ -52,7 +52,7 @@ import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.Lists;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.SourcePath;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.Checksum.md5;
 import static io.helidon.build.common.FileUtils.ensureDirectory;
@@ -63,6 +63,7 @@ import static java.util.Objects.requireNonNull;
  * Script compiler.
  */
 public class ScriptCompiler {
+    private static final Logger LOGGER = Logger.global();
 
     /**
      * Compiler validation exception.
@@ -852,7 +853,7 @@ public class ScriptCompiler {
         }
 
         void remove(Node node) {
-            Log.debug("Removing %s, path: %s, expression: %s",
+            LOGGER.debug("Removing %s, path: %s, expression: %s",
                     node,
                     Maps.mapValue(path(node), v -> Value.toString(v)),
                     expression(node.parent()));

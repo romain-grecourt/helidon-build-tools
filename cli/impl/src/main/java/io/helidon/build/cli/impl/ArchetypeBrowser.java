@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog;
 import io.helidon.build.cli.impl.InitOptions.Flavor;
-import io.helidon.build.common.Requirements;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiException;
 
 import static io.helidon.build.cli.impl.CommandRequirements.requireSupportedHelidonVersion;
 import static java.util.Objects.requireNonNull;
@@ -52,7 +53,7 @@ class ArchetypeBrowser {
         try {
             catalog = metadata.catalogOf(requireSupportedHelidonVersion(helidonVersion));
         } catch (Metadata.UpdateFailed | Plugins.PluginFailedUnchecked e) {
-            Requirements.failed(HELIDON_VERSION_NOT_FOUND, helidonVersion);
+            throw new AnsiException(HELIDON_VERSION_NOT_FOUND, Ansi.escape(helidonVersion));
         }
         this.catalog = catalog;
     }

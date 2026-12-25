@@ -18,6 +18,7 @@ package io.helidon.build.cli.impl;
 import java.nio.file.Path;
 
 import io.helidon.build.cli.impl.ProcessInvocation.Monitor;
+import io.helidon.build.cli.impl.ProcessInvocation.MonitorException;
 import io.helidon.build.common.test.utils.WorkDirExtension;
 
 import org.junit.jupiter.api.Test;
@@ -26,9 +27,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Tests {@code helidon --help}.
+ * Tests standalone help and argument diagnostics.
  */
 @ExtendWith(WorkDirExtension.class)
 class HelpCommandTestIT {
@@ -68,6 +71,60 @@ class HelpCommandTestIT {
     @Test
     void testVersionCommandHelp() {
         testHelp("version");
+    }
+
+    @Test
+    void testUnknownCommandUsesEffectiveLogLevelForSpacing() {
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("-Dlog.level=VERBOSE", "unknown", "init", "--help", "--plain")
+                .start()) {
+            var failure = assertThrows(MonitorException.class, monitor::await);
+            assertThat(failure.getCause().getMessage(), containsString("exit code 1"));
+            assertThat(monitor.recorder.stdErr(), containsString("error: 'unknown' is not a valid command."));
+            assertThat(monitor.recorder.stdOut(), is(System.lineSeparator().repeat(2)));
+        }
+    }
+
+    @Test
+    void testMalformedCommandUsesGlobalOptions() {
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("bad/name", "--plain", "--verbose")
+                .start()) {
+            var failure = assertThrows(MonitorException.class, monitor::await);
+            assertThat(failure.getCause().getMessage(), containsString("exit code 1"));
+            assertThat(monitor.recorder.stdErr(), is("error: Invalid command name: bad/name" + System.lineSeparator()));
+            assertThat(monitor.recorder.stdOut(), is(System.lineSeparator().repeat(2)));
+        }
+    }
+
+    @Test
+    void testParserFailureKeepsHelpHintWithErrorFlag() {
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .args("info", "--no-such-option", "--plain", "--error")
+                .start()) {
+            var failure = assertThrows(MonitorException.class, monitor::await);
+            assertThat(failure.getCause().getMessage(), containsString("exit code 1"));
+            String stderr = monitor.recorder.stdErr();
+            assertThat(stderr, containsString("no-such-option"));
+            assertThat(stderr, containsString("See 'helidon info --help'"));
+            assertThat(stderr, not(containsString("\tat ")));
+        }
+    }
+
+    @Test
+    void testUnreadableArgsFileReportsPlainDiagnostic() {
+        String path = workDir.resolve("$(red logs) 100%.args").toString();
+        try (var monitor = new ProcessInvocation().cwd(workDir).args("--args-file", path).start()) {
+            var failure = assertThrows(MonitorException.class, monitor::await);
+            assertThat(failure.getCause().getMessage(), containsString("exit code 1"));
+            String stderr = monitor.recorder.stdErr();
+            assertThat(stderr, containsString(path));
+            assertThat(stderr, not(containsString("\tat ")));
+            assertThat(stderr, not(containsString("\033[")));
+        }
     }
 
     private void testHelp(String command) {

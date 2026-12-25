@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,9 +31,11 @@ public abstract class Plugin {
         try {
             execute(args, System.out::println);
         } catch (IllegalArgumentException | Failed e) {
-            fail(e.getMessage());
+            System.err.println(e.getMessage());
+            System.exit(1);
         } catch (Throwable e) {
-            fail(e.toString());
+            System.err.println(e.toString());
+            System.exit(1);
         }
     }
 
@@ -88,16 +90,6 @@ public abstract class Plugin {
     static Plugin newInstance(String simpleClassName) throws Exception {
         final String className = Plugin.class.getPackageName() + "." + simpleClassName;
         return (Plugin) Class.forName(className).getDeclaredConstructor().newInstance();
-    }
-
-    /**
-     * Log an error message and exit the process with status 1.
-     *
-     * @param message The message.
-     */
-    static void fail(String message) {
-        Log.error(message);
-        System.exit(1);
     }
 
     /**

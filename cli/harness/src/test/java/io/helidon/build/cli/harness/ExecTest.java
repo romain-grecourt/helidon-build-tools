@@ -15,33 +15,55 @@
  */
 package io.helidon.build.cli.harness;
 
-import io.helidon.build.cli.harness.CommandContext.ExitStatus;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 import io.helidon.build.cli.harness.CommandModel.KeyValueInfo;
-
-import io.helidon.build.common.ansi.AnsiTextStyle;
-import io.helidon.build.common.logging.LogLevel;
-import io.helidon.build.common.logging.LogRecorder;
-import io.helidon.build.common.logging.Log;
 import io.helidon.build.common.Strings;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 
 import static io.helidon.build.common.FileUtils.readString;
 import static io.helidon.build.common.FileUtils.resourceAsPath;
-import static io.helidon.build.common.ansi.AnsiTextStyle.strip;
+import static io.helidon.build.common.ansi.AnsiEscapes.strip;
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Test the built-in commands and options.
  */
+@ExtendWith(AmbientExtension.class)
 class ExecTest {
 
     static final CommandRegistry REGISTRY = new TestCommandRegistry();
     static final String CLI_USAGE = readString(resourceAsPath("/cli-usage.txt", ExecTest.class));
     static final String HELP_CMD_HELP = readString(resourceAsPath("/help-cmd-help.txt", ExecTest.class));
     static final String SIMPLE_CMD_HELP = readString(resourceAsPath("/simple-cmd-help.txt", ExecTest.class));
+
+    private static final Console CONSOLE = Console.global();
+
+    private final ConsoleRecorder output;
+
+    ExecTest(ConsoleRecorder output) {
+        this.output = output;
+    }
+
+    @BeforeAll
+    static void plainOutput() {
+        AnsiState.disable();
+    }
 
     @Test
     void testUsage() {
@@ -59,6 +81,19 @@ class ExecTest {
     }
 
     @Test
+    void testStyledHelpKeepsAlignment() {
+        AnsiState.enable();
+        var ansi = exec("simple", "--help");
+        assertThat(Ansi.isStyled(ansi), is(true));
+        assertThat(strip(ansi), is(SIMPLE_CMD_HELP));
+
+        AnsiState.disable();
+        var plain = exec("simple", "--help");
+        assertThat(Ansi.isStyled(plain), is(false));
+        assertThat(plain, is(SIMPLE_CMD_HELP));
+    }
+
+    @Test
     void testCmd() {
         assertThat(exec("simple"), is("noop\n"));
         assertThat(exec("simple", "--foo"), is("foo\n"));
@@ -69,27 +104,52 @@ class ExecTest {
     void testCommonOptions() {
         assertThat(exec("common", "--key", "value"), is("value\n"));
         assertThat(exec("common", "--foo", "--key", "value"), is(equalTo("foo: value\n")));
-        CommandContext context = context();
-        exec(context, "common");
-        assertThat(context.exitAction().status(), is(ExitStatus.FAILURE));
-        assertThat(Strings.normalizeNewLines(context.exitAction().message()),
+        var runner = CommandRunner.builder().registry(REGISTRY).args("common", "--error").build();
+        var failure = assertThrows(CommandFailedException.class, runner::execute);
+        assertThat(Strings.normalizeNewLines(failure.getMessage()),
                 is("Missing required option: key\nSee 'test-cli common --help'"));
+        assertThat(failure.showStackTrace(), is(false));
     }
 
-    static CommandContext context() {
-        return new CommandContext(REGISTRY, null, false);
+    @Test
+    void testInvalidArgumentsFailDuringExecution() {
+        var builder = CommandRunner.builder().registry(REGISTRY);
+        var invalid = assertThrows(CommandFailedException.class, builder.args("bad/name").build()::execute);
+        assertThat(invalid.getMessage(), is("Invalid command name: bad/name"));
+
+        var unknown = assertThrows(CommandFailedException.class,
+                builder.args("unknown", "simple", "--help").build()::execute);
+        assertThat(unknown.getMessage(), containsString("'unknown' is not a valid command."));
+
+        var option = assertThrows(CommandFailedException.class, builder.args("simple", "--unknown").build()::execute);
+        assertThat(Strings.normalizeNewLines(option.getMessage()),
+                is("Unknown command option: unknown\nSee 'test-cli simple --help'"));
+
+        var helpOption = assertThrows(CommandFailedException.class,
+                builder.args("simple", "--help", "--unknown").build()::execute);
+        assertThat(Strings.normalizeNewLines(helpOption.getMessage()),
+                is("Unknown command option: unknown\nSee 'test-cli help --help'"));
     }
 
-    static String exec(CommandContext context, String... args) {
-        try (LogRecorder recorder = new LogRecorder(LogLevel.DEBUG).start()) {
-            CommandRunner.execute2(context, args);
-            String out = Strings.normalizeNewLines(recorder.output());
-            return strip(out);
-        }
+    @Test
+    void testExecuteReadsArgumentFileAgain(@TempDir Path workDir) throws IOException {
+        var argsFile = workDir.resolve("args.txt");
+        Files.writeString(argsFile, "simple --foo");
+        var runner = CommandRunner.builder().registry(REGISTRY).args("--args-file", argsFile.toString()).build();
+
+        int start = output.stdOut().length();
+        runner.execute();
+        Files.writeString(argsFile, "simple --bar");
+        runner.execute();
+
+        assertThat(Strings.normalizeNewLines(output.stdOut().substring(start)), is("foo\nbar\n"));
     }
 
-    static String exec(String... args) {
-        return AnsiTextStyle.strip(exec(context(), args));
+    private String exec(String... args) {
+        int start = output.stdOut().length();
+        var runner = CommandRunner.builder().registry(REGISTRY).args(args).build();
+        runner.execute();
+        return Strings.normalizeNewLines(output.stdOut().substring(start));
     }
 
     static final class TestCommandRegistry extends CommandRegistry {
@@ -115,11 +175,11 @@ class ExecTest {
         public CommandExecution createExecution(CommandParser.Resolver resolver) {
             return (context) -> {
                 if (resolver.resolve(FOO)) {
-                    Log.info("foo");
+                    CONSOLE.out().renderLine("foo");
                 } else if (resolver.resolve(BAR)) {
-                    Log.info("bar");
+                    CONSOLE.out().renderLine("bar");
                 } else {
-                    Log.info("noop");
+                    CONSOLE.out().renderLine("noop");
                 }
             };
         }
@@ -138,11 +198,11 @@ class ExecTest {
         @Override
         public CommandExecution createExecution(CommandParser.Resolver resolver) {
             return (context) -> {
-                String key = COMMON_OPTIONS.resolve(resolver).key;
+                var key = COMMON_OPTIONS.resolve(resolver).key;
                 if (resolver.resolve(FOO)) {
-                    Log.info("foo: " + key);
+                    CONSOLE.out().renderLine("foo: " + key);
                 } else {
-                    Log.info(key);
+                    CONSOLE.out().renderLine(key);
                 }
             };
         }

@@ -89,18 +89,6 @@
     </Match>
 
     <Match>
-        <!-- Return value of RichTextStyle.apply(RichText) ignored, but method has no side effect -->
-        <Class name="io.helidon.build.common.RichTextRenderer"/>
-        <Bug pattern="RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"/>
-    </Match>
-
-    <Match>
-        <!-- Return value of RichTextStyle.apply(RichText) ignored, but method has no side effect -->
-        <Class name="io.helidon.build.common.RichTextStyle$StyleList"/>
-        <Bug pattern="RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"/>
-    </Match>
-
-    <Match>
         <!-- may fail to close stream -->
         <Class name="io.helidon.build.common.SourcePath"/>
         <Bug pattern="OS_OPEN_STREAM"/>
@@ -124,15 +112,22 @@
         <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
     </Match>
 
-    <Match>
-        <!-- Possible information exposure through an error message -->
-        <Class name="io.helidon.build.common.logging.DefaultFormatter"/>
-        <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
-    </Match>
 
     <Match>
         <!-- used for hashing files -->
         <Class name="io.helidon.build.common.Checksum$MD5"/>
         <Bug pattern="WEAK_MESSAGE_DIGEST_MD5"/>
+    </Match>
+    <Match>
+        <!-- The shared fallback wraps JVM-owned stdin for the life of the process -->
+        <Class name="io.helidon.build.common.console.GlobalConsole"/>
+        <Method name="createFallback"/>
+        <Bug pattern="OBL_UNSATISFIED_OBLIGATION"/>
+    </Match>
+    <Match>
+        <!-- Debug logging deliberately includes exception stack traces -->
+        <Class name="io.helidon.build.common.logging.Formatters"/>
+        <Method name="trace"/>
+        <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
     </Match>
 </FindBugsFilter>

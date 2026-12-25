@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,18 +14,13 @@
  * limitations under the License.
  */
 
-import io.helidon.build.common.logging.LogWriter;
-import io.helidon.build.common.logging.LogFormatter;
-import io.helidon.build.common.RichTextProvider;
 
 /**
  * Helidon Build Tools Common.
  */
 module io.helidon.build.common {
-    requires java.logging;
     exports io.helidon.build.common;
     exports io.helidon.build.common.logging;
-    uses RichTextProvider;
-    uses LogWriter;
-    uses LogFormatter;
+    exports io.helidon.build.common.ansi;
+    exports io.helidon.build.common.console;
 }

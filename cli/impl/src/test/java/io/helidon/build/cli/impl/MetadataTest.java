@@ -32,25 +32,23 @@ import java.util.function.LongSupplier;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog.ArchetypeEntry;
 import io.helidon.build.common.Maps;
-import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.RichTextRenderer;
 import io.helidon.build.common.SubstitutionVariables;
-import io.helidon.build.common.logging.LogRecorder;
+import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.console.ConsoleRecorder;
 import io.helidon.build.common.maven.MavenVersion;
+import io.helidon.build.common.test.utils.AmbientExtension;
 import io.helidon.build.common.test.utils.HttpServer;
 import io.helidon.build.common.test.utils.HttpServer.Filter;
 import io.helidon.build.common.test.utils.HttpServer.FilterChain;
 import io.helidon.build.common.test.utils.HttpServer.Request;
 import io.helidon.build.common.test.utils.HttpServer.Response;
-import io.helidon.build.common.test.utils.LogRecordExtension;
 import io.helidon.build.common.test.utils.WorkDirExtension;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import static io.helidon.build.common.FileUtils.zip;
-import static io.helidon.build.common.PrintStreams.STDOUT;
-import static io.helidon.build.common.ansi.AnsiTextStyle.strip;
 import static io.helidon.build.common.test.utils.FunctionalMatchers.hasProperty;
 import static io.helidon.build.common.test.utils.LogMatchers.matches;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -62,18 +60,31 @@ import static org.hamcrest.Matchers.is;
 /**
  * Unit test for class {@link Metadata}.
  */
-@ExtendWith(LogRecordExtension.class)
+@ExtendWith(AmbientExtension.class)
 @ExtendWith(WorkDirExtension.class)
 class MetadataTest {
 
-    private final LogRecorder recorder;
+    private final ConsoleRecorder recorder;
     private final Path workDir;
     private final SubstitutionVariables variables;
+    private int outputOffset;
 
-    MetadataTest(LogRecorder recorder, Path workDir) {
+    MetadataTest(ConsoleRecorder recorder, Path workDir) {
         this.recorder = recorder;
         this.workDir = workDir;
         this.variables = SubstitutionVariables.of(Map.of("workDir", workDir.toString()));
+    }
+
+    @BeforeAll
+    static void plainOutput() {
+        AnsiState.disable();
+    }
+
+    private String readOutput() {
+        String output = recorder.output();
+        String newOutput = output.substring(outputOffset);
+        outputOffset = output.length();
+        return newOutput;
     }
 
     @Test
@@ -111,7 +122,7 @@ class MetadataTest {
             assertThat(Files.readString(workDir.resolve("2.0.0/.lastUpdate")), is("<no-etag>"));
             assertThat(Files.exists(workDir.resolve("2.0.0/cli-data.zip")), is(false));
 
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (not found) for ${path:${workDir}/2.0.0/.lastUpdate}
                     Updating metadata for Helidon version 2.0.0
@@ -119,7 +130,6 @@ class MetadataTest {
                     updated ${path:${workDir}/2.0.0/.lastUpdate} with etag <no-etag>
                     ~...
                     wrote versions.xml to ${path:${workDir}/versions.xml}
-                    ~...
                     """));
         }
     }
@@ -151,12 +161,12 @@ class MetadataTest {
             var metadata = metadata(server.url(), 1, TimeUnit.DAYS, now::get);
             assertThat(metadata.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(filter.requests, is(List.of()));
-            recorder.output();
+            readOutput();
 
             now.addAndGet(1000);
             assertThat(metadata.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(filter.requests, is(List.of()));
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check is false (retry) for ${path:${workDir}/1.0.0/.lastUpdate}
                     """));
@@ -164,7 +174,7 @@ class MetadataTest {
             now.incrementAndGet();
             assertThat(metadata.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(filter.requests, is(List.of()));
-            output = strip(recorder.output());
+            output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check is false for ${path:${workDir}/1.0.0/.lastUpdate} ~.*
                     """));
@@ -204,7 +214,7 @@ class MetadataTest {
             var beforeExpiry = metadata(server.url(), 1000, TimeUnit.MILLISECONDS, () -> 10_999);
             assertThat(beforeExpiry.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(filter.requests, is(List.of()));
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check is false for ${path:${workDir}/1.0.0/.lastUpdate} ~.*
                     """));
@@ -212,7 +222,7 @@ class MetadataTest {
             var atExpiry = metadata(server.url(), 1000, TimeUnit.MILLISECONDS, () -> 11_000);
             assertThat(atExpiry.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(filter.paths(), is(List.of("/1.0.0/cli-data.zip", "/versions.xml")));
-            output = strip(recorder.output());
+            output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check is true for ${path:${workDir}/1.0.0/.lastUpdate} ~.*
                     Updating metadata for Helidon version 1.0.0
@@ -249,7 +259,7 @@ class MetadataTest {
             assertThat(filter.paths(), is(List.of("/1.0.0/cli-data.zip", "/versions.xml")));
             assertThat(Files.readString(workDir.resolve("1.0.0/.lastUpdate")), is("\"v1\""));
 
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (not found) for ${path:${workDir}/1.0.0/.lastUpdate}
                     Updating metadata for Helidon version 1.0.0
@@ -259,7 +269,7 @@ class MetadataTest {
             now.addAndGet(1001);
             assertThat(metadata.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(filter.paths(), is(List.of("/1.0.0/cli-data.zip", "/versions.xml")));
-            output = strip(recorder.output());
+            output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check is false (disabled) for ${path:${workDir}/1.0.0/.lastUpdate}
                     """));
@@ -295,7 +305,7 @@ class MetadataTest {
             var now = new AtomicLong(10_000);
             var metadata = metadata(server.url(), 0, TimeUnit.MILLISECONDS, now::get);
             assertThat(metadata.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
-            recorder.output(); // drain output
+            readOutput(); // drain output
 
             var lastUpdate = workDir.resolve("1.0.0/.lastUpdate");
             Files.setLastModifiedTime(lastUpdate, FileTime.fromMillis(1));
@@ -311,13 +321,12 @@ class MetadataTest {
                     "/1.0.0/cli-data.zip", "/versions.xml")));
             assertThat(filter.ifNoneMatch("/1.0.0/cli-data.zip"), is(List.of(List.of(), List.of("\"v1\""))));
 
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (zero delay) for ${path:${workDir}/1.0.0/.lastUpdate}
                     Updating metadata for Helidon version 1.0.0
                     ~...
                     not modified ~.*/1.0.0/cli-data.zip
-                    ~...
                     updated ${path:${workDir}/1.0.0/.lastUpdate} with etag "v1"
                     ~...
                     """));
@@ -359,7 +368,7 @@ class MetadataTest {
             var metadata = metadata(server.url(), 0, TimeUnit.MILLISECONDS, now::get);
             assertThat(metadata.cliVersionOf(v("1.0.0"), false), is(v("1.2.3")));
             assertThat(Files.exists(workDir.resolve("1.0.0/obsolete.txt")), is(true));
-            recorder.output();
+            readOutput();
 
             now.addAndGet(1001);
             assertThat(Maps.from(metadata.propertiesOf(v("1.0.0")).entrySet()), is(Map.of(
@@ -373,7 +382,7 @@ class MetadataTest {
                     "/1.0.0/cli-data.zip", "/versions.xml")));
             assertThat(filter.ifNoneMatch("/1.0.0/cli-data.zip"), is(List.of(List.of(), List.of("\"v1\""))));
 
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (zero delay) for ${path:${workDir}/1.0.0/.lastUpdate}
                     Updating metadata for Helidon version 1.0.0
@@ -411,7 +420,7 @@ class MetadataTest {
             var now = new AtomicLong(10_000);
             var metadata = metadata(server.url(), 2000, TimeUnit.MILLISECONDS, now::get);
             assertThat(metadata.defaultVersion(), is(v("1.0.0")));
-            recorder.output();
+            readOutput();
 
             versionsXml.set("""
                     <data>
@@ -431,7 +440,7 @@ class MetadataTest {
                     "/versions.xml", "/1.0.0/cli-data.zip",
                     "/versions.xml", "/2.0.0/cli-data.zip")));
 
-            var output = strip(recorder.output());
+            var output = readOutput();
             assertThat(output, matches(this::substitutionValue, """
                     stale check is true for ${path:${workDir}/versions.xml} ~.*
                     Looking up default Helidon version
@@ -439,7 +448,6 @@ class MetadataTest {
                     wrote versions.xml to ${path:${workDir}/versions.xml}
                     ~...
                     updated ${path:${workDir}/2.0.0/.lastUpdate} with etag "v2"
-                    ~...
                     """));
         }
     }
@@ -759,11 +767,6 @@ class MetadataTest {
                 .updateFrequencyUnits(updateFrequencyUnits)
                 .timeSource(timeSource)
                 .debugPlugin(true)
-                .pluginStdOut(PrintStreams.apply(STDOUT, it -> {
-                    var stripped = strip(RichTextRenderer.render(it));
-                    recorder.addEntry(stripped);
-                    return stripped;
-                }))
                 .build();
     }
 

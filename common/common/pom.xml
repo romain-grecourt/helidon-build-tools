@@ -29,6 +29,7 @@
 
     <properties>
         <spotbugs.exclude>etc/spotbugs/exclude.xml</spotbugs.exclude>
+        <maven.compiler.testRelease>17</maven.compiler.testRelease>
     </properties>
 
     <dependencies>

@@ -15,22 +15,23 @@
  */
 package io.helidon.build.cli.tests;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
-import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
-import io.helidon.build.common.ansi.AnsiTextStyle;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ProcessMonitor.ProcessException;
+import io.helidon.build.common.Unchecked.CheckedSupplier;
+import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
 
 abstract class ProcessInvocation {
-
-    static {
-        LogLevel.set(LogLevel.DEBUG);
-    }
 
     protected Path cwd;
     protected Path logDir;
@@ -53,15 +54,23 @@ abstract class ProcessInvocation {
 
     abstract Monitor start();
 
-    static class Recorder {
-        private final StringBuffer sb = new StringBuffer();
-
-        void record(String s) {
-            sb.append(s);
-        }
-
-        String output() {
-            return sb.toString();
+    Monitor start(Path logFile, CheckedSupplier<ProcessMonitor, Exception> launch) {
+        try {
+            var log = Files.newOutputStream(logFile);
+            var recorder = ConsoleRecorder.create(Console.builder().output(log).error(log).build());
+            try {
+                return new Monitor(Console.callWith(recorder, launch), recorder, cwd, log);
+            } catch (IOException | IllegalStateException | Error e) {
+                try (log) {
+                    throw e;
+                }
+            } catch (Exception e) {
+                try (log) {
+                    throw new MonitorException(recorder.output(), e);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -70,7 +79,7 @@ abstract class ProcessInvocation {
 
         MonitorException(String output, Exception cause) {
             super(cause);
-            this.output = AnsiTextStyle.strip(output);
+            this.output = AnsiEscapes.strip(output);
         }
 
         String output() {
@@ -80,17 +89,23 @@ abstract class ProcessInvocation {
 
     static class Monitor implements AutoCloseable {
         final ProcessMonitor monitor;
-        final Recorder recorder;
+        final ConsoleRecorder recorder;
         final Path cwd;
+        private final OutputStream log;
 
-        Monitor(ProcessMonitor monitor, Recorder recorder, Path cwd) {
+        Monitor(ProcessMonitor monitor, ConsoleRecorder recorder, Path cwd, OutputStream log) {
             this.monitor = monitor;
             this.recorder = recorder;
             this.cwd = cwd;
+            this.log = log;
         }
 
         String output() {
-            return AnsiTextStyle.strip(recorder.output());
+            return AnsiEscapes.strip(rawOutput());
+        }
+
+        String rawOutput() {
+            return recorder.output();
         }
 
         Path cwd() {
@@ -99,7 +114,11 @@ abstract class ProcessInvocation {
 
         @Override
         public void close() {
-            monitor.stop();
+            try (log) {
+                monitor.stop();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
 
         boolean isAlive() {
@@ -109,10 +128,8 @@ abstract class ProcessInvocation {
         void await() throws MonitorException {
             try {
                 monitor.waitForCompletion(10, TimeUnit.MINUTES);
-            } catch (ProcessTimeoutException
-                     | ProcessFailedException
-                     | InterruptedException e) {
-                throw new MonitorException(recorder.output(), e);
+            } catch (ProcessException | InterruptedException e) {
+                throw new MonitorException(rawOutput(), e);
             }
         }
 

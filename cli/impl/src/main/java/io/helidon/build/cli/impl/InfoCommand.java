@@ -15,7 +15,7 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,10 +30,12 @@ import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.GlobalOptions;
 import io.helidon.build.common.ConfigProperties;
-import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.OutputStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.Time;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.AnsiTable;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.HELIDON_VERSION;
@@ -47,21 +49,20 @@ import static io.helidon.build.cli.common.ProjectConfig.PROJECT_VERSION;
 import static io.helidon.build.cli.impl.Metadata.HELIDON_3;
 import static io.helidon.build.cli.impl.UserConfig.DEFAULT_PROJECT_NAME_KEY;
 import static io.helidon.build.cli.impl.VersionCommand.addProjectProperty;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
-import static io.helidon.build.common.Strings.padding;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
-import static io.helidon.build.common.logging.Log.maxKeyWidth;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * The {@code info} command.
  */
 @Command(name = "info", description = "Print project information")
 public final class InfoCommand extends BaseCommand {
+    private static final Console CONSOLE = Console.global();
+    private static final Logger LOGGER = Logger.global();
     private static final int MIN_WIDTH = "plugin.build.revision".length();
     private static final String EOL = System.lineSeparator();
     private static final int DEFAULT_BUILDER_SIZE = 2048;
     private static final int VERBOSE_BUILDER_SIZE = 16384;
+    private static final String EOL_MARKER = "~@~";
 
     @Creator
     InfoCommand(CommonOptions commonOptions) {
@@ -77,7 +78,6 @@ public final class InfoCommand extends BaseCommand {
         GlobalOptions options = context.globalOptions();
         boolean verbose = options.verbose();
         boolean plain = options.plain();
-        StringBuilder builder = new StringBuilder(verbose ? VERBOSE_BUILDER_SIZE : DEFAULT_BUILDER_SIZE);
 
         // User config
 
@@ -172,25 +172,35 @@ public final class InfoCommand extends BaseCommand {
 
         // Log them all
 
-        int maxWidth = Math.max(maxKeyWidth(userConfigProps, buildProps, systemProps, envVars, projectProps), MIN_WIDTH);
-        append(builder, "User Config", userConfigProps, maxWidth);
-        append(builder, "Project Config", projectProps, maxWidth);
-        append(builder, "General", buildProps, maxWidth);
+        var table = new AnsiTable<Map.Entry<Object, Object>>()
+                .column(entry -> String.valueOf(entry.getKey()), col -> col.styles("italic").minWidth(MIN_WIDTH))
+                .column(entry -> String.valueOf(entry.getValue()), col -> col.styles("bold", "blue"))
+                .sizeFrom(userConfigProps.entrySet(), projectProps.entrySet(), buildProps.entrySet(),
+                        metaProps.entrySet(), systemProps.entrySet(), envVars.entrySet());
+        var out = CONSOLE.out();
+        var buf = new StringBuilder(verbose ? VERBOSE_BUILDER_SIZE : DEFAULT_BUILDER_SIZE);
+        var block = Console.Output.create(OutputStreams.text(buf), out.renderer());
+        printSection(block, table, "User Config", userConfigProps);
+        printSection(block, table, "Project Config", projectProps);
+        printSection(block, table, "General", buildProps);
 
+        ByteArrayOutputStream stdOut = new ByteArrayOutputStream();
         try {
-            PrintStream stdOut = PrintStreams.delegate(DEVNULL, (p, s) -> builder.append(s.replace("~@~", EOL)));
-            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, stdOut);
+            Console console = Console.builder().from(CONSOLE).output(stdOut).build();
+            Console.runWith(console, () -> Plugins.execute("GetInfo", pluginArgs(table.columnWidth(0), plain), 5));
         } catch (Plugins.PluginFailed e) {
-            Log.error(e, "Unable to get system info");
+            LOGGER.error(e, "Unable to get system info");
         }
-        append(builder, "Metadata", metaProps, maxWidth);
-        append(builder, "System Properties", systemProps, maxWidth);
-        append(builder, "Environment Variables", envVars, maxWidth);
+        block.render(stdOut.toString(UTF_8).replace(EOL_MARKER, EOL));
+        printSection(block, table, "Metadata", metaProps);
+        printSection(block, table, "System Properties", systemProps);
+        printSection(block, table, "Environment Variables", envVars);
 
         if (!verbose) {
-            appendLine(builder, "%nRun 'helidon info --verbose' for more detail.");
+            block.println();
+            block.println("Run 'helidon info --verbose' for more detail.");
         }
-        Log.info(builder.toString());
+        out.print(buf.toString());
     }
 
     private List<String> pluginArgs(int maxWidth, boolean plain) {
@@ -214,26 +224,10 @@ public final class InfoCommand extends BaseCommand {
         return sb.toString();
     }
 
-    private void appendLine(StringBuilder builder, String line, Object... args) {
-        builder.append(String.format(line, args));
-        appendLine(builder);
-    }
-
-    private void appendLine(StringBuilder builder) {
-        builder.append(EOL);
-    }
-
-    private void append(StringBuilder builder, String header, Map<Object, Object> map, int maxKeyWidth) {
-        if (!map.isEmpty()) {
-            appendLine(builder);
-            appendLine(builder, "$(bold | %s)", header);
-            appendLine(builder);
-            map.forEach((key, value) -> {
-                key = key.toString().replace("%", "%%");
-                value = value.toString().replace("%", "%%");
-                String padding = padding(" ", maxKeyWidth, key.toString());
-                appendLine(builder, "%s %s %s", Italic.apply(key), padding, BoldBlue.apply(value));
-            });
+    private static void printSection(Console.Output block, AnsiTable<Map.Entry<Object, Object>> table,
+                                     String heading, Map<Object, Object> rows) {
+        if (!rows.isEmpty()) {
+            block.renderLine("%n$(bold | %s)%n%n%s", heading, table.format(rows.entrySet()));
         }
     }
 }

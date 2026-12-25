@@ -20,8 +20,8 @@ import java.nio.file.Path;
 
 import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.common.RequirementFailure;
-import io.helidon.build.common.Requirements;
-import io.helidon.build.common.RichTextRenderer;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiException;
 import io.helidon.build.common.maven.MavenCommand;
 import io.helidon.build.common.maven.MavenModel;
 import io.helidon.build.common.maven.MavenModel.Parent;
@@ -34,7 +34,7 @@ import static io.helidon.build.common.FileUtils.requireJavaExecutable;
 import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 
 /**
- * Command assertions with message strings formatted via {@link RichTextRenderer#render(String, Object...)}.
+ * Command assertions.
  */
 public class CommandRequirements {
 
@@ -47,7 +47,7 @@ public class CommandRequirements {
      *
      * @param helidonVersion The version.
      * @return The version, for chaining.
-     * @throws RequirementFailure If the version does not meet the requirement.
+     * @throws AnsiException if the version does not meet the requirement
      */
     static String requireSupportedHelidonVersion(String helidonVersion) {
         requireSupportedHelidonVersion(toMavenVersion(helidonVersion));
@@ -59,12 +59,14 @@ public class CommandRequirements {
      *
      * @param helidonVersion The version.
      * @return The version, for chaining.
-     * @throws RequirementFailure If the version does not meet the requirement.
+     * @throws AnsiException if the version does not meet the requirement
      */
     static MavenVersion requireSupportedHelidonVersion(MavenVersion helidonVersion) {
-        Requirements.require(helidonVersion.equals(ALLOWED_HELIDON_SNAPSHOT_VERSION)
-                        || helidonVersion.isGreaterThanOrEqualTo(MINIMUM_HELIDON_VERSION),
-                "$(red Helidon version) $(RED %s) $(red is not supported.)", helidonVersion);
+        if (!helidonVersion.equals(ALLOWED_HELIDON_SNAPSHOT_VERSION)
+                && !helidonVersion.isGreaterThanOrEqualTo(MINIMUM_HELIDON_VERSION)) {
+            throw new AnsiException("$(red Helidon version) $(RED %s) $(red is not supported.)",
+                                    Ansi.escape(helidonVersion.toString()));
+        }
         return helidonVersion;
     }
 
@@ -72,9 +74,9 @@ public class CommandRequirements {
      * An unsupported Java version was found.
      */
     static void unsupportedJavaVersion() {
-        throw new RequirementFailure(
+        throw new AnsiException(
                 "$(red Java version at %s is not supported: 11 or later is required.)",
-                requireJavaExecutable());
+                Ansi.escape(requireJavaExecutable().toString()));
     }
 
     /**
@@ -109,22 +111,22 @@ public class CommandRequirements {
         } catch (IllegalArgumentException e) {
             String message = e.getMessage();
             if (message.contains("does not exist")) {
-                message = "$(italic Please cd to a project directory.)";
+                throw new AnsiException("$(italic Please cd to a project directory.)");
             }
-            throw new RequirementFailure(message);
+            throw new RequirementFailure("%s", message);
         }
     }
 
     /**
      * Assert that the given version directory exists.
      *
-     * @throws RequirementFailure If the directory does not exist.
+     * @throws AnsiException if the directory does not exist
      */
     static Path requireHelidonVersionDir(Path versionDir) {
         try {
             return requireDirectory(versionDir);
         } catch (Exception e) {
-            throw new RequirementFailure("$(italic Version %s not found.)", versionDir.getFileName());
+            throw new AnsiException("$(italic Version %s not found.)", Ansi.escape(String.valueOf(versionDir.getFileName())));
         }
     }
 

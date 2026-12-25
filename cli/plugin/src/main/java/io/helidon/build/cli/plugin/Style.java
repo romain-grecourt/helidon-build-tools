@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,7 +23,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 class Style {
     private static final String STYLE_PREFIX = "$(";
     private static final String STYLE_SUFFIX = ")";
-    private static final String ESCAPED_STYLE_SUFFIX = "\\)";
     private static final AtomicBoolean ENABLED = new AtomicBoolean(true);
 
     /**
@@ -43,11 +42,15 @@ class Style {
      */
     static String style(String style, Object message, Object... args) {
         if (ENABLED.get()) {
-            final String msg = String.format(message.toString(), args).replace(STYLE_SUFFIX, ESCAPED_STYLE_SUFFIX);
+            final String msg = escape(String.format(message.toString(), args));
             return STYLE_PREFIX + style + " " + msg + STYLE_SUFFIX;
         } else {
             return String.format(message.toString(), args);
         }
+    }
+
+    private static String escape(String text) {
+        return text.replace("\\", "\\\\").replace("$(", "\\$(").replace(")", "\\)");
     }
 
     /**

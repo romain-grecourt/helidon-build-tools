@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,8 +28,6 @@ import static java.io.File.pathSeparatorChar;
  */
 public class JavaProcessBuilder {
 
-    private static final String PATH_VAR = "PATH";
-
     /**
      * Returns a new instance.
      *
@@ -45,8 +43,8 @@ public class JavaProcessBuilder {
             if (javaHomeExecutable.isPresent()) {
                 final Map<String, String> env = builder.environment();
                 final String javaBinDir = javaHomeExecutable.get().getParent().toString();
-                final String pathVar = javaBinDir + pathSeparatorChar + env.get(PATH_VAR);
-                env.put(PATH_VAR, pathVar);
+                final String pathVar = javaBinDir + pathSeparatorChar + env.get("PATH");
+                env.put("PATH", pathVar);
             }
         }
         return builder;

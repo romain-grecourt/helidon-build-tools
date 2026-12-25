@@ -17,7 +17,6 @@
 package io.helidon.build.linker;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,19 +27,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import io.helidon.build.common.OSType;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.logging.LogFormatter;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static io.helidon.build.common.FileUtils.fileName;
 import static io.helidon.build.common.FileUtils.javaExecutableInDir;
 import static io.helidon.build.common.FileUtils.requireDirectory;
 import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.OSType.CURRENT_OS;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.linker.Configuration.DEFAULT_MAX_APP_START_SECONDS;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
 import static java.util.Objects.requireNonNull;
@@ -50,6 +46,7 @@ import static java.util.Objects.requireNonNull;
  * Assumes that it can cause the application to exit once startup has completed by setting the "exit.on.startup" system property.
  */
 public final class ClassDataSharing {
+    private static final Logger.Formatter FORMATTER = Logger.Formatter.global();
     private final Path applicationJar;
     private final Path classListFile;
     private final Path archiveFile;
@@ -403,31 +400,28 @@ public final class ClassDataSharing {
 
             processBuilder.directory(jri.toFile());
 
-            PrintStream stdOut;
-            PrintStream stdErr;
+            Console console = Console.quiet();
             if (logOutput) {
-                stdOut = PrintStreams.apply(STDOUT, LogFormatter.of(LogLevel.DEBUG));
-                stdErr = PrintStreams.apply(STDERR, LogFormatter.of(LogLevel.WARN));
-            } else {
-                stdOut = DEVNULL;
-                stdErr = DEVNULL;
+                console = Console.builder()
+                        .from(Console.current())
+                        .outputLines(Builder::filter, line -> FORMATTER.format(Level.DEBUG, null, line))
+                        .errorLines(Builder::filter, line -> FORMATTER.format(Level.WARN, null, line))
+                        .build();
             }
             ProcessMonitor.builder()
-                          .description(action)
-                          .processBuilder(processBuilder)
-                          .stdOut(stdOut)
-                          .stdErr(stdErr)
-                          .filter(Builder::filter)
-                          .build()
-                          .execute(maxWaitSeconds, TimeUnit.SECONDS);
-        }
-
-        private static boolean filter(String line) {
-            return !line.startsWith("skip writing class") && !line.startsWith("Preload Warning: Cannot find");
+                    .description(action)
+                    .processBuilder(processBuilder)
+                    .console(console)
+                    .build()
+                    .execute(maxWaitSeconds, TimeUnit.SECONDS);
         }
 
         private Path javaPath() {
             return requireFile(javaExecutableInDir(jri));
+        }
+
+        private static boolean filter(String line) {
+            return !line.startsWith("skip writing class") && !line.startsWith("Preload Warning: Cannot find");
         }
 
         private static boolean isValid(Collection<?> value) {

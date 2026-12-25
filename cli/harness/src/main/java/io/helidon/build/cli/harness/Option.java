@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,8 +35,8 @@ public @interface Option {
     /**
      * Name predicate to validate option names.
      */
-    Predicate<String> VALID_NAME = Pattern.compile("^[a-zA-Z0-9]{1,}[-]?[a-zA-Z0-9]{0,}[-]?[a-zA-Z0-9]{0,}[-]?[a-zA-Z0-9]{0,}$")
-                                          .asMatchPredicate();
+    Predicate<String> VALID_NAME = Pattern.compile("^[a-zA-Z0-9]+-?[a-zA-Z0-9]*-?[a-zA-Z0-9]*-?[a-zA-Z0-9]*$")
+            .asMatchPredicate();
 
     /**
      * Describes a unique key with a multiple values command line option. It is passed with two separate command line arguments:

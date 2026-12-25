@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,11 +19,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-import io.helidon.build.common.logging.Log;
-
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
+import io.helidon.build.common.OutputStreams;
+import io.helidon.build.common.ansi.AnsiTable;
+import io.helidon.build.common.console.Console;
 
 /**
  * The {@code help} command.
@@ -49,6 +47,8 @@ class HelpCommand extends CommandModel {
 
     private static final class HelpCommandExecution implements CommandExecution {
 
+        private static final Console CONSOLE = Console.global();
+
         private final CommandParser.Resolver resolver;
         private Map<String, String> options;
         private Map<String, String> required;
@@ -61,7 +61,8 @@ class HelpCommand extends CommandModel {
         private Optional<String> commandName(CommandContext context) {
             return Optional.ofNullable(resolver.resolve(ARG_INFO))
                            // if the help command is forced because of --help, the actual command arg is the original command name
-                           .or(() -> context.parser().commandName().map((command) -> "help".equals(command) ? null : command))
+                           .or(() -> Optional.ofNullable(context.requestedCommandName())
+                                   .filter(command -> !"help".equals(command)))
                            // if --help is found at this point, this is help about the help command
                            .or(() -> Optional.ofNullable(resolver.resolve(GlobalOptions.HELP_FLAG_INFO) ? "help" : null));
         }
@@ -69,22 +70,15 @@ class HelpCommand extends CommandModel {
         @Override
         public void execute(CommandContext context) {
             commandName(context).ifPresentOrElse(
-                    // execute
-                    (commandName) -> this.doExecute(context, commandName),
-                    // just help, print usage
-                    context::execute);
+                    commandName -> doExecute(context, commandName),
+                    () -> UsageCommand.printUsage(context));
         }
 
         private void doExecute(CommandContext context, String commandName) {
-            context.command(commandName).ifPresentOrElse(
-                    // execute
-                    (command) -> this.doExecute(context, command),
-                    // command name is not found
-                    () -> context.commandNotFoundError(commandName));
+            doExecute(context, context.command(commandName).orElseThrow(() -> context.commandNotFoundError(commandName)));
         }
 
         private void doExecute(CommandContext context, CommandModel model) {
-            StringBuilder usage = new StringBuilder();
             requiredOptions = new StringBuilder();
             required = new LinkedHashMap<>();
             options = new LinkedHashMap<>(UsageCommand.GLOBAL_OPTIONS);
@@ -110,19 +104,28 @@ class HelpCommand extends CommandModel {
                     }
                 }
             }
+            var out = CONSOLE.out();
+            var buf = new StringBuilder();
+            var block = Console.Output.create(OutputStreams.text(buf), out.renderer());
+            block.renderLine("%n$(bold %s)%n", model.command().description());
+            block.render("Usage: $(BLUE %s %s) %s[$(italic OPTIONS)]",
+                    context.cliName(), model.command().name(), requiredOptions);
             if (!argument.isEmpty()) {
-                usage.append(' ').append(Italic.apply(argument));
+                block.renderLine(" $(italic %s)", argument);
+            } else {
+                block.println();
             }
-            String styledName = BoldBlue.apply(context.cliName() + " " + model.command().name());
-            Log.info("%n%s%n", Bold.apply(model.command().description()));
-            Log.info(String.format("Usage: %s %s[%s]%s", styledName, requiredOptions, Italic.apply("OPTIONS"), usage));
-            int maxKeyWidth = OutputHelper.maxKeyWidth(required, options);
+            var table = new AnsiTable<Map.Entry<String, String>>()
+                    .indent(2)
+                    .separator("    ")
+                    .column(Map.Entry::getKey, AnsiTable.Column::markup)
+                    .column(Map.Entry::getValue)
+                    .sizeFrom(required.entrySet(), options.entrySet());
             if (!required.isEmpty()) {
-                Log.info("\nRequired\n");
-                Log.info(OutputHelper.table(required, maxKeyWidth));
+                block.renderLine("%nRequired%n%n%s", table.format(required.entrySet()));
             }
-            Log.info("\nOptions\n");
-            Log.info(OutputHelper.table(options, maxKeyWidth));
+            block.renderLine("%nOptions%n%n%s", table.format(options.entrySet()));
+            out.print(buf.toString());
         }
 
         private void appendOption(NamedOptionInfo<?> option) {

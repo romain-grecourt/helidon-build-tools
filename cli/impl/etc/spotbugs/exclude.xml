@@ -23,6 +23,13 @@
         xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/3.1.0/spotbugs/etc/findbugsfilter.xsd">
 
     <Match>
+        <!-- The CLI prints a stack trace only when requested by its error flag -->
+        <Class name="io.helidon.build.cli.impl.Helidon"/>
+        <Method name="main"/>
+        <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
+    </Match>
+
+    <Match>
         <!-- Field should be package protected -->
         <Class name="io.helidon.build.cli.impl.BuildCommandModel"/>
         <Bug pattern="MS_PKGPROTECT"/>

@@ -32,8 +32,8 @@ import io.helidon.build.common.Maps;
 import io.helidon.build.common.SubstitutionVariables;
 
 import static io.helidon.build.cli.common.ProjectConfig.DOT_HELIDON;
-import static io.helidon.build.cli.harness.CommandContext.InternalOptions.RICH_TEXT_DEFAULT_VALUE;
-import static io.helidon.build.cli.harness.CommandContext.InternalOptions.RICH_TEXT_KEY;
+import static io.helidon.build.cli.harness.InternalOptions.RICH_TEXT_DEFAULT_VALUE;
+import static io.helidon.build.cli.harness.InternalOptions.RICH_TEXT_KEY;
 import static io.helidon.build.common.FileUtils.deleteDirectoryContent;
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.Strings.replaceWhitespaces;

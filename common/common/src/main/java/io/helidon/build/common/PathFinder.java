@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2023, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,13 +27,14 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Path utility class.
  */
 public class PathFinder {
 
+    private static final Logger LOGGER = Logger.global();
     private static final String PATH_ENV_VAR = "PATH";
     private static final List<String> WINDOWS_EXECUTABLE_EXTENSIONS = List.of("exe", "bin", "bat", "cmd", "ps1");
     private static final boolean IS_WINDOWS = File.pathSeparatorChar != ':';
@@ -57,7 +58,7 @@ public class PathFinder {
     }
 
     private static Path findCmd(Path dir, String cmd) {
-        Log.debug("Searching for cmd: %s in %s", cmd, dir);
+        LOGGER.debug("Searching for cmd: %s in %s", cmd, dir);
         if (IS_WINDOWS) {
             return WINDOWS_EXECUTABLE_EXTENSIONS.stream()
                     .map((ext) -> dir.resolve(cmd + "." + ext))

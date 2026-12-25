@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -209,7 +209,7 @@ public class GlobalOptions {
         this.propsFile = propsFile == null ? null : ((CommandParser.KeyValueParam) propsFile).value();
         this.plain = params.contains(PLAIN_FLAG_NAME);
         this.error = params.contains(ERROR_FLAG_NAME);
-        this.debug = params.contains(DEBUG_FLAG_ARGUMENT);
+        this.debug = params.contains(DEBUG_FLAG_NAME);
         this.verbose = params.contains(VERBOSE_FLAG_NAME);
     }
 

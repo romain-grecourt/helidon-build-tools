@@ -16,10 +16,7 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,7 +27,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -43,14 +39,12 @@ import io.helidon.build.archetype.engine.v2.Context.ScopeValue;
 import io.helidon.build.archetype.engine.v2.Context.ValueKind;
 import io.helidon.build.archetype.engine.v2.Node.Kind;
 import io.helidon.build.common.Lists;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiTable;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.archetype.engine.v2.Nodes.options;
-import static io.helidon.build.common.Strings.padding;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Bold;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldRed;
 import static java.util.Collections.emptyList;
 
 /**
@@ -71,6 +65,7 @@ public abstract class InputResolver implements Node.Visitor {
         AUTO_CREATED
     }
 
+    private static final Logger LOGGER = Logger.global();
     private static final Value<String> EMPTY_LIST = Value.dynamic("none");
     private static final Value<String> FALSE = Value.dynamic("false");
 
@@ -431,33 +426,6 @@ public abstract class InputResolver implements Node.Visitor {
         }
     }
 
-    private static String optionText(Node option, int maxKeyWidth, int index) {
-        String value = option.value().getString();
-        String name = option.attribute("name").asString().orElse(value);
-        String text = BoldBlue.apply(String.format("  (%d) %s ", index + 1, value));
-        if (name != null && !name.isBlank()) {
-            return String.format("%s%s| %s", text, padding(" ", maxKeyWidth, value), name);
-        }
-        return text;
-    }
-
-    private static int maxKeyWidth(List<String> names) {
-        int maxLen = 0;
-        for (String name : names) {
-            int len = name.length();
-            if (len > maxLen) {
-                maxLen = len;
-            }
-        }
-        return maxLen;
-    }
-
-    private static List<String> optionValues(List<Node> options) {
-        return options.stream()
-                .map(n -> n.value().getString())
-                .collect(Collectors.toList());
-    }
-
     private static String parseEnumResponse(String response, List<Node> options) {
         int index = Integer.parseInt(response.trim());
         return options.get(index - 1).value().getString().toLowerCase();
@@ -498,45 +466,24 @@ public abstract class InputResolver implements Node.Visitor {
      * Interactive input resolver that uses stdin.
      */
     public static class InteractiveResolver extends InputResolver {
-        private static final String ENTER_SELECTION = Bold.apply("Enter selection");
-        private static final String ENTER_LIST_SELECTION = ENTER_SELECTION + " (numbers separated by spaces or 'none')";
+        private static final Console CONSOLE = Console.global();
+        private static final String ENTER_SELECTION = "Enter selection";
+        private static final String ENTER_LIST_SELECTION_SUFFIX = " (numbers separated by spaces or 'none')";
 
-        private final BufferedReader reader;
         private String lastName;
 
         /**
-         * Create an interactive input resolver.
+         * Create a new interactive input resolver.
          *
          * @param context context
          */
         public InteractiveResolver(Context context) {
-            this(context, new BufferedReader(new InputStreamReader(System.in)));
-        }
-
-        /**
-         * Create a new interactive input resolver.
-         *
-         * @param context context
-         * @param in      input stream to use for reading user input
-         */
-        public InteractiveResolver(Context context, InputStream in) {
-            this(context, new BufferedReader(new InputStreamReader(Objects.requireNonNull(in, "input stream is null"))));
-        }
-
-        /**
-         * Create a new interactive input resolver.
-         *
-         * @param context context
-         * @param reader  reader to use for reading user input
-         */
-        public InteractiveResolver(Context context, BufferedReader reader) {
             super(context);
-            this.reader = Objects.requireNonNull(reader, "reader is null");
         }
 
         @Override
         protected void onVisitStep(Node node) {
-            System.out.printf("%n| %s%n%n", node.attribute("name").getString());
+            CONSOLE.out().renderLine("%n| %s%n", node.attribute("name").getString());
         }
 
         @Override
@@ -548,9 +495,9 @@ public abstract class InputResolver implements Node.Visitor {
                 try {
                     Value<?> defaultValue = defaultValue(node, scope.key());
                     String defaultText = defaultValue.asBoolean()
-                            .map(v -> BoldBlue.apply(v ? "yes" : "no"))
+                            .map(v -> String.format("$(bold,blue %s)", v ? "yes" : "no"))
                             .orElse(null);
-                    String question = String.format("%s (yes/no)", Bold.apply(name));
+                    String question = String.format("$(bold %s) (yes/no)", name);
                     String response = prompt(question, defaultText);
                     Value<Boolean> value;
                     if (response == null || response.trim().isEmpty()) {
@@ -559,10 +506,8 @@ public abstract class InputResolver implements Node.Visitor {
                         try {
                             value = Value.of(parseBoolean(response));
                         } catch (Exception e) {
-                            System.out.println(BoldRed.apply("Invalid response: " + response));
-                            if (LogLevel.isDebug()) {
-                                Log.debug(e.getMessage());
-                            }
+                            CONSOLE.err().renderLine("$(bold,red Invalid response: %s)", Ansi.escape(response));
+                            LOGGER.debug(e.getMessage());
                             continue;
                         }
                     }
@@ -584,8 +529,9 @@ public abstract class InputResolver implements Node.Visitor {
             if (code < 0) {
                 try {
                     Value<String> defaultValue = defaultValue(node, scope.key()).asString();
-                    String defaultText = defaultValue.map(BoldBlue::apply).orElse(null);
-                    String response = prompt(Bold.apply(name), defaultText);
+                    String defaultText = defaultValue.map(value -> String.format("$(bold,blue %s)", Ansi.escape(value)))
+                            .orElse(null);
+                    String response = prompt(String.format("$(bold %s)", name), defaultText);
                     Value<String> value;
                     if (response == null || response.trim().isEmpty()) {
                         value = defaultValue;
@@ -629,10 +575,10 @@ public abstract class InputResolver implements Node.Visitor {
                     printOptions(options);
 
                     String defaultText = defaultIndex != -1
-                            ? BoldBlue.apply(String.format("%s", defaultIndex + 1))
+                            ? String.format("$(bold,blue %s)", defaultIndex + 1)
                             : null;
 
-                    response = prompt(ENTER_SELECTION, defaultText);
+                    response = prompt("$(bold " + ENTER_SELECTION + ")", defaultText);
                     lastName = name;
                     Value<String> value;
                     if ((response == null || response.trim().isEmpty())) {
@@ -647,10 +593,8 @@ public abstract class InputResolver implements Node.Visitor {
                             .value(value, Value.isEqual(defaultValue, value) ? ValueKind.DEFAULT : ValueKind.USER);
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
-                    System.out.println(BoldRed.apply("Invalid response: " + response));
-                    if (LogLevel.isDebug()) {
-                        Log.debug(e.getMessage());
-                    }
+                    CONSOLE.err().renderLine("$(bold,red Invalid response: %s)", Ansi.escape(String.valueOf(response)));
+                    LOGGER.debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
                 }
@@ -672,9 +616,10 @@ public abstract class InputResolver implements Node.Visitor {
                     printName(lastName);
                     printOptions(options);
 
-                    response = prompt(ENTER_LIST_SELECTION, defaultValue.asList()
+                    response = prompt("$(bold " + ENTER_SELECTION + ")" + ENTER_LIST_SELECTION_SUFFIX,
+                            defaultValue.asList()
                             .map(l -> defaultResponse(l, options))
-                            .map(BoldBlue::apply).orElse("none"));
+                            .map(value -> String.format("$(bold,blue %s)", value)).orElse("none"));
 
                     Value<List<String>> value;
                     if (response == null || response.trim().isEmpty()) {
@@ -686,10 +631,8 @@ public abstract class InputResolver implements Node.Visitor {
                             .value(value, Value.isEqual(defaultValue, value) ? ValueKind.DEFAULT : ValueKind.USER);
                     code = 1;
                 } catch (NumberFormatException | IndexOutOfBoundsException e) {
-                    System.out.println(BoldRed.apply("Invalid response: " + response));
-                    if (LogLevel.isDebug()) {
-                        Log.debug(e.getMessage());
-                    }
+                    CONSOLE.err().renderLine("$(bold,red Invalid response: %s)", Ansi.escape(String.valueOf(response)));
+                    LOGGER.debug(e.getMessage());
                 } catch (IOException e) {
                     throw new UncheckedIOException(e.getMessage(), e);
                 }
@@ -699,26 +642,33 @@ public abstract class InputResolver implements Node.Visitor {
 
         private void printName(String name) {
             if (name != null && !name.equals(lastName)) {
-                System.out.println(Bold.apply(name));
+                CONSOLE.out().render("$(bold %s)%n", name);
             }
         }
 
-        private static void printOptions(List<Node> options) {
-            int index = 0;
-            int maxKeyWidth = maxKeyWidth(optionValues(options));
-            for (Node option : options) {
-                System.out.println(optionText(option, maxKeyWidth, index));
-                index++;
+        private void printOptions(List<Node> options) {
+            if (!options.isEmpty()) {
+                CONSOLE.out().renderLine(new AnsiTable<Node>()
+                        .indent(2)
+                        .separator("| ")
+                        .column((number, option) -> String.format("(%d) %s ", number, option.value().getString()),
+                                col -> col.styles("bold", "blue"))
+                        .column(option -> option.attribute("name").asString()
+                                .or(() -> option.value().asString())
+                                .filter(label -> !label.isBlank())
+                                .orElse(null))
+                        .format(options));
             }
         }
 
         private String prompt(String prompt, String defaultText) throws IOException {
-            String promptText = defaultText != null
-                    ? String.format("%s (default: %s): ", prompt, defaultText)
-                    : String.format("%s: ", prompt);
-            System.out.print(promptText);
-            System.out.flush();
-            return reader.readLine();
+            if (defaultText != null) {
+                CONSOLE.out().render("%s (default: %s): ", prompt, defaultText);
+            } else {
+                CONSOLE.out().render("%s: ", prompt);
+            }
+            CONSOLE.out().flush();
+            return CONSOLE.in().readLine();
         }
     }
 

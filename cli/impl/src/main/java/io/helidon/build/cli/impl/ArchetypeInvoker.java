@@ -16,7 +16,6 @@
 
 package io.helidon.build.cli.impl;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -37,7 +36,6 @@ import io.helidon.build.archetype.engine.v1.ArchetypeEngine;
 import io.helidon.build.archetype.engine.v1.ArchetypeLoader;
 import io.helidon.build.archetype.engine.v1.FlowNodeControllers;
 import io.helidon.build.archetype.engine.v1.FlowNodeControllers.FlowNodeController;
-import io.helidon.build.archetype.engine.v1.Prompter;
 import io.helidon.build.archetype.engine.v2.ArchetypeEngineV2;
 import io.helidon.build.archetype.engine.v2.Context;
 import io.helidon.build.archetype.engine.v2.InputResolver.InputUnresolvedException;
@@ -47,7 +45,10 @@ import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.cli.impl.InitOptions.Flavor;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.RequirementFailure;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.ansi.AnsiException;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.Prompter;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.PROJECT_ARCHETYPE;
@@ -74,6 +75,7 @@ abstract class ArchetypeInvoker {
      * The first Helidon version that uses the archetype engine V2.
      */
     private static final MavenVersion HELIDON_V3 = toMavenVersion("3.0.0-alpha");
+    private static final Console CONSOLE = Console.global();
 
     private final Metadata metadata;
     private final InitOptions initOptions;
@@ -81,8 +83,6 @@ abstract class ArchetypeInvoker {
     private final Function<String, Path> projectDirSupplier;
     private final UserConfig userConfig;
     private final Runnable onResolved;
-    private final BufferedReader reader;
-    private final Prompter prompter;
 
     private ArchetypeInvoker(Builder builder) {
         metadata = builder.metadata;
@@ -91,8 +91,6 @@ abstract class ArchetypeInvoker {
         projectDirSupplier = builder.projectDirSupplier;
         userConfig = builder.userConfig;
         onResolved = builder.onResolved;
-        reader = builder.reader;
-        prompter = builder.prompter;
     }
 
     /**
@@ -138,24 +136,6 @@ abstract class ArchetypeInvoker {
      */
     protected Runnable onResolved() {
         return onResolved;
-    }
-
-    /**
-     * Get the input reader.
-     *
-     * @return input reader
-     */
-    protected BufferedReader reader() {
-        return reader;
-    }
-
-    /**
-     * Get the prompter.
-     *
-     * @return prompter
-     */
-    protected Prompter prompter() {
-        return prompter;
     }
 
     /**
@@ -212,8 +192,6 @@ abstract class ArchetypeInvoker {
         private Function<String, Path> projectDirSupplier;
         private UserConfig userConfig;
         private Runnable onResolved;
-        private BufferedReader reader;
-        private Prompter prompter;
 
         private Builder() {
             initProperties = new HashMap<>();
@@ -275,28 +253,6 @@ abstract class ArchetypeInvoker {
         }
 
         /**
-         * Set the input reader.
-         *
-         * @param reader input reader
-         * @return this builder
-         */
-        Builder reader(BufferedReader reader) {
-            this.reader = reader;
-            return this;
-        }
-
-        /**
-         * Set the prompter.
-         *
-         * @param prompter prompter
-         * @return this builder
-         */
-        Builder prompter(Prompter prompter) {
-            this.prompter = prompter;
-            return this;
-        }
-
-        /**
          * Set the project directory supplier.
          * <p>
          * The project directory supplier takes a project name and returns
@@ -347,13 +303,12 @@ abstract class ArchetypeInvoker {
         Path invoke() throws IOException {
             InitOptions initOptions = initOptions();
             String helidonVersion = initOptions.helidonVersion();
-            Prompter prompter = prompter();
 
             if (isInteractive()) {
                 // Select flavor interactively
                 String[] flavorOptions = new String[] {"SE", "MP"};
                 int flavorIndex = initOptions.flavor() == Flavor.SE ? 0 : 1;
-                flavorIndex = prompter.prompt("Helidon flavor", flavorOptions, flavorIndex);
+                flavorIndex = Prompter.prompt("Helidon flavor", flavorOptions, flavorIndex);
                 initOptions.flavor(Flavor.valueOf(flavorOptions[flavorIndex]));
             }
 
@@ -370,7 +325,7 @@ abstract class ArchetypeInvoker {
                 List<String> descriptions = archetypes.stream()
                         .map(a -> a.name() + " | " + a.description().orElse(a.summary()))
                         .collect(Collectors.toList());
-                int archetypeIndex = prompter.prompt("Select archetype", descriptions, 0);
+                int archetypeIndex = Prompter.prompt("Select archetype", descriptions, 0);
                 archetype = archetypes.get(archetypeIndex);
                 initOptions.archetypeName(archetype.name());
             } else {
@@ -401,7 +356,7 @@ abstract class ArchetypeInvoker {
 
                 // Process input flow from template and updates properties
                 inputFlow.nodes().stream()
-                        .map(n -> FlowNodeControllers.create(n, initProperties, prompter))
+                        .map(n -> FlowNodeControllers.create(n, initProperties))
                         .forEach(FlowNodeController::execute);
             }
 
@@ -457,7 +412,7 @@ abstract class ArchetypeInvoker {
 
             // Warn if name provided on command-line
             if (initOptions.projectNameOption() != null) {
-                Log.warn("--name option is not used in Helidon 3.x");
+                CONSOLE.err().renderLine("$(yellow --name option is not used in Helidon 3.x)");
             }
 
             if (isInteractive()) {
@@ -495,7 +450,6 @@ abstract class ArchetypeInvoker {
                         .batch(initOptions.batch())
                         .externalValues(externalValues)
                         .externalDefaults(externalDefaults)
-                        .input(reader())
                         .onResolved(onResolved())
                         .output(this::resolveProjectDir)
                         .outputPropsFile(initOptions.outputPropsFileOption())
@@ -515,7 +469,7 @@ abstract class ArchetypeInvoker {
                         throw new RequirementFailure("Missing required option: %s <value> or -D%s=<value>", option, inputPath);
                     }
                 } else if (cause instanceof InvalidInputException) {
-                    throw new RequirementFailure(cause.getMessage());
+                    throw new RequirementFailure("%s", cause.getMessage());
                 }
                 throw ie;
             }
@@ -532,7 +486,7 @@ abstract class ArchetypeInvoker {
                 Path archetype = metadata().archetypeV2Of(helidonVersion);
                 return FileSystems.newFileSystem(archetype, this.getClass().getClassLoader());
             } catch (Metadata.UpdateFailed | Plugins.PluginFailedUnchecked e) {
-                throw new RequirementFailure("$(red Helidon version) $(RED %s) $(red not found.)", helidonVersion);
+                throw new AnsiException("$(red Helidon version) $(RED %s) $(red not found.)", Ansi.escape(helidonVersion));
             } catch (IOException ex) {
                 throw new UncheckedIOException(ex);
             }

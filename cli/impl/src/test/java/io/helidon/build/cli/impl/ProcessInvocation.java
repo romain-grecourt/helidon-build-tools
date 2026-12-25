@@ -15,8 +15,8 @@
  */
 package io.helidon.build.cli.impl;
 
+import java.io.File;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,12 +26,13 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.helidon.build.common.LazyValue;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.ProcessMonitor.ProcessFailedException;
-import io.helidon.build.common.ProcessMonitor.ProcessTimeoutException;
-import io.helidon.build.common.ansi.AnsiTextStyle;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ProcessMonitor.ProcessException;
+import io.helidon.build.common.ansi.AnsiEscapes;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.location;
@@ -40,19 +41,24 @@ import static io.helidon.build.common.FileUtils.unique;
 
 class ProcessInvocation {
 
-    static {
-        LogLevel.set(LogLevel.DEBUG);
-    }
+    private static final Logger LOGGER = Logger.global();
 
     static final LazyValue<String> CLI_JAR = new LazyValue<>(ProcessInvocation::cliJar);
     static final LazyValue<String> JAVA_BIN = new LazyValue<>(() -> requireJavaExecutable().toString());
 
     protected Path cwd;
     protected String stdIn;
+    private Path pathPrefix;
     protected List<String> args = List.of();
+    private List<String> jvmArgs = List.of();
 
     ProcessInvocation args(String... args) {
         this.args = Arrays.asList(args);
+        return this;
+    }
+
+    ProcessInvocation jvmArgs(String... args) {
+        this.jvmArgs = List.of(args);
         return this;
     }
 
@@ -66,33 +72,45 @@ class ProcessInvocation {
         return this;
     }
 
+    ProcessInvocation pathPrefix(Path pathPrefix) {
+        this.pathPrefix = pathPrefix;
+        return this;
+    }
+
     Monitor start() {
-        List<String> cmd = new ArrayList<>();
-        cmd.addAll(List.of(JAVA_BIN.get(), "-Xmx128M", "-Duser.home=" + cwd, "-jar", CLI_JAR.get()));
+        var cmd = new ArrayList<>(List.of(JAVA_BIN.get(), "-Xmx128M", "-Duser.home=" + cwd));
+        cmd.addAll(jvmArgs);
+        cmd.addAll(List.of("-jar", CLI_JAR.get()));
         cmd.addAll(args);
         ensureDirectory(cwd);
-        Recorder recorder = new Recorder();
-        Path logFile = unique(cwd, "cli", ".log");
+        var logFile = unique(cwd, "cli", ".log");
         try {
-            PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
-            Path stdInFile = null;
-            if (stdIn != null) {
-                stdInFile = Files.writeString(cwd.resolve("stdin.txt"), stdIn);
+            var builder = new ProcessBuilder(cmd).directory(cwd.toFile());
+            if (pathPrefix != null) {
+                builder.environment().compute("PATH", (key, value) -> pathPrefix + File.pathSeparator + value);
             }
-            ProcessMonitor processMonitor = ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder()
-                            .command(cmd)
-                            .directory(cwd.toFile()))
-                    .stdIn(stdInFile != null ? stdInFile.toFile() : null)
-                    .stdOut(PrintStreams.accept(printStream, recorder::record))
-                    .stdErr(PrintStreams.accept(printStream, recorder::record))
-                    .capture(true)
+            if (stdIn != null) {
+                builder.redirectInput(Files.writeString(cwd.resolve("stdin.txt"), stdIn).toFile());
+            }
+            LOGGER.debug("Executing: " + String.join(" ", cmd));
+            var logger = Logger.create(Level.INFO);
+            var logStream = Files.newOutputStream(logFile);
+            var recorder = ConsoleRecorder.create(Console.builder()
+                    .output(logStream)
+                    .error(logStream)
+                    .build());
+            var processMonitor = ProcessMonitor.builder()
+                    .processBuilder(builder)
+                    .console(recorder)
+                    .closeAfterOutput(logStream)
                     .build();
-            return new Monitor(processMonitor.start(), recorder, cwd);
+            try {
+                return Logger.callWith(logger, () -> new Monitor(processMonitor.start(), recorder, cwd));
+            } catch (RuntimeException ex) {
+                throw new MonitorException(recorder.output(), ex);
+            }
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
-        } catch (Exception ex) {
-            throw new MonitorException(recorder.sb.toString(), ex);
         }
     }
 
@@ -100,22 +118,12 @@ class ProcessInvocation {
         return location(ProcessInvocation.class).resolve("../helidon-cli.jar").normalize().toString();
     }
 
-    static class Recorder {
-        final StringBuilder sb = new StringBuilder();
-
-        void record(String s) {
-            synchronized (sb) {
-                sb.append(s);
-            }
-        }
-    }
-
     static class MonitorException extends RuntimeException {
         private final String output;
 
         MonitorException(String output, Exception cause) {
             super(cause);
-            this.output = AnsiTextStyle.strip(output);
+            this.output = AnsiEscapes.strip(output);
         }
 
         String output() {
@@ -123,10 +131,28 @@ class ProcessInvocation {
         }
     }
 
-    record Monitor(ProcessMonitor monitor, Recorder recorder, Path cwd) implements AutoCloseable {
+    static class Monitor implements AutoCloseable {
+        final ProcessMonitor monitor;
+        final ConsoleRecorder recorder;
+        final Path cwd;
 
+        Monitor(ProcessMonitor monitor, ConsoleRecorder recorder, Path cwd) {
+            this.monitor = monitor;
+            this.recorder = recorder;
+            this.cwd = cwd;
+        }
+
+        @SuppressWarnings("unused")
         String output() {
-            return AnsiTextStyle.strip(recorder.sb.toString());
+            return AnsiEscapes.strip(rawOutput());
+        }
+
+        String rawOutput() {
+            return recorder.output();
+        }
+
+        Path cwd() {
+            return cwd;
         }
 
         @Override
@@ -137,10 +163,8 @@ class ProcessInvocation {
         void await() throws MonitorException {
             try {
                 monitor.waitForCompletion(10, TimeUnit.MINUTES);
-            } catch (ProcessTimeoutException
-                     | ProcessFailedException
-                     | InterruptedException e) {
-                throw new MonitorException(recorder.sb.toString(), e);
+            } catch (ProcessException | InterruptedException e) {
+                throw new MonitorException(rawOutput(), e);
             }
         }
     }

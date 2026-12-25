@@ -18,17 +18,20 @@ package io.helidon.build.linker;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
+import io.helidon.build.common.test.utils.AmbientExtension;
 import io.helidon.build.common.test.utils.TestLogLevel;
 
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 
 import static io.helidon.build.common.FileUtils.javaHome;
@@ -44,15 +47,16 @@ import static org.hamcrest.Matchers.nullValue;
  */
 @Order(2)
 @EnabledIfSystemProperty(named = JUnitLauncher.IDENTITY_PROP, matches = "true")
+@ExtendWith(AmbientExtension.class)
 class ClassDataSharingTestIT {
 
     private static final Path JAVA_HOME = Path.of(javaHome());
     private static final String APP_CLASS = "org/jboss/weld/environment/deployment/discovery/BeanArchiveScanner";
 
-    @BeforeAll
-    static void setup() {
-        if (TestLogLevel.isDebug()) {
-            LogLevel.set(LogLevel.DEBUG);
+    @BeforeEach
+    void setLogLevel(LoggerRecorder recorder) {
+        if (!TestLogLevel.isDebug()) {
+            recorder.level(Level.initial());
         }
     }
 

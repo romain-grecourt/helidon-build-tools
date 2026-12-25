@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -952,12 +952,12 @@ public final class Context {
         }
 
         /**
-         * Filter this context value if present.
+         * Filter this context value using a predicate on the scoped value.
          *
          * @param predicate predicate
          * @return filtered value
          */
-        public ScopeValue<T> filter(Predicate<ScopeValue<T>> predicate) {
+        public ScopeValue<T> filterScopeValue(Predicate<ScopeValue<T>> predicate) {
             return isPresent() && predicate.test(this) ? this : empty();
         }
 

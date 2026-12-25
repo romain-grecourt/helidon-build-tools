@@ -20,12 +20,12 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
 import io.helidon.build.cli.harness.CommandModel.FlagInfo;
 import io.helidon.build.cli.harness.CommandModel.KeyValueInfo;
-import io.helidon.build.cli.harness.CommandParser.CommandParserException;
 
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +33,7 @@ import static io.helidon.build.common.FileUtils.resourceAsPath;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasKey;
@@ -50,12 +51,10 @@ class CommandParserTest {
         CommandParameters cmd = new CommandParameters(
                 new CommandModel.KeyValueInfo<>(String.class, "foo", "Foo", null, true));
 
-        parser = CommandParser.create("  command  ", " --foo ", "   bar ");
+        parser = new CommandParser("  command  ", " --foo ", "   bar ").parse();
         resolver = parser.parseCommand(cmd);
 
-        assertThat(parser.commandName().isPresent(), is(true));
-        assertThat(parser.commandName().get(), is("command"));
-        assertThat(parser.error().isEmpty(), is(true));
+        assertThat(parser.commandName(), is("command"));
         assertThat(resolver.params().size(), is(1));
         assertThat(resolver.params(), hasKey("foo"));
         assertThat(resolver.params().get("foo"), is(instanceOf(CommandParser.KeyValueParam.class)));
@@ -67,32 +66,26 @@ class CommandParserTest {
         CommandParser parser;
         CommandParser.Resolver resolver;
 
-        parser = CommandParser.create("COMMAND", "--HELP");
+        parser = new CommandParser("COMMAND", "--HELP").parse();
 
-        assertThat(parser.commandName().isPresent(), is(true));
-        assertThat(parser.error().isEmpty(), is(true));
-        assertThat(parser.commandName().get(), is("command"));
+        assertThat(parser.commandName(), is("command"));
         assertThat(parser.globalResolver().params().size(), is(1));
         assertThat(parser.globalResolver().params(), hasKey("help"));
         assertThat(parser.globalResolver().params().get("help"), is(instanceOf(CommandParser.FlagParam.class)));
 
-        parser = CommandParser.create("CoMmAnD", "--HeLp");
+        parser = new CommandParser("CoMmAnD", "--HeLp").parse();
 
-        assertThat(parser.commandName().isPresent(), is(true));
-        assertThat(parser.error().isEmpty(), is(true));
-        assertThat(parser.commandName().get(), is("command"));
+        assertThat(parser.commandName(), is("command"));
         assertThat(parser.globalResolver().params().size(), is(1));
         assertThat(parser.globalResolver().params(), hasKey("help"));
         assertThat(parser.globalResolver().params().get("help"), is(instanceOf(CommandParser.FlagParam.class)));
 
         CommandParameters cmd = new CommandParameters(
                 new CommandModel.KeyValueInfo<>(String.class, "foo", "Foo", null, true));
-        parser = CommandParser.create("cOmMaNd", "--fOo", "bAR");
+        parser = new CommandParser("cOmMaNd", "--fOo", "bAR").parse();
         resolver = parser.parseCommand(cmd);
 
-        assertThat(parser.commandName().isPresent(), is(true));
-        assertThat(parser.error().isEmpty(), is(true));
-        assertThat(parser.commandName().get(), is("command"));
+        assertThat(parser.commandName(), is("command"));
         assertThat(resolver.params().size(), is(1));
         assertThat(resolver.params(), hasKey("foo"));
         assertThat(resolver.params().get("foo"), is(instanceOf(CommandParser.KeyValueParam.class)));
@@ -100,32 +93,14 @@ class CommandParserTest {
     }
 
     @Test
-    void testCommandNames() {
-        CommandParser parser;
-
-        parser = CommandParser.create("-command", "--help");
-
-        assertThat(parser.commandName().isEmpty(), is(true));
-        assertThat(parser.error().isPresent(), is(true));
-        assertThat(parser.error().get(), is(CommandParser.INVALID_COMMAND_NAME + ": -command"));
-
-        parser = CommandParser.create("command-", "--help");
-
-        assertThat(parser.commandName().isEmpty(), is(true));
-        assertThat(parser.error().isPresent(), is(true));
-        assertThat(parser.error().get(), is(CommandParser.INVALID_COMMAND_NAME + ": command-"));
-
-        parser = CommandParser.create("great-command", "--help");
-
-        assertThat(parser.commandName().isEmpty(), is(true));
-        assertThat(parser.error().isPresent(), is(true));
-        assertThat(parser.error().get(), is(CommandParser.INVALID_COMMAND_NAME + ": great-command"));
-
-        parser = CommandParser.create("great_command", "--help");
-
-        assertThat(parser.commandName().isEmpty(), is(true));
-        assertThat(parser.error().isPresent(), is(true));
-        assertThat(parser.error().get(), is(CommandParser.INVALID_COMMAND_NAME + ": great_command"));
+    void testInvalidCommandNames() {
+        for (String name : List.of("-command", "command-", "great-command", "great_command")) {
+            var parser = new CommandParser(name, "--help");
+            var failure = assertThrows(CommandParserException.class, parser::parse);
+            assertThat(failure.getMessage(), is(CommandParser.INVALID_COMMAND_NAME + ": " + name));
+            assertThat(parser.commandName(), is(nullValue()));
+            assertThat(parser.globalResolver().resolve(GlobalOptions.HELP_FLAG_INFO), is(true));
+        }
     }
 
     @Test
@@ -134,24 +109,23 @@ class CommandParserTest {
         CommandParser.Resolver resolver;
 
         assertThrows(CommandParserException.class,
-                () -> CommandParser.create("command", "---help").parseCommand(),
+                () -> new CommandParser("command", "---help").parse().parseCommand(),
                 CommandParser.INVALID_OPTION_NAME + ": -help");
 
         assertThrows(CommandParserException.class,
-                () -> CommandParser.create("command", "--help-").parseCommand(),
+                () -> new CommandParser("command", "--help-").parse().parseCommand(),
                 CommandParser.INVALID_OPTION_NAME + ": help-");
 
         assertThrows(CommandParserException.class,
-                () -> CommandParser.create("command", "--please_help").parseCommand(),
+                () -> new CommandParser("command", "--please_help").parse().parseCommand(),
                 CommandParser.INVALID_OPTION_NAME + ": please_help");
 
         CommandParameters cmd = new CommandParameters(
                 new CommandModel.FlagInfo("please-help", "Please Help", true));
-        parser = CommandParser.create("command", "--please-help");
+        parser = new CommandParser("command", "--please-help").parse();
         resolver = parser.parseCommand(cmd);
 
-        assertThat(parser.commandName().isPresent(), is(true));
-        assertThat(parser.commandName().get(), is("command"));
+        assertThat(parser.commandName(), is("command"));
         assertThat(resolver.params().size(), is(1));
         assertThat(resolver.params(), hasKey("please-help"));
         assertThat(resolver.params().get("please-help"), is(instanceOf(CommandParser.FlagParam.class)));
@@ -163,17 +137,17 @@ class CommandParserTest {
                 new CommandModel.KeyValuesInfo<>(String.class, "foo", "Foo", true));
 
         assertThrows(CommandParserException.class,
-                () -> CommandParser.create("command", "--foo", "--foo", "bar").parseCommand(cmd),
+                () -> new CommandParser("command", "--foo", "--foo", "bar").parse().parseCommand(cmd),
                 CommandParser.INVALID_REPEATING_OPTION + ": foo");
 
         assertThrows(CommandParserException.class,
-                () -> CommandParser.create("command", "--foo", "1", "--foo").parseCommand(cmd),
+                () -> new CommandParser("command", "--foo", "1", "--foo").parse().parseCommand(cmd),
                 CommandParser.INVALID_REPEATING_OPTION + ": foo");
 
         CommandParser parser;
         CommandParser.Resolver resolver;
 
-        parser = CommandParser.create("command", "--foo", "bar1", "--foo", "bar2");
+        parser = new CommandParser("command", "--foo", "bar1", "--foo", "bar2").parse();
         resolver = parser.parseCommand(cmd);
 
         assertThat(resolver.params().size(), is(1));
@@ -181,7 +155,7 @@ class CommandParserTest {
         assertThat(resolver.params().get("foo"), is(instanceOf(CommandParser.KeyValuesParam.class)));
         assertThat(((CommandParser.KeyValuesParam) resolver.params().get("foo")).values(), contains("bar1", "bar2"));
 
-        parser = CommandParser.create("command", "--foo", "bar1,bar2", "--foo", "bar3");
+        parser = new CommandParser("command", "--foo", "bar1,bar2", "--foo", "bar3").parse();
         resolver = parser.parseCommand(cmd);
 
         assertThat(resolver.params().size(), is(1));
@@ -195,33 +169,33 @@ class CommandParserTest {
         CommandParser parser;
         CommandParser.Resolver resolver;
 
-        parser = CommandParser.create("command", "-Dfoo=bar", "-Dbar=foo");
+        parser = new CommandParser("command", "-Dfoo=bar", "-Dbar=foo").parse();
         resolver = parser.parseCommand(new CommandParameters());
 
         assertThat(parser.globalResolver().properties().isEmpty(), is(true));
         assertThat(resolver.properties().get("foo"), is("bar"));
         assertThat(resolver.properties().get("bar"), is("foo"));
+        assertThat(parser.parseCommand(new CommandParameters()).properties(), is(resolver.properties()));
 
-        CommandParser noValuePropParser = CommandParser.create("command", "-Dfoo");
+        CommandParser noValuePropParser = new CommandParser("command", "-Dfoo").parse();
 
-        assertThat(noValuePropParser.commandName().isPresent(), is(true));
-        assertThat(noValuePropParser.commandName().get(), is("command"));
+        assertThat(noValuePropParser.commandName(), is("command"));
         assertThat(parser.globalResolver().properties().isEmpty(), is(true));
         resolver = noValuePropParser.parseCommand(new CommandParameters());
         assertThat(resolver.properties().get("foo"), is(""));
 
-        parser = CommandParser.create("command", "-DfOo=Bar", " -DBAR=FOO ");
+        parser = new CommandParser("command", "-DfOo=Bar", " -DBAR=FOO ").parse();
         resolver = parser.parseCommand(new CommandParameters());
 
         assertThat(parser.globalResolver().properties().isEmpty(), is(true));
         assertThat(resolver.properties().get("fOo"), is("Bar"));
         assertThat(resolver.properties().get("BAR"), is("FOO"));
 
-        parser = CommandParser.create("-Dfoo=bar", "command");
+        parser = new CommandParser("-Dfoo=bar", "command").parse();
         assertThat(parser.globalResolver().properties().get("foo"), is("bar"));
 
         KeyValueInfo<String> param = new KeyValueInfo<>(String.class, "key1", "Key1", null, true);
-        parser = CommandParser.create("-Dfoo=bar", "command", "--key1", "-Dbob=alice");
+        parser = new CommandParser("-Dfoo=bar", "command", "--key1", "-Dbob=alice").parse();
         resolver = parser.parseCommand(new CommandParameters(param));
 
         assertThat(parser.globalResolver().properties().get("foo"), is("bar"));
@@ -237,11 +211,11 @@ class CommandParserTest {
         KeyValueInfo<DAY> param = new KeyValueInfo<>(DAY.class, "day", "day of the week", null, false);
         CommandParameters cmd = new CommandParameters(param);
 
-        assertThat(CommandParser.create("command", "--day", "MONDAY").parseCommand(cmd).resolve(param), is(DAY.MONDAY));
-        assertThat(CommandParser.create("command", "--day", "monday").parseCommand(cmd).resolve(param), is(DAY.MONDAY));
-        assertThat(CommandParser.create("command", "--day", "mOnDaY").parseCommand(cmd).resolve(param), is(DAY.MONDAY));
+        assertThat(new CommandParser("command", "--day", "MONDAY").parse().parseCommand(cmd).resolve(param), is(DAY.MONDAY));
+        assertThat(new CommandParser("command", "--day", "monday").parse().parseCommand(cmd).resolve(param), is(DAY.MONDAY));
+        assertThat(new CommandParser("command", "--day", "mOnDaY").parse().parseCommand(cmd).resolve(param), is(DAY.MONDAY));
         assertThrows(CommandParserException.class,
-                () -> CommandParser.create("command", "--day", "xxx").parseCommand(cmd).resolve(param),
+                () -> new CommandParser("command", "--day", "xxx").parse().parseCommand(cmd).resolve(param),
                 CommandParser.INVALID_CHOICE + ": " + "xxx");
     }
 
@@ -252,7 +226,7 @@ class CommandParserTest {
         GlobalOptions options;
         String propsFile = Files.createTempFile("empty", null).toString();
 
-        parser = CommandParser.create("command", "-Dfoo=bar", "--help", "--props-file", propsFile);
+        parser = new CommandParser("command", "-Dfoo=bar", "--help", "--props-file", propsFile).parse();
         resolver = parser.parseCommand();
         options = new GlobalOptions(resolver.params());
 
@@ -267,8 +241,8 @@ class CommandParserTest {
 
     @Test
     void testVersionFlag() {
-        CommandParser parser = CommandParser.create("--version");
-        assertThat(parser.commandName().orElse(null), is("version"));
+        CommandParser parser = new CommandParser("--version").parse();
+        assertThat(parser.commandName(), is("version"));
     }
 
     @Test
@@ -280,7 +254,7 @@ class CommandParserTest {
         CommandParser parser;
         CommandParser.Resolver resolver;
 
-        parser = CommandParser.create("command", "--verbose");
+        parser = new CommandParser("command", "--verbose").parse();
         resolver = parser.parseCommand(cmd);
         assertThat(resolver.params().containsKey("verbose"), is(true));
         assertThat(resolver.params().get("verbose"), is(instanceOf(CommandParser.FlagParam.class)));
@@ -294,7 +268,7 @@ class CommandParserTest {
         CommandParameters cmd = new CommandParameters(param);
 
         URI argsFilePath = resourceAsPath("/args.txt", CommandParserTest.class).toUri();
-        CommandParser parser = CommandParser.create("command", "--args-file", Paths.get(argsFilePath).toString());
+        CommandParser parser = new CommandParser("command", "--args-file", Paths.get(argsFilePath).toString()).parse();
         CommandParser.Resolver resolver = parser.parseCommand(cmd);
 
         Map<String, CommandParser.Parameter> params = resolver.params();
@@ -309,7 +283,7 @@ class CommandParserTest {
     void testArgsFileOptionWithIncorrectFile() {
         UncheckedIOException e = assertThrows(
                 UncheckedIOException.class,
-                () -> CommandParser.create("command", "--args-file", "not_existing_file.txt")
+                () -> new CommandParser("command", "--args-file", "not_existing_file.txt").parse()
         );
         assertThat(e.getMessage(), containsString("java.nio.file.NoSuchFileException: not_existing_file.txt"));
     }
@@ -320,7 +294,7 @@ class CommandParserTest {
         KeyValueInfo<String> propsFileOption = new KeyValueInfo<>(String.class, "props-file", "properties file", null, false);
         CommandParameters cmd = new CommandParameters(propsFileOption);
 
-        CommandParser parser = CommandParser.create("command", "--props-file", argsFilePath);
+        CommandParser parser = new CommandParser("command", "--props-file", argsFilePath).parse();
         CommandParser.Resolver resolver = parser.parseCommand(cmd);
 
         Properties properties = resolver.properties();
@@ -334,7 +308,7 @@ class CommandParserTest {
         KeyValueInfo<String> propsFileOption = new KeyValueInfo<>(String.class, "props-file", "properties file", null, false);
         CommandParameters cmd = new CommandParameters(propsFileOption);
 
-        CommandParser parser = CommandParser.create("command", "--props-file", "not_existing_props_file.txt");
+        CommandParser parser = new CommandParser("command", "--props-file", "not_existing_props_file.txt").parse();
 
         UncheckedIOException e = assertThrows(
                 UncheckedIOException.class,
