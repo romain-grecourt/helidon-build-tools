@@ -23,6 +23,8 @@ import io.helidon.build.common.test.utils.WorkDirExtension;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -114,10 +116,18 @@ class HelpCommandTestIT {
         }
     }
 
-    @Test
-    void testUnreadableArgsFileReportsPlainDiagnostic() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testUnreadableArgsFileReportsPlainDiagnostic(boolean plainFirst) {
         String path = workDir.resolve("$(red logs) 100%.args").toString();
-        try (var monitor = new ProcessInvocation().cwd(workDir).args("--args-file", path).start()) {
+        String[] args = plainFirst
+                ? new String[] {"--plain", "--args-file", path}
+                : new String[] {"--args-file", path, "--plain"};
+        try (var monitor = new ProcessInvocation()
+                .cwd(workDir)
+                .jvmArgs("-Dio.helidon.build.ansi=true")
+                .args(args)
+                .start()) {
             var failure = assertThrows(MonitorException.class, monitor::await);
             assertThat(failure.getCause().getMessage(), containsString("exit code 1"));
             String stderr = monitor.recorder.stdErr();

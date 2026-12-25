@@ -33,11 +33,18 @@ import io.helidon.build.devloop.BuildMonitor;
  * {@code ClassLoader} correctly.
  */
 public class EmbeddedMavenExecutor extends BuildExecutor {
-    private static final Console CONSOLE = Console.global();
+    private static final Object MAVEN_LOCK = new Object();
     private static final AtomicReference<Object> MAVEN_CLI = new AtomicReference<>();
     private static final AtomicReference<Method> DO_MAIN_METHOD = new AtomicReference<>();
     private static final String MAVEN_CLI_CLASS_NAME = "org.apache.maven.cli.MavenCli";
     private static final String DO_MAIN_METHOD_NAME = "doMain";
+
+    // Maven can cache these streams and write to them from worker threads
+    private static volatile Console activeConsole = Console.global();
+    private static final PrintStream MAVEN_OUT =
+            PrintStreams.unchecked(OutputStreams.forwarding(() -> activeConsole.out().destination()));
+    private static final PrintStream MAVEN_ERR =
+            PrintStreams.unchecked(OutputStreams.forwarding(() -> activeConsole.err().destination()));
 
     /**
      * Constructor.
@@ -47,7 +54,9 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
      */
     public EmbeddedMavenExecutor(Path projectDir, BuildMonitor monitor) {
         super(projectDir, monitor);
-        initialize();
+        synchronized (MAVEN_LOCK) {
+            initialize();
+        }
     }
 
     @Override
@@ -57,21 +66,26 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
 
     @Override
     public void execute(String... args) throws Exception {
-        final Object mavenCli = MAVEN_CLI.get();
-        final Method doMain = DO_MAIN_METHOD.get();
-        final ClassLoader origLoader = Thread.currentThread().getContextClassLoader();
-        Thread.currentThread().setContextClassLoader(mavenCli.getClass().getClassLoader());
-        try {
-            // Maven caches streams, use stable forwarding streams backed by the global console
-            PrintStream out = PrintStreams.unchecked(OutputStreams.forwarding(() -> CONSOLE.out().destination()));
-            PrintStream err = PrintStreams.unchecked(OutputStreams.forwarding(() -> CONSOLE.err().destination()));
-            Object result = doMain.invoke(mavenCli, args, projectDirectory().toString(), out, err);
-            int exitValue = ((Number) result).intValue();
-            if (exitValue != 0) {
-                throw new Exception("Build failed");
+        synchronized (MAVEN_LOCK) {
+            Object mavenCli = MAVEN_CLI.get();
+            Method doMain = DO_MAIN_METHOD.get();
+            Thread thread = Thread.currentThread();
+            ClassLoader previousLoader = thread.getContextClassLoader();
+            Console previousConsole = activeConsole;
+            Console console = Console.current();
+
+            thread.setContextClassLoader(mavenCli.getClass().getClassLoader());
+            activeConsole = console;
+            try {
+                Object result = doMain.invoke(mavenCli, args, projectDirectory().toString(), MAVEN_OUT, MAVEN_ERR);
+                int exitValue = ((Number) result).intValue();
+                if (exitValue != 0) {
+                    throw new Exception("Build failed");
+                }
+            } finally {
+                activeConsole = previousConsole;
+                thread.setContextClassLoader(previousLoader);
             }
-        } finally {
-            Thread.currentThread().setContextClassLoader(origLoader);
         }
     }
 

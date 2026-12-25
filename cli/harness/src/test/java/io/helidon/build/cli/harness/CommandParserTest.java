@@ -33,6 +33,7 @@ import static io.helidon.build.common.FileUtils.resourceAsPath;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -272,6 +273,7 @@ class CommandParserTest {
         CommandParser.Resolver resolver = parser.parseCommand(cmd);
 
         Map<String, CommandParser.Parameter> params = resolver.params();
+        assertThat(params, not(hasKey("args-file")));
         assertThat(params.containsKey("help"), is(true));
         assertThat(((CommandParser.KeyValueParam) params.get("flavor")).value(), is("se"));
 

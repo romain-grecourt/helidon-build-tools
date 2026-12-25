@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -42,7 +41,6 @@ import io.helidon.build.cli.harness.CommandParameters.ParameterInfo;
 import io.helidon.build.common.FileUtils;
 
 import static io.helidon.build.cli.harness.GlobalOptions.ARGS_FILE_OPTION_ARGUMENT;
-import static io.helidon.build.cli.harness.GlobalOptions.ARGS_FILE_OPTION_NAME;
 
 /**
  * Command parser.
@@ -75,12 +73,13 @@ public final class CommandParser {
      *
      * @return this parser
      * @throws CommandParserException if the command name is invalid
+     * @throws UncheckedIOException if an argument file cannot be read
      */
     CommandParser parse() {
         String name = null;
         Properties properties = globalResolver.properties();
         Map<String, Parameter> params = globalResolver.params();
-        argsList.addAll(Arrays.asList(preProcessArgs(params, args)));
+        UncheckedIOException argsFileFailure = preProcessArgs();
         // map the version flag to the version command if it is the first argument
         if (!argsList.isEmpty() && GlobalOptions.VERSION_FLAG_ARGUMENT.equals(argsList.get(0))) {
             argsList.set(0, GlobalOptions.VERSION_FLAG_NAME);
@@ -113,6 +112,9 @@ public final class CommandParser {
                 it.remove();
             }
         }
+        if (argsFileFailure != null) {
+            throw argsFileFailure;
+        }
         if (name != null && !Command.NAME_PREDICATE.test(name)) {
             throw new CommandParserException(INVALID_COMMAND_NAME + ": " + name);
         }
@@ -120,19 +122,25 @@ public final class CommandParser {
         return this;
     }
 
-    static String[] preProcessArgs(Map<String, Parameter> params, String[] args) {
-        List<String> result = new ArrayList<>();
+    private UncheckedIOException preProcessArgs() {
+        UncheckedIOException failure = null;
         for (int i = 0; i < args.length; i++) {
-            if (ARGS_FILE_OPTION_ARGUMENT.equals(args[i]) && (i < args.length - 1)) {
-                String argsFile = args[i + 1];
-                params.put(ARGS_FILE_OPTION_NAME, new KeyValueParam(ARGS_FILE_OPTION_NAME, argsFile));
-                result.addAll(readArgsFile(argsFile));
-                i++;
-            } else {
-                result.add(args[i]);
+            String arg = args[i];
+            if (!ARGS_FILE_OPTION_ARGUMENT.equals(arg) || i == args.length - 1) {
+                argsList.add(arg);
+                continue;
+            }
+
+            String argsFile = args[++i];
+            if (failure == null) {
+                try {
+                    argsList.addAll(readArgsFile(argsFile));
+                } catch (UncheckedIOException e) {
+                    failure = e;
+                }
             }
         }
-        return result.toArray(new String[0]);
+        return failure;
     }
 
     static List<String> readArgsFile(String argsFile) {

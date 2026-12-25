@@ -104,7 +104,7 @@ public final class InitCommand extends BaseCommand {
 
         Path projectDir = archetypeInvoker.invoke();
 
-        CONSOLE.out().render("Switch directory to $(bold,bright,cyan %s) to use CLI%n", Ansi.escape(projectDir.toString()));
+        CONSOLE.out().render("Switch directory to $(CYAN! %s) to use CLI%n", Ansi.escape(projectDir.toString()));
         CONSOLE.out().flush();
 
         if (!batch) {

@@ -253,7 +253,6 @@ public class GlobalOptions {
             HELP_FLAG_NAME,
             VERSION_FLAG_NAME,
             PROPS_FILE_OPTION_NAME,
-            ARGS_FILE_OPTION_NAME,
             PLAIN_FLAG_NAME,
             ERROR_FLAG_NAME,
             DEBUG_FLAG_NAME,
