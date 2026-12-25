@@ -52,8 +52,8 @@ class EmbeddedMavenExecutorTest {
 
         Path mavenHome = Path.of(System.getProperty("maven.home"));
         String classPath = String.join(File.pathSeparator,
-                                       mavenHome.resolve("boot").resolve("*").toString(),
-                                       mavenHome.resolve("lib").resolve("*").toString(),
+                                       mavenHome.resolve("boot") + File.separator + "*",
+                                       mavenHome.resolve("lib") + File.separator + "*",
                                        System.getProperty("surefire.test.class.path"));
         ProcessBuilder process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                                                     "-Dmaven.home=" + mavenHome,
