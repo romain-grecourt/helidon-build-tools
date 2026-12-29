@@ -41,11 +41,12 @@ import io.helidon.build.archetype.engine.v1.ArchetypeDescriptor.TemplateSets;
 import io.helidon.build.archetype.engine.v1.ArchetypeDescriptor.Transformation;
 import io.helidon.build.common.PropertyEvaluator;
 import io.helidon.build.common.SourcePath;
+import io.helidon.build.common.handlebars.Escaping;
+import io.helidon.build.common.handlebars.Handlebars;
+import io.helidon.build.common.handlebars.Resolution;
+import io.helidon.build.common.handlebars.Template;
+import io.helidon.build.common.handlebars.ValueResolver;
 import io.helidon.build.common.xml.XMLElement;
-
-import com.github.mustachejava.DefaultMustacheFactory;
-import com.github.mustachejava.Mustache;
-import com.github.mustachejava.MustacheFactory;
 
 /**
  * Archetype engine.
@@ -62,7 +63,7 @@ public final class ArchetypeEngine implements Closeable {
      */
     public static final String RESOURCES_LIST = "META-INF/helidon-archetype-resources.txt";
 
-    private final MustacheFactory mf;
+    private final Handlebars handlebars;
     private final ArchetypeLoader loader;
     private final ArchetypeDescriptor descriptor;
     private final Map<String, String> properties;
@@ -90,7 +91,14 @@ public final class ArchetypeEngine implements Closeable {
         Objects.requireNonNull(loader, "loader is null");
         Objects.requireNonNull(initProperties, "properties is null");
         this.loader = loader;
-        this.mf = new DefaultMustacheFactory();
+        this.handlebars = Handlebars.builder()
+                .mustache()
+                .escaping(value -> Escaping.HTML.escape(value)
+                        .replace("&#x27;", "&#39;")
+                        .replace("&#x3D;", "&#61;")
+                        .replace("&#x60;", "&#96;"))
+                .valueResolver(new PropertyResolver())
+                .build();
         this.descriptor = loadDescriptor(loader);
         this.properties = new HashMap<>(initProperties);
         descriptor.properties().forEach((k, p) -> p.value().ifPresent(v -> properties.putIfAbsent(k, v)));
@@ -225,11 +233,11 @@ public final class ArchetypeEngine implements Closeable {
                     if (is == null) {
                         throw new IllegalStateException(resourcePath + " not found");
                     }
-                    Mustache m = mf.compile(new InputStreamReader(is), resourcePath);
+                    Template template = handlebars.compile(new InputStreamReader(is));
                     Path outputFile = outputDirectory.resolve(transform(resourcePath, entry.getValue(), properties));
                     Files.createDirectories(outputFile.getParent());
                     try (Writer writer = Files.newBufferedWriter(outputFile)) {
-                        m.execute(writer, properties).flush();
+                        template.render(properties, writer);
                     }
                 }
             }
@@ -257,5 +265,29 @@ public final class ArchetypeEngine implements Closeable {
     @Override
     public void close() throws IOException {
         loader.close();
+    }
+
+    private static final class PropertyResolver implements ValueResolver {
+
+        @Override
+        public Resolution resolveProperty(Object model, String property) {
+            return Resolution.missing();
+        }
+
+        @Override
+        public Resolution resolvePath(Lookup lookup) {
+            String path = lookup.path();
+            if (path.indexOf('.') >= 0) {
+                for (Object scope : lookup.scopes()) {
+                    if (scope instanceof Map) {
+                        Map<?, ?> properties = (Map<?, ?>) scope;
+                        if (properties.containsKey(path)) {
+                            return Resolution.found(properties.get(path));
+                        }
+                    }
+                }
+            }
+            return lookup.resolveProperties();
+        }
     }
 }

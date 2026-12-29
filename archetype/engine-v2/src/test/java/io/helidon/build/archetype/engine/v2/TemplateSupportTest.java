@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,23 +17,13 @@ package io.helidon.build.archetype.engine.v2;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStreamWriter;
-import java.io.StringReader;
-import java.io.UncheckedIOException;
-import java.io.Writer;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-
-import com.github.mustachejava.DefaultMustacheFactory;
-import com.github.mustachejava.Mustache;
-import com.github.mustachejava.MustacheException;
 
 import io.helidon.build.archetype.engine.v2.InputResolver.BatchResolver;
 import io.helidon.build.archetype.engine.v2.Node.Kind;
 import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
+import io.helidon.build.common.handlebars.TemplateException;
 
 import org.junit.jupiter.api.Test;
 
@@ -87,10 +77,6 @@ class TemplateSupportTest {
         assertThat(render, is("bar1bar2"));
         assertThat(render1, is("bar1bar2"));
         assertThat(render2, is("bar1\nbar2\n"));
-
-        assertThat(render, is(renderMustache(templateMustache)));
-        assertThat(render1, is(renderMustache(templateMustache1)));
-        assertThat(render2, is(renderMustache(templateMustache2)));
     }
 
     @Test
@@ -235,7 +221,7 @@ class TemplateSupportTest {
     @Test
     void testMapAsString() {
         Node scope = model(modelMap("data"));
-        MustacheException ex = assertThrows(MustacheException.class, () -> render("{{data}}", scope));
+        TemplateException ex = assertThrows(TemplateException.class, () -> render("{{data}}", scope));
         assertThat(ex.getCause(), is(not(nullValue())));
         assertThat(ex.getCause(), is(instanceOf(IllegalArgumentException.class)));
     }
@@ -243,7 +229,7 @@ class TemplateSupportTest {
     @Test
     void testListAsString() {
         Node scope = model(modelList("data"));
-        MustacheException ex = assertThrows(MustacheException.class, () -> render("{{data}}", scope));
+        TemplateException ex = assertThrows(TemplateException.class, () -> render("{{data}}", scope));
         assertThat(ex.getCause(), is(not(nullValue())));
         assertThat(ex.getCause(), is(instanceOf(IllegalArgumentException.class)));
     }
@@ -260,6 +246,14 @@ class TemplateSupportTest {
         Node scope = model(modelValue("color", "red"));
         Node extraScope = model(modelValue("color", "blue"));
         assertThat(render("{{color}}", scope, extraScope), is("blue"));
+    }
+
+    @Test
+    void testTemplatedValueUsesBaseScope() {
+        Node scope = model(modelValue("label", "<base>"),
+                           modelValue("fragment", "{{label}}").attribute("template", "mustache"));
+        Node extraScope = model(modelValue("label", "<overlay>"));
+        assertThat(render("{{fragment}} {{label}}", scope, extraScope), is("<base> <overlay>"));
     }
 
     @Test
@@ -325,51 +319,5 @@ class TemplateSupportTest {
         TemplateModel model = new TemplateModel(context);
         ScriptInvoker.invoke(scope, context, new BatchResolver(context), model);
         return model;
-    }
-
-    static String renderMustache(String template) {
-        List<Container> containers = List.of(
-                new Container(new Bar("bar1")),
-                new Container(new Bar("bar2")));
-        ByteArrayOutputStream os = new ByteArrayOutputStream();
-        HashMap<String, Object> scopes = new HashMap<>();
-        Writer writer = new OutputStreamWriter(os);
-        Mustache mustache = new DefaultMustacheFactory()
-                .compile(new StringReader(template), "test-render-mustache");
-        scopes.put("data", containers);
-        mustache.execute(writer, scopes);
-        try {
-            writer.flush();
-            writer.close();
-            return os.toString();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    static class Bar {
-        final String bar;
-
-        Bar(String bar) {
-            this.bar = bar;
-        }
-
-        @Override
-        public String toString() {
-            return bar;
-        }
-    }
-
-    static class Container {
-        final Bar bar;
-
-        Container(final Bar bar) {
-            this.bar = bar;
-        }
-
-        @Override
-        public String toString() {
-            return bar.toString();
-        }
     }
 }

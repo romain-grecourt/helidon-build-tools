@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +16,6 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -30,24 +28,14 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Map;
 
 import io.helidon.build.archetype.engine.v2.TemplateModel.Value;
-
-import com.github.mustachejava.Binding;
-import com.github.mustachejava.Code;
-import com.github.mustachejava.DefaultMustacheFactory;
-import com.github.mustachejava.DefaultMustacheVisitor;
-import com.github.mustachejava.Mustache;
-import com.github.mustachejava.MustacheException;
-import com.github.mustachejava.MustacheVisitor;
-import com.github.mustachejava.TemplateContext;
-import com.github.mustachejava.codes.ValueCode;
-import com.github.mustachejava.reflect.SimpleObjectHandler;
-import com.github.mustachejava.util.Wrapper;
-
-import static java.nio.charset.StandardCharsets.UTF_8;
+import io.helidon.build.common.handlebars.Escaping;
+import io.helidon.build.common.handlebars.Handlebars;
+import io.helidon.build.common.handlebars.Resolution;
+import io.helidon.build.common.handlebars.Template;
+import io.helidon.build.common.handlebars.ValueResolver;
 
 /**
  * Template support for mustache/handlebars.
@@ -56,8 +44,8 @@ public class TemplateSupport {
 
     private final Context context;
     private final TemplateModel scope;
-    private final DefaultMustacheFactory factory = new MustacheFactoryImpl();
-    private final Map<String, Mustache> cache = new HashMap<>();
+    private final Handlebars handlebars;
+    private final Map<String, Template> cache = new HashMap<>();
 
     /**
      * Test if the given template engine is supported.
@@ -86,6 +74,11 @@ public class TemplateSupport {
     TemplateSupport(TemplateModel scope, Context context) {
         this.context = context;
         this.scope = scope;
+        this.handlebars = Handlebars.builder()
+                .mustache()
+                .escaping(Escaping.RAW)
+                .valueResolver(new ModelHandler())
+                .build();
     }
 
     /**
@@ -98,36 +91,30 @@ public class TemplateSupport {
      * @param extraScope extra scope, may be {@code null}
      */
     public void render(InputStream is, String name, Charset charset, OutputStream os, Node extraScope) {
-        Mustache mustache = name == null ? compile(is, "inline") : cache.computeIfAbsent(name, n -> compile(is, n));
+        Template template = name == null ? compile(is) : cache.computeIfAbsent(name, n -> compile(is));
         try (Writer writer = new OutputStreamWriter(os, charset)) {
-            List<Object> scopes;
             if (extraScope != null) {
-                scopes = List.of(scope.root(), resolveModel(extraScope).root());
+                template.renderScopes(List.of(resolveModel(extraScope).root(), scope.root()), writer);
             } else {
-                scopes = List.of(scope.root());
-            }
-            Writer result = mustache.execute(writer, scopes);
-            if (result != null) {
-                result.flush();
+                template.render(scope.root(), writer);
             }
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
     }
 
-    private Mustache compile(InputStream template, String name) {
-        return factory.compile(new InputStreamReader(template), name);
+    private Template compile(InputStream template) {
+        try {
+            return handlebars.compile(new InputStreamReader(template));
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
     }
 
     private String preprocess(Value value) {
         String content = value.value();
-        String engine = value.template();
-        if (isSupported(engine)) {
-            TemplateSupport ts = new TemplateSupport(scope, context);
-            InputStream is = new ByteArrayInputStream(content.getBytes(UTF_8));
-            ByteArrayOutputStream os = new ByteArrayOutputStream();
-            ts.render(is, null, UTF_8, os, null);
-            return os.toString(UTF_8);
+        if (isSupported(value.template())) {
+            return handlebars.compile(content).render(scope.root());
         }
         return content;
     }
@@ -138,54 +125,45 @@ public class TemplateSupport {
         return model;
     }
 
-    private class ModelHandler extends SimpleObjectHandler {
+    private final class ModelHandler implements ValueResolver {
 
         @Override
-        public Binding createBinding(String name, TemplateContext tc, Code code) {
-            return scopes -> find(name, null).call(scopes);
+        public Resolution resolveProperty(Object model, String property) {
+            return Resolution.missing();
         }
 
         @Override
-        public Wrapper find(String name, List<Object> ignore) {
-            return scopes -> {
-                Object result = builtInModel(name);
-                if (result != null) {
-                    // treat "false" as the absence of value
-                    return "false".equals(result) ? null : result;
-                }
-                ListIterator<Object> it = scopes.listIterator(scopes.size());
-                while (it.hasPrevious()) {
-                    Object scope = it.previous();
-                    if (scope instanceof TemplateModel.Element) {
-                        TemplateModel.Element<?> elt = (TemplateModel.Element<?>) scope;
-                        switch (name) {
-                            case "first":
-                                return elt.first();
-                            case "last":
-                                return elt.last();
-                            case "index":
-                                return elt.index();
-                            default:
-                        }
-                    }
-                    if (scope instanceof TemplateModel.ModelNode) {
-                        result = ((TemplateModel.ModelNode) scope).get(name);
-                        if (result != null) {
-                            // handle conditional
-                            // treat "false" as the absence of value
-                            if (result instanceof Value) {
-                                String value = preprocess((Value) result);
-                                if ("false".equals(value)) {
-                                    return null;
-                                }
-                                return value;
-                            }
-                            return result;
-                        }
+        public Resolution resolvePath(Lookup lookup) {
+            String name = lookup.path();
+            Object result = builtInModel(name);
+            if (result != null) {
+                return Resolution.found("false".equals(result) ? null : result);
+            }
+            for (Object model : lookup.scopes()) {
+                if (model instanceof TemplateModel.Element) {
+                    TemplateModel.Element<?> element = (TemplateModel.Element<?>) model;
+                    switch (name) {
+                    case "first":
+                        return Resolution.found(element.first());
+                    case "last":
+                        return Resolution.found(element.last());
+                    case "index":
+                        return Resolution.found(element.index());
+                    default:
                     }
                 }
-                return null;
-            };
+                if (model instanceof TemplateModel.ModelNode) {
+                    result = ((TemplateModel.ModelNode) model).get(name);
+                    if (result instanceof Value) {
+                        String value = preprocess((Value) result);
+                        return Resolution.found("false".equals(value) ? null : value);
+                    }
+                    if (result != null) {
+                        return Resolution.found(result);
+                    }
+                }
+            }
+            return Resolution.missing();
         }
 
         private String builtInModel(String name) {
@@ -213,38 +191,6 @@ public class TemplateSupport {
                 return (String) object;
             }
             throw new IllegalArgumentException("Cannot stringify: " + object);
-        }
-    }
-
-    // used to customize the execute method to avoid URI encoding
-    private final class MustacheFactoryImpl extends DefaultMustacheFactory {
-
-        MustacheFactoryImpl() {
-            super.oh = new ModelHandler();
-        }
-
-        @Override
-        public MustacheVisitor createMustacheVisitor() {
-            return new DefaultMustacheVisitor(this) {
-                @Override
-                public void value(TemplateContext tc, String variable, boolean encoded) {
-                    list.add(new ValueCode(tc, df, variable, encoded) {
-                        @Override
-                        public Writer execute(Writer writer, List<Object> scopes) {
-                            try {
-                                Object object = get(scopes);
-                                if (object != null) {
-                                    writer.write(oh.stringify(object));
-                                    return appendText(run(writer, scopes));
-                                }
-                                return super.execute(writer, scopes);
-                            } catch (Exception e) {
-                                throw new MustacheException("Failed to get value for " + name, e, tc);
-                            }
-                        }
-                    });
-                }
-            };
         }
     }
 }

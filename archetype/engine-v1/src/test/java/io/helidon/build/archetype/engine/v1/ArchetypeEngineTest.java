@@ -114,7 +114,7 @@ class ArchetypeEngineTest extends ArchetypeBaseTest {
                 "groupId", "com.example",
                 "artifactId", "my-project",
                 "version", "1.0-SNAPSHOT",
-                "name", "my super project",
+                "project.name", "A & B's",
                 "package", "com.example.myproject",
                 "maven", "true");
         File targetDir = new File(new File("").getAbsolutePath(), "target");
