@@ -131,7 +131,7 @@ final class TemplateParser {
         }
 
         String endToken = triple ? "}}}" : "}}";
-        int end = at(begin, '!') ? source.indexOf(endToken, begin) : endOfTag(begin, endToken);
+        int end = mustache || at(begin, '!') ? source.indexOf(endToken, begin) : endOfTag(begin, endToken);
         if (end < 0) {
             throw error(start, "Unclosed template tag");
         }

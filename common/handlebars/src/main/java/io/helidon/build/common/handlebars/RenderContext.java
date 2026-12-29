@@ -31,14 +31,17 @@ import java.util.NoSuchElementException;
 import java.util.regex.Pattern;
 
 final class RenderContext {
+    private static final int MAX_PARTIAL_DEPTH = 64;
     private static final Pattern NUMBER = Pattern.compile("-?\\d+(?:\\.\\d+)?");
 
     private final Handlebars engine;
     private final Scope scope;
+    private final int partialDepth;
 
-    private RenderContext(Handlebars engine, Scope scope) {
+    private RenderContext(Handlebars engine, Scope scope, int partialDepth) {
         this.engine = engine;
         this.scope = scope;
+        this.partialDepth = partialDepth;
     }
 
     static RenderContext create(Handlebars engine, List<?> scopes) {
@@ -47,7 +50,7 @@ final class RenderContext {
         while (iterator.hasPrevious()) {
             scope = new Scope(iterator.previous(), scope, null);
         }
-        return new RenderContext(engine, scope);
+        return new RenderContext(engine, scope, 0);
     }
 
     void render(List<TemplatePart> parts, Writer writer) throws IOException {
@@ -78,13 +81,17 @@ final class RenderContext {
     }
 
     void partial(String name, String argument, String indent, Writer writer) throws IOException {
+        if (partialDepth == MAX_PARTIAL_DEPTH) {
+            throw new TemplateException("Partial nesting limit exceeded: " + name);
+        }
         CompiledTemplate template;
         try {
             template = engine.loadTemplate(name);
         } catch (IOException e) {
             throw new TemplateException("Could not load partial " + name, e);
         }
-        RenderContext context = argument == null ? this : child(argument(argument), null);
+        Scope partialScope = argument == null ? scope : new Scope(argument(argument), scope, null);
+        RenderContext context = new RenderContext(engine, partialScope, partialDepth + 1);
         if (indent.isEmpty()) {
             template.render(context, writer);
             return;
@@ -107,7 +114,7 @@ final class RenderContext {
         if (items != null) {
             writeItems(items, false, body, inverse, writer);
         } else if (truthy(value, false)) {
-            RenderContext context = Boolean.TRUE.equals(value) ? this : child(value, null);
+            RenderContext context = !engine.mustache() && Boolean.TRUE.equals(value) ? this : child(value, null);
             context.render(body, writer);
         } else {
             render(inverse, writer);
@@ -192,7 +199,7 @@ final class RenderContext {
     }
 
     private RenderContext child(Object model, Loop loop) {
-        return new RenderContext(engine, new Scope(model, scope, loop));
+        return new RenderContext(engine, new Scope(model, scope, loop), partialDepth);
     }
 
     private void writeItems(Iterator<?> items,

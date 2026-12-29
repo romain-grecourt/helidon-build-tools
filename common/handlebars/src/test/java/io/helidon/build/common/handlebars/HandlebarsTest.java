@@ -71,6 +71,13 @@ class HandlebarsTest {
     }
 
     @Test
+    void testMustacheLiteralNameAndBooleanScope() {
+        Handlebars mustache = Handlebars.builder().mustache().build();
+        Template template = mustache.compile("{{team's-name}} {{#active}}{{.}}{{/active}}");
+        assertThat(template.render(Map.of("team's-name", "Helidon", "active", true)), is("Helidon true"));
+    }
+
+    @Test
     void testEachAndRelativePaths() {
         Map<String, Object> items = new LinkedHashMap<>();
         items.put("foo", "one");
@@ -99,6 +106,19 @@ class HandlebarsTest {
         Template template = engine.load("main");
         Map<String, ?> model = Map.of("details", Map.of("title", "first"), "show", true);
         assertThat(template.render(model), is("\nStart\n  first\nsecond\nEnd "));
+    }
+
+    @Test
+    void testPartialNesting() throws IOException {
+        Map<String, String> sources = Map.of(
+                "tree", "{{name}}{{#each children}}{{> tree}}{{/each}}",
+                "loop", "{{> loop}}");
+        Handlebars engine = Handlebars.builder().loader(name -> new StringReader(sources.get(name))).build();
+        Map<String, ?> leaf = Map.of("name", "b", "children", List.of());
+        assertThat(engine.load("tree").render(Map.of("name", "a", "children", List.of(leaf))), is("ab"));
+        Template loop = engine.load("loop");
+        TemplateException exception = assertThrows(TemplateException.class, () -> loop.render(Map.of()));
+        assertThat(exception.getMessage(), containsString("Partial nesting limit exceeded: loop"));
     }
 
     @Test
