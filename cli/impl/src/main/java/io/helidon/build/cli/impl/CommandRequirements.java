@@ -30,7 +30,6 @@ import io.helidon.build.common.maven.MavenVersion;
 import static io.helidon.build.cli.common.ProjectConfig.ensureProjectConfig;
 import static io.helidon.build.common.FileUtils.requireDirectory;
 import static io.helidon.build.common.FileUtils.requireFile;
-import static io.helidon.build.common.FileUtils.requireJavaExecutable;
 import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
 
 /**
@@ -66,15 +65,6 @@ public class CommandRequirements {
                         || helidonVersion.isGreaterThanOrEqualTo(MINIMUM_HELIDON_VERSION),
                 "$(red Helidon version) $(RED %s) $(red is not supported.)", helidonVersion);
         return helidonVersion;
-    }
-
-    /**
-     * An unsupported Java version was found.
-     */
-    static void unsupportedJavaVersion() {
-        throw new RequirementFailure(
-                "$(red Java version at %s is not supported: 11 or later is required.)",
-                requireJavaExecutable());
     }
 
     /**

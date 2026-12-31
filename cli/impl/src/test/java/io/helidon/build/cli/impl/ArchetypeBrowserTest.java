@@ -76,7 +76,6 @@ class ArchetypeBrowserTest {
         return Metadata.builder()
                 .rootDir(workDir)
                 .url(url())
-                .debugPlugin(true)
                 .build();
     }
 

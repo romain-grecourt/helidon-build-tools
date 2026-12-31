@@ -108,7 +108,18 @@ jobs:
           path: staging
   release-cli:
     if: ${{ startsWith(github.ref_name, 'release-cli') }}
-    needs: deploy
-    uses: ./.github/workflows/release-cli.yml
-    with:
-      tag: ${{ needs.create-tag.outputs.tag }}
+    needs: [ create-tag, deploy ]
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.SERVICE_ACCOUNT_TOKEN }}
+          ref: ${{ needs.create-tag.outputs.tag }}
+      - shell: bash
+        env:
+          CLI_VERSION: ${{ needs.create-tag.outputs.version }}
+        run: |
+          cli_tag="cli/${CLI_VERSION}"
+          git tag -f "${cli_tag}"
+          git push --force origin "refs/tags/${cli_tag}:refs/tags/${cli_tag}"

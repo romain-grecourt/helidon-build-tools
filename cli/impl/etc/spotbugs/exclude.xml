@@ -77,9 +77,10 @@
     </Match>
 
     <Match>
-        <!--  can be vulnerable to Command Injection -->
-        <Class name="io.helidon.build.cli.impl.Plugins"/>
-        <Bug pattern="COMMAND_INJECTION"/>
+        <!-- The metadata source is configured by the CLI user -->
+        <Class name="io.helidon.build.cli.impl.Metadata"/>
+        <Method name="openDownload"/>
+        <Bug pattern="URLCONNECTION_SSRF_FD"/>
     </Match>
 
     <Match>

@@ -48,7 +48,6 @@ public class UserConfig {
     public static final String DEFAULT_PROJECT_NAME_KEY = "default.project.name";
 
     private static final String CACHE_DIR_NAME = "cache";
-    private static final String PLUGINS_DIR_NAME = "plugins";
     private static final String CONFIG_FILE_NAME = "config";
     private static final String CONFIG_FILE_KEY = "config.file";
     private static final String DEFAULT_PROJECT_NAME_DEFAULT_VALUE = "${init_archetype}-${init_flavor}";
@@ -130,7 +129,6 @@ public class UserConfig {
 
     private final Path homeDir;
     private final Path cacheDir;
-    private final Path pluginsDir;
     private final Path configFile;
     private final Map<String, String> allProperties;
 
@@ -176,7 +174,6 @@ public class UserConfig {
         this.homeDir = homeDir;
         Path configDir = ensureDirectory(homeDir.resolve(DOT_HELIDON));
         cacheDir = ensureDirectory(configDir.resolve(CACHE_DIR_NAME));
-        pluginsDir = ensureDirectory(configDir.resolve(PLUGINS_DIR_NAME));
         configFile = configDir.resolve(CONFIG_FILE_NAME);
         try {
             Reader in = null;
@@ -418,30 +415,12 @@ public class UserConfig {
     }
 
     /**
-     * Returns the user plugins directory, normally {@code ${HOME}/.helidon/plugins}.
-     *
-     * @return The directory.
-     */
-    public Path pluginsDir() {
-        return pluginsDir;
-    }
-
-    /**
      * Clear all cache content.
      *
      * @throws IOException if an error occurs.
      */
     public void clearCache() throws IOException {
         deleteDirectoryContent(cacheDir());
-    }
-
-    /**
-     * Clear all plugins.
-     *
-     * @throws IOException if an error occurs.
-     */
-    public void clearPlugins() throws IOException {
-        deleteDirectoryContent(pluginsDir());
     }
 
     /**

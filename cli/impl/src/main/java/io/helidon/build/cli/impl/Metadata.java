@@ -15,41 +15,56 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.HttpURLConnection;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.UnknownHostException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
+import java.util.zip.ZipFile;
+
+import javax.net.ssl.SSLException;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog;
 import io.helidon.build.cli.common.ArchetypesData;
 import io.helidon.build.common.ConfigProperties;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Requirements;
 import io.helidon.build.common.Time;
 import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogFormatter;
 import io.helidon.build.common.logging.LogLevel;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.common.xml.XMLElement;
 
 import static io.helidon.build.cli.impl.CommandRequirements.requireHelidonVersionDir;
+import static io.helidon.build.common.FileUtils.deleteDirectory;
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
 import static io.helidon.build.common.FileUtils.requireFile;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.common.maven.MavenVersion.toMavenVersion;
+import static java.net.HttpURLConnection.HTTP_NOT_MODIFIED;
+import static java.net.HttpURLConnection.HTTP_OK;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
@@ -83,12 +98,14 @@ public class Metadata {
      */
     public static final MavenVersion HELIDON_3 = toMavenVersion("3.0.0-alpha");
 
+    private static final int TIMEOUT_MILLIS = 500;
+    private static final String NO_ETAG = "<no-etag>";
+
     private final Path rootDir;
-    private final String url;
+    private final String metadataUrl;
+    private final String userAgent;
     private final Path versionsFile;
     private final long updateFrequencyMillis;
-    private final boolean debugPlugin;
-    private final PrintStream pluginStdOut;
     private final LongSupplier timeSource;
     private final Map<Path, Long> lastChecked;
     private final AtomicReference<Throwable> archetypesDataFailure;
@@ -96,11 +113,14 @@ public class Metadata {
 
     private Metadata(Builder builder) {
         rootDir = builder.rootDir;
-        url = builder.url;
+        metadataUrl = builder.url;
+        userAgent = "Helidon-CLI/" + BuildProperties.buildVersion() + " ("
+                + System.getProperty("os.name") + "; "
+                + System.getProperty("os.version") + "; "
+                + System.getProperty("os.arch") + "; jvm:"
+                + System.getProperty("java.vm.version") + ")";
         versionsFile = rootDir.resolve("versions.xml");
         updateFrequencyMillis = builder.updateFrequencyUnits.toMillis(builder.updateFrequency);
-        debugPlugin = builder.debugPlugin;
-        pluginStdOut = builder.pluginStdOut;
         timeSource = builder.timeSource;
         lastChecked = new HashMap<>();
         archetypesDataFailure = new AtomicReference<>();
@@ -400,35 +420,175 @@ public class Metadata {
     }
 
     private Path versionedFile(MavenVersion helidonVersion, String fileName, boolean quiet) throws UpdateFailed {
-        Path versionDir = rootDir.resolve(requireNonNull(helidonVersion).toString());
+        Path versionDir = versionDirectory(helidonVersion);
         Path checkFile = versionDir.resolve(".lastUpdate");
         update(helidonVersion, checkFile, quiet);
         return requireFile(requireHelidonVersionDir(versionDir).resolve(fileName));
     }
 
     private void update(MavenVersion helidonVersion, Path checkFile, boolean quiet) throws UpdateFailed {
-        if (isStale(checkFile, timeSource.getAsLong())) {
+        if (!isStale(checkFile, timeSource.getAsLong())) {
+            return;
+        }
+        int attempts = quiet ? 1 : 3;
+        try {
             if (helidonVersion == null) {
                 Log.info("Looking up default Helidon version");
-
-                // update versions.xml
-                execPlugin(updateArgs(null, quiet), "UpdateVersions");
+                updateVersions(attempts);
                 ArchetypesData data = ArchetypesData.load(versionsFile);
                 archetypesData.set(data);
-                helidonVersion = data.defaultVersion();
-
-                // fetch cli-data
-                execPlugin(updateArgs(helidonVersion.toString(), quiet), "UpdateVersion");
+                updateVersion(data.defaultVersion(), attempts);
             } else {
                 Log.info("Updating metadata for Helidon version %s", helidonVersion);
+                updateVersion(helidonVersion, attempts);
+                updateVersions(attempts);
+            }
+        } catch (UncheckedIOException e) {
+            throw new UpdateFailed(failureMessage(e.getCause()), e.getCause());
+        } catch (IOException e) {
+            throw new UpdateFailed(failureMessage(e), e);
+        }
+    }
 
-                // fetch cli-data
-                execPlugin(updateArgs(helidonVersion.toString(), quiet), "UpdateVersion");
+    private void updateVersions(int attempts) throws IOException {
+        try (var download = openDownload("versions.xml", null, attempts);
+             InputStream input = download.connection.getInputStream()) {
+            Files.copy(input, versionsFile, REPLACE_EXISTING);
+            Log.debug("wrote versions.xml to %s", versionsFile);
+        }
+    }
 
-                // update versions.xml
-                execPlugin(updateArgs(null, quiet), "UpdateVersions");
+    private Path versionDirectory(MavenVersion version) throws UpdateFailed {
+        String name = requireNonNull(version).toString();
+        Path cacheDir = rootDir.toAbsolutePath().normalize();
+        String invalidVersion = "Invalid metadata version directory: " + name;
+        try {
+            Path directory = cacheDir.resolve(name).normalize();
+            if (cacheDir.equals(directory.getParent())
+                    && name.equals(cacheDir.relativize(directory).toString())
+                    && !Files.isSymbolicLink(directory)) {
+                return directory;
+            }
+        } catch (InvalidPathException e) {
+            throw new UpdateFailed(invalidVersion, e);
+        }
+        throw new UpdateFailed(invalidVersion, null);
+    }
+
+    private void updateVersion(MavenVersion version, int attempts) throws IOException, UpdateFailed {
+        Path versionDir = versionDirectory(version);
+        Path lastUpdateFile = versionDir.resolve(".lastUpdate");
+        String etag = Files.exists(lastUpdateFile) ? Files.readString(lastUpdateFile) : null;
+        try (var download = openDownload(version + "/cli-data.zip", etag, attempts)) {
+            if (download.status == HTTP_OK) {
+                unpack(download.connection, versionDir);
+            } else if (download.status == HTTP_NOT_MODIFIED) {
+                Log.debug("not modified %s", download.connection.getURL());
+            } else {
+                throw new IOException("connection failed with " + download.status + " " + download.connection.getURL());
+            }
+            String responseEtag = download.connection.getHeaderField("ETag");
+            if (responseEtag == null && download.status == HTTP_NOT_MODIFIED) {
+                responseEtag = etag;
+            }
+            String lastUpdate = responseEtag == null ? NO_ETAG : responseEtag;
+            Files.writeString(lastUpdateFile, lastUpdate);
+            Log.debug("updated %s with etag %s", lastUpdateFile, lastUpdate);
+        }
+    }
+
+    private void unpack(URLConnection connection, Path versionDir) throws IOException {
+        Path staging = Files.createTempDirectory(rootDir.toAbsolutePath().normalize(), "cli-data-");
+        try {
+            Path archive = staging.resolve("cli-data.zip");
+            try (InputStream input = connection.getInputStream()) {
+                Files.copy(input, archive);
+            }
+
+            Path extracted = Files.createDirectory(staging.resolve("contents"));
+            try (ZipFile zip = new ZipFile(archive.toFile())) {
+                var entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    var entry = entries.nextElement();
+                    Path destination = extracted.resolve(entry.getName()).normalize();
+                    boolean directoryEntry = entry.isDirectory();
+                    Path directory = directoryEntry ? destination : destination.getParent();
+                    if (directory == null || !directory.startsWith(extracted)) {
+                        throw new IOException("Invalid metadata archive entry: " + entry.getName());
+                    }
+                    Files.createDirectories(directory);
+                    if (!directoryEntry) {
+                        CRC32 crc = new CRC32();
+                        try (var input = new CheckedInputStream(zip.getInputStream(entry), crc)) {
+                            Files.copy(input, destination);
+                        }
+                        if (crc.getValue() != entry.getCrc()) {
+                            throw new IOException("CRC mismatch for metadata archive entry: " + entry.getName());
+                        }
+                    }
+                }
+            }
+
+            Log.debug("deleting %s", versionDir);
+            deleteDirectory(versionDir);
+            Files.move(extracted, versionDir);
+        } finally {
+            deleteDirectory(staging);
+        }
+    }
+
+    private Download openDownload(String relativePath, String etag, int attempts) throws IOException {
+        URL url = new URL(metadataUrl + "/" + relativePath);
+        for (int attempt = 1; ; attempt++) {
+            URLConnection connection = url.openConnection();
+            connection.setConnectTimeout(TIMEOUT_MILLIS);
+            connection.setReadTimeout(TIMEOUT_MILLIS);
+            connection.setRequestProperty("User-Agent", userAgent);
+            if (etag != null) {
+                connection.setRequestProperty("If-None-Match", etag);
+            }
+            if (!(connection instanceof HttpURLConnection)) {
+                return new Download(connection, HTTP_OK);
+            }
+            HttpURLConnection http = (HttpURLConnection) connection;
+            http.setInstanceFollowRedirects(true);
+            try {
+                return new Download(http, http.getResponseCode());
+            } catch (UnknownHostException | SocketTimeoutException | SocketException e) {
+                http.disconnect();
+                if (attempt == attempts) {
+                    throw e;
+                }
+                try {
+                    Log.debug("retry %d of %d for %s", attempt, attempts, url);
+                    //noinspection BusyWait
+                    Thread.sleep(500L + attempt * 500L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted accessing " + url, interrupted);
+                }
+            } catch (IOException e) {
+                http.disconnect();
+                throw e;
             }
         }
+    }
+
+    private String failureMessage(IOException failure) {
+        String message = failure.getMessage();
+        if (failure instanceof UnknownHostException) {
+            return "host " + message + " not found when accessing " + metadataUrl;
+        }
+        if (failure instanceof SocketTimeoutException) {
+            return "timeout accessing " + metadataUrl;
+        }
+        if (failure instanceof SSLException || message != null && message.toLowerCase(Locale.ENGLISH).contains("proxy")) {
+            return "accessing " + metadataUrl + " failed: " + message;
+        }
+        if (failure instanceof FileNotFoundException && message != null) {
+            return message.contains("No such file") ? message : message + " not found";
+        }
+        return failure.toString();
     }
 
     private boolean isStale(Path file, long currentTimeMillis) {
@@ -486,37 +646,20 @@ public class Metadata {
         }
     }
 
-    private List<String> updateArgs(String helidonVersion, boolean quiet) {
-        List<String> args = new ArrayList<>();
-        args.add("--baseUrl");
-        args.add(url);
-        args.add("--cacheDir");
-        args.add(rootDir.toAbsolutePath().toString());
-        if (helidonVersion != null) {
-            args.add("--version");
-            args.add(helidonVersion);
-        }
-        args.add("--cliVersion");
-        args.add(BuildProperties.buildVersion());
-        args.add("--maxAttempts");
-        args.add(Integer.toString(quiet ? 1 : 3));
-        return args;
-    }
+    private static final class Download implements AutoCloseable {
+        private final URLConnection connection;
+        private final int status;
 
-    private void execPlugin(List<String> args, String pluginName) throws UpdateFailed {
-        PrintStream stdOut = pluginStdOut;
-        if (debugPlugin) {
-            args.add("--debug");
-            if (stdOut == null) {
-                stdOut = PrintStreams.apply(STDOUT, LogFormatter.of(LogLevel.INFO));
-            }
-        } else if (stdOut == null) {
-            stdOut = DEVNULL;
+        private Download(URLConnection connection, int status) {
+            this.connection = connection;
+            this.status = status;
         }
-        try {
-            Plugins.execute(pluginName, args, 30, stdOut);
-        } catch (Plugins.PluginFailed e) {
-            throw new UpdateFailed(e);
+
+        @Override
+        public void close() {
+            if (connection instanceof HttpURLConnection) {
+                ((HttpURLConnection) connection).disconnect();
+            }
         }
     }
 
@@ -525,8 +668,8 @@ public class Metadata {
      * This is a checked exception by design to ensure a proper error handling.
      */
     public static class UpdateFailed extends Exception {
-        private UpdateFailed(Plugins.PluginFailed ex) {
-            super(ex.getMessage(), ex);
+        private UpdateFailed(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 
@@ -585,8 +728,6 @@ public class Metadata {
         private Path rootDir = UserConfig.current().cacheDir();
         private String url = DEFAULT_URL;
         private long updateFrequency = DEFAULT_UPDATE_FREQUENCY;
-        private boolean debugPlugin;
-        private PrintStream pluginStdOut;
         private TimeUnit updateFrequencyUnits = DEFAULT_UPDATE_FREQUENCY_UNITS;
         private LongSupplier timeSource = DEFAULT_TIME_SOURCE;
 
@@ -637,28 +778,6 @@ public class Metadata {
          */
         public Builder updateFrequency(long updateFrequency) {
             this.updateFrequency = updateFrequency;
-            return this;
-        }
-
-        /**
-         * Returns a new instance.
-         *
-         * @param debugPlugin {@code true} if should enable debug logging in plugin.
-         * @return this builder
-         */
-        public Builder debugPlugin(boolean debugPlugin) {
-            this.debugPlugin = debugPlugin;
-            return this;
-        }
-
-        /**
-         * Sets the print stream to consume the output from the plugin.
-         *
-         * @param pluginStdOut print stream
-         * @return this builder
-         */
-        public Builder pluginStdOut(PrintStream pluginStdOut) {
-            this.pluginStdOut = pluginStdOut;
             return this;
         }
 

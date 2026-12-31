@@ -182,7 +182,6 @@
         <version.plugin.findsecbugs>1.11.0</version.plugin.findsecbugs>
         <version.plugin.glassfish-copyright>2.3</version.plugin.glassfish-copyright>
         <version.plugin.gpg>1.6</version.plugin.gpg>
-        <version.plugin.graalvm>0.9.23</version.plugin.graalvm>
         <version.plugin.jacoco>0.7.9</version.plugin.jacoco>
         <version.plugin.jar>3.0.2</version.plugin.jar>
         <version.plugin.javadoc>3.6.2</version.plugin.javadoc>
@@ -467,11 +466,6 @@
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${version.plugin.jacoco}</version>
-                </plugin>
-                <plugin>
-                    <groupId>org.graalvm.buildtools</groupId>
-                    <artifactId>native-maven-plugin</artifactId>
-                    <version>${version.plugin.graalvm}</version>
                 </plugin>
                 <plugin>
                     <groupId>org.owasp</groupId>

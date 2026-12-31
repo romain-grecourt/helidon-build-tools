@@ -15,6 +15,7 @@
  */
 package io.helidon.build.cli.impl;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,11 +30,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipOutputStream;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog.ArchetypeEntry;
 import io.helidon.build.common.Maps;
-import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.RichTextRenderer;
 import io.helidon.build.common.SubstitutionVariables;
 import io.helidon.build.common.logging.LogRecorder;
 import io.helidon.build.common.maven.MavenVersion;
@@ -49,15 +52,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import static io.helidon.build.common.FileUtils.zip;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.common.ansi.AnsiTextStyle.strip;
 import static io.helidon.build.common.test.utils.FunctionalMatchers.hasProperty;
 import static io.helidon.build.common.test.utils.LogMatchers.matches;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Unit test for class {@link Metadata}.
@@ -115,11 +121,9 @@ class MetadataTest {
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (not found) for ${path:${workDir}/2.0.0/.lastUpdate}
                     Updating metadata for Helidon version 2.0.0
-                    ~...
+                    deleting ${path:${workDir}/2.0.0}
                     updated ${path:${workDir}/2.0.0/.lastUpdate} with etag <no-etag>
-                    ~...
                     wrote versions.xml to ${path:${workDir}/versions.xml}
-                    ~...
                     """));
         }
     }
@@ -281,7 +285,7 @@ class MetadataTest {
                                 """))
                 .get("/1.0.0/cli-data.zip", (req, res) -> {
                     if (req.header("If-None-Match").contains("\"v1\"")) {
-                        res.header("ETag", "\"v1\"").status(304).send();
+                        res.status(304).send();
                     } else {
                         res.header("ETag", "\"v1\"").send(zip(Map.of(
                                 "metadata.properties", """
@@ -315,11 +319,9 @@ class MetadataTest {
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (zero delay) for ${path:${workDir}/1.0.0/.lastUpdate}
                     Updating metadata for Helidon version 1.0.0
-                    ~...
                     not modified ~.*/1.0.0/cli-data.zip
-                    ~...
                     updated ${path:${workDir}/1.0.0/.lastUpdate} with etag "v1"
-                    ~...
+                    wrote versions.xml to ${path:${workDir}/versions.xml}
                     """));
         }
     }
@@ -377,13 +379,99 @@ class MetadataTest {
             assertThat(output, matches(this::substitutionValue, """
                     stale check forced (zero delay) for ${path:${workDir}/1.0.0/.lastUpdate}
                     Updating metadata for Helidon version 1.0.0
-                    ~...
                     deleting ${path:${workDir}/1.0.0}
-                    ~...
                     updated ${path:${workDir}/1.0.0/.lastUpdate} with etag "v2"
-                    ~...
+                    wrote versions.xml to ${path:${workDir}/versions.xml}
                     """));
         }
+    }
+
+    @Test
+    void testInvalidArchivePreservesCache() throws Metadata.UpdateFailed, IOException {
+        var failure = assertCachePreserved("invalid archive".getBytes(UTF_8));
+        assertThat(failure.getCause(), instanceOf(ZipException.class));
+    }
+
+    @Test
+    void testCorruptArchiveEntryPreservesCache() throws Metadata.UpdateFailed, IOException {
+        byte[] contents = "source=updated".getBytes(UTF_8);
+        CRC32 crc = new CRC32();
+        crc.update(contents);
+        ZipEntry entry = new ZipEntry("metadata.properties");
+        entry.setMethod(ZipEntry.STORED);
+        entry.setSize(contents.length);
+        entry.setCrc(crc.getValue());
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int contentOffset;
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(entry);
+            contentOffset = bytes.size();
+            zip.write(contents);
+            zip.closeEntry();
+        }
+        // Damage the stored data while leaving the archive structure and CRC intact
+        byte[] corruptArchive = bytes.toByteArray();
+        corruptArchive[contentOffset + contents.length - 1] ^= 1;
+
+        var failure = assertCachePreserved(corruptArchive);
+        assertThat(failure.getMessage(), containsString("CRC mismatch for metadata archive entry: metadata.properties"));
+    }
+
+    private Metadata.UpdateFailed assertCachePreserved(byte[] invalidArchive) throws Metadata.UpdateFailed, IOException {
+        Path sourceDir = Files.createDirectory(workDir.resolve("source"));
+        Path versionDir = Files.createDirectory(sourceDir.resolve("1.0.0"));
+        Path archive = versionDir.resolve("cli-data.zip");
+        Files.writeString(sourceDir.resolve("versions.xml"), """
+                <data>
+                    <archetypes>
+                        <version default="true">1.0.0</version>
+                    </archetypes>
+                </data>
+                """);
+        Files.write(archive, zip(Map.of("metadata.properties", "source=cached")));
+
+        var now = new AtomicLong(10_000);
+        var metadata = metadata(sourceDir.toUri().toString(), 0, TimeUnit.MILLISECONDS, now::get);
+        assertThat(metadata.propertiesOf(v("1.0.0")).property("source"), is("cached"));
+        Path marker = workDir.resolve("1.0.0/.lastUpdate");
+        FileTime lastUpdate = Files.getLastModifiedTime(marker);
+
+        String markerContents = Files.readString(marker);
+        Files.write(archive, invalidArchive);
+        now.addAndGet(1001);
+        var failure = assertThrows(Metadata.UpdateFailed.class, () -> metadata.propertiesOf(v("1.0.0")));
+        assertThat(Files.readString(workDir.resolve("1.0.0/metadata.properties")), is("source=cached"));
+        assertThat(Files.readString(marker), is(markerContents));
+        assertThat(Files.getLastModifiedTime(marker), is(lastUpdate));
+        return failure;
+    }
+
+    @Test
+    void testRejectsVersionOutsideCache() throws IOException {
+        Path cacheDir = Files.createDirectory(workDir.resolve("cache"));
+        Path sourceDir = Files.createDirectory(workDir.resolve("source"));
+        Path otherDir = Files.createDirectory(workDir.resolve("other"));
+        Path sentinel = Files.writeString(otherDir.resolve("metadata.properties"), "source=other");
+        Files.writeString(sourceDir.resolve("versions.xml"), """
+                <data>
+                    <archetypes>
+                        <version default="true">../other</version>
+                    </archetypes>
+                </data>
+                """);
+        Metadata metadata = Metadata.builder()
+                .rootDir(cacheDir)
+                .url(sourceDir.toUri().toString())
+                .build();
+
+        for (String version : List.of("../other", "nested/1.0.0", otherDir.toString())) {
+            var failure = assertThrows(Metadata.UpdateFailed.class, () -> metadata.propertiesOf(v(version)));
+            assertThat(failure.getMessage(), is("Invalid metadata version directory: " + version));
+        }
+        var failure = assertThrows(Metadata.UpdateFailed.class, metadata::defaultVersion);
+        assertThat(failure.getMessage(), is("Invalid metadata version directory: ../other"));
+        assertThat(Files.readString(sentinel), is("source=other"));
     }
 
     @Test
@@ -435,11 +523,9 @@ class MetadataTest {
             assertThat(output, matches(this::substitutionValue, """
                     stale check is true for ${path:${workDir}/versions.xml} ~.*
                     Looking up default Helidon version
-                    ~...
                     wrote versions.xml to ${path:${workDir}/versions.xml}
-                    ~...
+                    deleting ${path:${workDir}/2.0.0}
                     updated ${path:${workDir}/2.0.0/.lastUpdate} with etag "v2"
-                    ~...
                     """));
         }
     }
@@ -758,12 +844,6 @@ class MetadataTest {
                 .updateFrequency(updateFrequency)
                 .updateFrequencyUnits(updateFrequencyUnits)
                 .timeSource(timeSource)
-                .debugPlugin(true)
-                .pluginStdOut(PrintStreams.apply(STDOUT, it -> {
-                    var stripped = strip(RichTextRenderer.render(it));
-                    recorder.addEntry(stripped);
-                    return stripped;
-                }))
                 .build();
     }
 

@@ -15,9 +15,7 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
 import java.nio.file.attribute.FileTime;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +28,6 @@ import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.GlobalOptions;
 import io.helidon.build.common.ConfigProperties;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.Time;
 import io.helidon.build.common.logging.Log;
@@ -47,7 +44,6 @@ import static io.helidon.build.cli.common.ProjectConfig.PROJECT_VERSION;
 import static io.helidon.build.cli.impl.Metadata.HELIDON_3;
 import static io.helidon.build.cli.impl.UserConfig.DEFAULT_PROJECT_NAME_KEY;
 import static io.helidon.build.cli.impl.VersionCommand.addProjectProperty;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
 import static io.helidon.build.common.Strings.padding;
 import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
 import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
@@ -58,7 +54,6 @@ import static io.helidon.build.common.logging.Log.maxKeyWidth;
  */
 @Command(name = "info", description = "Print project information")
 public final class InfoCommand extends BaseCommand {
-    private static final int MIN_WIDTH = "plugin.build.revision".length();
     private static final String EOL = System.lineSeparator();
     private static final int DEFAULT_BUILDER_SIZE = 2048;
     private static final int VERBOSE_BUILDER_SIZE = 16384;
@@ -76,7 +71,6 @@ public final class InfoCommand extends BaseCommand {
     protected void invoke(CommandContext context) {
         GlobalOptions options = context.globalOptions();
         boolean verbose = options.verbose();
-        boolean plain = options.plain();
         StringBuilder builder = new StringBuilder(verbose ? VERBOSE_BUILDER_SIZE : DEFAULT_BUILDER_SIZE);
 
         // User config
@@ -93,6 +87,16 @@ public final class InfoCommand extends BaseCommand {
 
         Map<Object, Object> buildProps = new LinkedHashMap<>();
         VersionCommand.addBuildProperties(buildProps);
+
+        // Runtime information
+
+        Map<Object, Object> runtimeProps = new LinkedHashMap<>();
+        List.of("java.version", "java.vm.name", "os.arch", "os.name", "os.version")
+                .forEach(key -> runtimeProps.put(key, System.getProperty(key)));
+        if (verbose) {
+            runtimeProps.put("java.home", System.getProperty("java.home"));
+            runtimeProps.put("user.home", System.getProperty("user.home"));
+        }
 
         // System properties
 
@@ -172,17 +176,12 @@ public final class InfoCommand extends BaseCommand {
 
         // Log them all
 
-        int maxWidth = Math.max(maxKeyWidth(userConfigProps, buildProps, systemProps, envVars, projectProps), MIN_WIDTH);
+        int maxWidth = maxKeyWidth(userConfigProps, buildProps, runtimeProps, systemProps, envVars, projectProps);
         append(builder, "User Config", userConfigProps, maxWidth);
         append(builder, "Project Config", projectProps, maxWidth);
         append(builder, "General", buildProps, maxWidth);
 
-        try {
-            PrintStream stdOut = PrintStreams.delegate(DEVNULL, (p, s) -> builder.append(s.replace("~@~", EOL)));
-            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, stdOut);
-        } catch (Plugins.PluginFailed e) {
-            Log.error(e, "Unable to get system info");
-        }
+        append(builder, "Runtime", runtimeProps, maxWidth);
         append(builder, "Metadata", metaProps, maxWidth);
         append(builder, "System Properties", systemProps, maxWidth);
         append(builder, "Environment Variables", envVars, maxWidth);
@@ -191,16 +190,6 @@ public final class InfoCommand extends BaseCommand {
             appendLine(builder, "%nRun 'helidon info --verbose' for more detail.");
         }
         Log.info(builder.toString());
-    }
-
-    private List<String> pluginArgs(int maxWidth, boolean plain) {
-        List<String> args = new ArrayList<>();
-        args.add("--maxWidth");
-        args.add(Integer.toString(maxWidth));
-        if (plain) {
-            args.add("--plain");
-        }
-        return args;
     }
 
     private static String toString(List<String> list) {

@@ -93,9 +93,8 @@ final class CommonOptions {
             UserConfig config = UserConfig.current();
             if (resetCache) {
                 try {
-                    Log.debug("clearing plugins and metadata cache");
+                    Log.debug("clearing metadata cache");
                     config.clearCache();
-                    config.clearPlugins();
                 } catch (Exception e) {
                     Log.warn("reset failed: ", e);
                 }
@@ -105,7 +104,6 @@ final class CommonOptions {
             }
             metadata = Metadata.builder()
                                .url(metadataUrl)
-                               .debugPlugin(LogLevel.isDebug())
                                .updateFrequency(config.checkForUpdatesIntervalHours())
                                .build();
         }
@@ -133,8 +131,6 @@ final class CommonOptions {
             } else {
                 Log.debug("no update available");
             }
-        } catch (Plugins.PluginFailedUnchecked ignore) {
-            // debug message has already been logged
         } catch (Exception e) {
             Log.debug("check for updates failed: %s", e.toString());
         }
@@ -145,8 +141,6 @@ final class CommonOptions {
             Map<Object, Object> notes = new LinkedHashMap<>();
             metadata().cliReleaseNotesOf(helidonVersion, sinceCliVersion).forEach((v, m) -> notes.put("    " + v, m));
             return notes;
-        } catch (Plugins.PluginFailedUnchecked e) {
-            Log.debug("accessing release notes for %s failed: %s", helidonVersion, e.getMessage());
         } catch (Exception e) {
             Log.debug("accessing release notes for %s failed: %s", helidonVersion, e.toString());
         }

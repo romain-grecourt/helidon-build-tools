@@ -15,11 +15,8 @@
  */
 package io.helidon.build.cli.impl;
 
-import io.helidon.build.cli.common.ImageInfo;
 import io.helidon.build.cli.harness.CommandLineInterface;
 import io.helidon.build.cli.harness.CommandRunner;
-
-import sun.misc.Signal;
 
 /**
  * Helidon CLI definition and entry-point.
@@ -50,8 +47,7 @@ public final class Helidon {
 
     /**
      * Execute the command in embedded mode. Will not call {@link System#exit(int)} but
-     * return normally on success or throw an exception on failure. This entry point is not
-     * intended for use within a native image (e.g. via JNI).
+     * return normally on success or throw an exception on failure.
      *
      * @param args raw command line arguments
      * @throws Error if the command fails.
@@ -68,13 +64,6 @@ public final class Helidon {
      * @throws Error if the command fails and in embedded mode.
      */
     private static void execute(String[] args, boolean embedded) {
-
-        if (ImageInfo.inImageRuntimeCode()) {
-            // Register a signal handler for Ctrl-C that calls System.exit in order to trigger
-            // the shutdown hooks
-            Signal.handle(new Signal("INT"), sig -> System.exit(0));
-        }
-
         UserConfig config = UserConfig.current();
         try (var ignored = config.applySystemProperties()) {
             CommandRunner.builder()

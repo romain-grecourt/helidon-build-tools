@@ -26,12 +26,9 @@ restart your application.
 
 ## Implementation Notes
 
-* **impl**: implementation of the Helidon CLI. Uses `harness`, `codegen` and `plugin`
+* **impl**: implementation of the Helidon CLI. Uses `harness`, `codegen`
 * **harness**: a general purpose CLI harness
 * **codegen**: annotation processor for `harness`
-* **plugin**: code that would normally be in `impl`, but to reduce native image bloat
-  it is included as a jar in the native image and executed by extracting
-  the jar on disk and spawning a java process.
 
 Issue [#849](https://github.com/helidon-io/helidon-build-tools/issues/849) 
 and related PR [#905](https://github.com/helidon-io/helidon-build-tools/pull/905) added 
@@ -66,11 +63,11 @@ As part of the helidon-site build a file called `metadata.properies` is generate
 that contains information about versions:
 
 * build-tools.version: Version of `helidon-maven-plugin` to use. Only used by CLI versions 2.0.2 and earlier.
-* cli.version: Version of the latest CLI binaries. Used to determine if there is an upgrade available.
+* cli.version: Version of the latest CLI distribution. Used to determine if there is an upgrade available.
 * cli.latest.plugin.version: Version of the `helidon-cli-maven-plugin` to use for versions > 2.0.2
   
 Note that the last two can be different if, for example, we choose to release
-CLI binaries without doing a full build-tools release.
+the CLI without doing a full build-tools release.
 
 The site build bundles `metadata.properties` along with the archetype catalog into `cli-data.zip`. 
 

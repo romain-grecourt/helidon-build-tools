@@ -32,14 +32,18 @@ import static io.helidon.build.common.FileUtils.unique;
 
 final class CliInvocation extends ProcessInvocation {
 
-    private Path bin;
+    private ProcessBuilder processBuilder;
     private Path inputFile;
 
     CliInvocation() {
     }
 
+    CliInvocation(ProcessBuilder processBuilder) {
+        this.processBuilder = processBuilder;
+    }
+
     CliInvocation bin(Path bin) {
-        this.bin = bin;
+        this.processBuilder = new ProcessBuilder(bin.toString());
         return this;
     }
 
@@ -50,11 +54,10 @@ final class CliInvocation extends ProcessInvocation {
 
     @Override
     Monitor start() {
-        if (bin == null) {
-            throw new IllegalStateException("bin is null");
+        if (processBuilder == null) {
+            throw new IllegalStateException("processBuilder is null");
         }
-        List<String> cmd = new ArrayList<>();
-        cmd.add(bin.toString());
+        List<String> cmd = new ArrayList<>(processBuilder.command());
         cmd.addAll(args);
         ensureDirectory(cwd);
         Recorder recorder = new Recorder();
@@ -62,9 +65,7 @@ final class CliInvocation extends ProcessInvocation {
         try {
             PrintStream printStream = new PrintStream(Files.newOutputStream(logFile));
             ProcessMonitor processMonitor = ProcessMonitor.builder()
-                    .processBuilder(new ProcessBuilder()
-                            .command(cmd)
-                            .directory(cwd.toFile()))
+                    .processBuilder(processBuilder.command(cmd).directory(cwd.toFile()))
                     .stdIn(inputFile != null ? inputFile.toFile() : null)
                     .stdOut(PrintStreams.accept(printStream, recorder::record))
                     .stdErr(PrintStreams.accept(printStream, recorder::record))

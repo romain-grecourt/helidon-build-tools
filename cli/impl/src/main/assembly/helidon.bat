@@ -15,34 +15,23 @@
 @REM
 
 @echo off
+setlocal DisableDelayedExpansion
 
-if NOT "%JAVA_HOME%" == "" (
+if defined JAVA_HOME (
     set "JAVA_EXE=%JAVA_HOME%\bin\java"
 ) else (
     set "JAVA_EXE=java"
 )
 
-set HELIDON_CLI_CMD=
-if not "%HELIDON_CLI_JAVA_OPTS%" == "" (
-    set "HELIDON_CLI_CMD=%HELIDON_CLI_CMD% %HELIDON_CLI_JAVA_OPTS%"
-)
-
 @REM Find script base directory
 for %%i in ("%~dp0..") do set "BASEDIR=%%~fi"
 
-set "HELIDON_CLI_CMD=%HELIDON_CLI_CMD% -jar %BASEDIR%\helidon-cli.jar %*"
-
 if /i "%HELIDON_CLI_DEBUG%" == "true" (
     echo.
-    echo [DEBUG] Use HELIDON_CLI_JAVA_OPTS environment property to setup JVM arguments
-    echo [DEBUG] Distribution located at : %BASEDIR%
-    echo [DEBUG] Using java command : %JAVA_EXE%
-    echo [DEBUG] Command executed : %JAVA_EXE% %HELIDON_CLI_CMD%
+    echo [DEBUG] Distribution located at: "%BASEDIR%"
+    echo [DEBUG] Using java command: "%JAVA_EXE%"
     echo.
 )
 
-"%JAVA_EXE%" %HELIDON_CLI_CMD%
-
-if ERRORLEVEL 1 (
-    exit /b 1
-)
+"%JAVA_EXE%" %HELIDON_CLI_JAVA_OPTS% -jar "%BASEDIR%\helidon-cli.jar" %*
+exit /b %ERRORLEVEL%

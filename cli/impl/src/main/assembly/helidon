@@ -15,37 +15,41 @@
 # limitations under the License.
 #
 
-if [ -h "${0}" ] ; then
-  SCRIPT_PATH="$(readlink "${BASH_SOURCE[0]}")"
-else
-  SCRIPT_PATH="${BASH_SOURCE[0]}"
-fi
-BASEDIR=$(CDPATH='' cd -- "$(dirname -- "${SCRIPT_PATH}")/.." || true ; pwd -P)
+SCRIPT_PATH=${BASH_SOURCE[0]}
+while [[ -L "${SCRIPT_PATH}" ]]; do
+    LINK_DIR="$(CDPATH= cd -- "$(dirname -- "${SCRIPT_PATH}")" && pwd -P)" || exit 1
+    SCRIPT_PATH="$(readlink "${SCRIPT_PATH}")" || exit 1
+    if [[ "${SCRIPT_PATH}" != /* ]]; then
+        SCRIPT_PATH="${LINK_DIR}/${SCRIPT_PATH}"
+    fi
+done
+BASEDIR="$(CDPATH= cd -- "$(dirname -- "${SCRIPT_PATH}")/.." && pwd -P)" || exit 1
 
-if [ "$(uname)" == "CYGWIN" ]; then
-    JAVA_HOME=$(cygpath --unix "${JAVA_HOME}")
-    JAVA_HOME=$(cygpath --path --windows "${JAVA_HOME}")
-    BASEDIR=$(cygpath --path --windows "${BASEDIR}")
-elif [ -n "${JAVA_HOME}" ]; then
-    JAVA_EXE="${JAVA_HOME}/bin/java"
+if [[ -n "${JAVA_HOME:-}" ]]; then
+    if [[ "$(uname)" == "CYGWIN"* ]]; then
+        JAVA_EXE="$(cygpath --unix "${JAVA_HOME}")/bin/java"
+    else
+        JAVA_EXE="${JAVA_HOME}/bin/java"
+    fi
 else
     JAVA_EXE="java"
     echo "[WARNING] JAVA_HOME is not set"
 fi
-
-HELIDON_CLI_CMD="${JAVA_EXE}"
-if [ -n "${HELIDON_CLI_JAVA_OPTS}" ]; then
-  HELIDON_CLI_CMD="${HELIDON_CLI_CMD} ${HELIDON_CLI_JAVA_OPTS}"
-fi
-HELIDON_CLI_CMD="${HELIDON_CLI_CMD} -jar ${BASEDIR}/helidon-cli.jar ${*}"
-
-if [ "${HELIDON_CLI_DEBUG}" = "true" ]; then
-    echo ""
-    echo "[DEBUG] Use HELIDON_CLI_JAVA_OPTS environment property to setup JVM arguments"
-    echo "[DEBUG] Distribution located at : ${BASEDIR}"
-    echo "[DEBUG] Using java command : ${JAVA_EXE}"
-    echo "[DEBUG] Command executed : ${HELIDON_CLI_CMD}"
-    echo ""
+if [[ "$(uname)" == "CYGWIN"* ]]; then
+    BASEDIR="$(cygpath --windows "${BASEDIR}")" || exit 1
 fi
 
-${HELIDON_CLI_CMD}
+JAVA_OPTS=()
+if [[ -n "${HELIDON_CLI_JAVA_OPTS:-}" ]]; then
+    # Read through EOF so options on later lines are included
+    read -r -d '' -a JAVA_OPTS <<< "${HELIDON_CLI_JAVA_OPTS}" || true
+fi
+HELIDON_CLI_CMD=("${JAVA_EXE}" "${JAVA_OPTS[@]}" -jar "${BASEDIR}/helidon-cli.jar" "$@")
+if [[ "${HELIDON_CLI_DEBUG:-}" == "true" ]]; then
+    printf '\n[DEBUG] Distribution located at: %s\n' "${BASEDIR}"
+    printf '[DEBUG] Command executed:'
+    printf ' %q' "${HELIDON_CLI_CMD[@]}"
+    printf '\n\n'
+fi
+
+exec "${HELIDON_CLI_CMD[@]}"

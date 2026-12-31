@@ -17,10 +17,6 @@
 name: 'Common Job Steps'
 description: A composite action that abstracts the common steps needed to implement a job
 inputs:
-  native-image:
-    description: Whether to setup GraalVM native-image
-    required: false
-    default: 'false'
   setup-maven:
     description: Whether to setup Maven
     required: false
@@ -67,6 +63,10 @@ inputs:
   free-space:
     description: Whether to aggressively free disk space on the runner
     default: 'false'
+  cygwin:
+    description: Whether to install Cygwin on the Windows runner
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -103,14 +103,6 @@ runs:
           unzip "${RUNNER_TEMP}/apache-maven-${MVN_VERSION}-bin.zip" -d .tools
         fi
         echo ${PWD}/.tools/apache-maven-${MVN_VERSION}/bin >> "${GITHUB_PATH}"
-    - name: Set up GraalVM
-      if: ${{ inputs.native-image == 'true' }}
-      uses: graalvm/setup-graalvm@v1.2.1
-      with:
-        java-version: ${{ env.GRAALVM_VERSION || env.JAVA_VERSION }}
-        components: 'native-image'
-        check-for-updates: 'false'
-        set-java-home: 'false'
     - name: Set up JDK
       uses: actions/setup-java@v4.1.0
       with:
@@ -166,8 +158,17 @@ runs:
         restore-keys: |
           build-cache-${{ github.run_id }}-${{ github.run_attempt }}-
           build-cache-${{ github.run_id }}-
+    - name: Set up Cygwin
+      id: setup-cygwin
+      if: ${{ inputs.cygwin == 'true' }}
+      uses: cygwin/cygwin-install-action@v7
+      with:
+        add-to-path: 'false'
     - name: Exec
       env:
+        CYGWIN_BASH: >-
+          ${{ steps.setup-cygwin.outputs.root &&
+          format('{0}/bin/bash.exe', steps.setup-cygwin.outputs.root) }}
         GPG_PASSPHRASE: ${{ inputs.GPG_PASSPHRASE }}
         GPG_PRIVATE_KEY: ${{ inputs.GPG_PRIVATE_KEY }}
         MAVEN_SETTINGS: ${{ inputs.MAVEN_SETTINGS }}

@@ -531,7 +531,7 @@ abstract class ArchetypeInvoker {
             try {
                 Path archetype = metadata().archetypeV2Of(helidonVersion);
                 return FileSystems.newFileSystem(archetype, this.getClass().getClassLoader());
-            } catch (Metadata.UpdateFailed | Plugins.PluginFailedUnchecked e) {
+            } catch (Metadata.UpdateFailed e) {
                 throw new RequirementFailure("$(red Helidon version) $(RED %s) $(red not found.)", helidonVersion);
             } catch (IOException ex) {
                 throw new UncheckedIOException(ex);

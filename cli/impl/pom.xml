@@ -82,11 +82,6 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.helidon.build-tools.cli</groupId>
-            <artifactId>helidon-cli-plugin</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-api</artifactId>
             <scope>test</scope>
@@ -219,67 +214,4 @@
             </plugin>
         </plugins>
     </build>
-
-    <profiles>
-        <profile>
-            <id>native-image</id>
-            <properties>
-                <native.image.name>${project.build.finalName}</native.image.name>
-            </properties>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-dependency-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>copy-plugin</id>
-                                <phase>process-resources</phase>
-                                <goals>
-                                    <goal>copy</goal>
-                                </goals>
-                                <configuration>
-                                    <artifactItems>
-                                        <artifactItem>
-                                            <groupId>io.helidon.build-tools.cli</groupId>
-                                            <artifactId>helidon-cli-plugin</artifactId>
-                                            <version>${project.version}</version>
-                                            <type>jar</type>
-                                            <destFileName>cli-plugins-${buildNumber}.jar</destFileName>
-                                        </artifactItem>
-                                    </artifactItems>
-                                    <outputDirectory>${project.build.directory}/native/plugins</outputDirectory>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                    <plugin>
-                        <groupId>org.graalvm.buildtools</groupId>
-                        <artifactId>native-maven-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>native-image</id>
-                                <phase>package</phase>
-                                <goals>
-                                    <goal>compile-no-fork</goal>
-                                </goals>
-                                <configuration>
-                                    <imageName>${native.image.name}</imageName>
-                                    <fallback>false</fallback>
-                                    <classpath>
-                                        <entry>${project.build.directory}/helidon-cli.jar</entry>
-                                        <entry>${project.build.directory}/libs</entry>
-                                        <entry>${project.build.directory}/native</entry>
-                                    </classpath>
-                                    <buildArgs>
-                                        <arg>--install-exit-handlers</arg>
-                                    </buildArgs>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-    </profiles>
 </project>
