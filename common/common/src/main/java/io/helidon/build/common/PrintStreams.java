@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,42 +17,69 @@ package io.helidon.build.common;
 
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.util.Locale;
-import java.util.function.BiConsumer;
+import java.util.Objects;
 import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.function.Supplier;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * {@link PrintStreams} utility.
  */
 public final class PrintStreams {
 
-    private PrintStreams() {
-        // cannot be instantiated
-    }
-
-    private static final String EOL = System.lineSeparator();
-    private static final String FAST_STREAMS_PROP = "io.helidon.build.fast.streams";
-    private static final boolean FAST_STREAMS = Boolean.parseBoolean(System.getProperty(FAST_STREAMS_PROP, "true"));
-
     /**
      * {@code stdout}.
      */
-    public static final PrintStream STDOUT = FAST_STREAMS ? new FastPrintStream(FileDescriptor.out) : System.out;
+    public static final PrintStream STDOUT = FastPrintStream.ENABLED
+            ? new FastPrintStream(FileDescriptor.out, standardCharset("stdout.encoding"))
+            : System.out;
 
     /**
      * {@code stderr}.
      */
-    public static final PrintStream STDERR = FAST_STREAMS ? new FastPrintStream(FileDescriptor.err) : System.err;
+    public static final PrintStream STDERR = FastPrintStream.ENABLED
+            ? new FastPrintStream(FileDescriptor.err, standardCharset("stderr.encoding"))
+            : System.err;
 
     /**
      * Ignores everything.
      */
     public static final PrintStream DEVNULL = new PrintStream(OutputStream.nullOutputStream());
+
+    private static final String EOL = System.lineSeparator();
+
+    private PrintStreams() {
+    }
+
+    /**
+     * Adapt an owned producer to a UTF-8 print stream for an external API.
+     * Closing finalizes the print encoder and closes the supplied producer. I/O failures are propagated as
+     * {@link UncheckedIOException}, with producer cleanup attempted even when writing or flushing fails.
+     *
+     * @param producer owned producer
+     * @return print stream, which the caller must close
+     */
+    public static PrintStream unchecked(OutputStream producer) {
+        return new UncheckedPrintStream(OutputStreams.unchecked(producer));
+    }
+
+    /**
+     * Create a UTF-8 print stream that resolves a borrowed destination for each write or flush.
+     * Closing the print stream flushes the selected destination and leaves it open.
+     *
+     * @param destination supplier of an already-open destination
+     * @return forwarding print stream
+     */
+    public static PrintStream forwarding(Supplier<? extends OutputStream> destination) {
+        return unchecked(OutputStreams.forwarding(destination));
+    }
 
     /**
      * Create a new delegate print stream with auto-flush.
@@ -61,21 +88,21 @@ public final class PrintStreams {
      * @return created print stream
      */
     public static PrintStream autoFlush(PrintStream delegate) {
-        return delegate(delegate, (p, s) -> {
-            p.print(s);
-            p.flush();
-        });
+        return delegate(s -> {
+            delegate.print(s);
+            delegate.flush();
+        }, delegate::flush);
     }
 
     /**
      * Create a new delegate print stream.
      *
-     * @param delegate the delegated print stream
-     * @param function function used to implement {@link PrintStream#print(String)}.
+     * @param print callback used to implement {@link PrintStream#print(String)}
+     * @param flush callback used to implement {@link PrintStream#flush()}
      * @return created print stream
      */
-    public static PrintStream delegate(PrintStream delegate, BiConsumer<PrintStream, String> function) {
-        return new FunctionalDelegatePrintStream(delegate, function);
+    public static PrintStream delegate(Consumer<String> print, Runnable flush) {
+        return new FunctionalPrintStream(print, flush);
     }
 
     /**
@@ -89,15 +116,16 @@ public final class PrintStreams {
         return new ObservedPrintStream(delegate, consumer);
     }
 
-    /**
-     * Create a new print stream that applies a transformation.
-     *
-     * @param delegate underlying delegate
-     * @param function function used to apply the transformation.
-     * @return created print stream
-     */
-    public static PrintStream apply(PrintStream delegate, Function<String, String> function) {
-        return new TransformedPrintStream(delegate, function);
+    private static Charset standardCharset(String property) {
+        String encoding = System.getProperty(property, System.getProperty("sun." + property));
+        if (encoding != null) {
+            try {
+                return Charset.forName(encoding);
+            } catch (IllegalArgumentException ignored) {
+                // use the platform default
+            }
+        }
+        return Charset.defaultCharset();
     }
 
     /**
@@ -108,10 +136,40 @@ public final class PrintStreams {
      *     <li>{@link #flush()}</li>
      * </ul>
      */
-    public abstract static class PrintStreamAdapter extends PrintStream {
+    @SuppressWarnings("UnnecessaryCallToStringValueOf")
+    private abstract static class PrintStreamAdapter extends PrintStream {
 
-        protected PrintStreamAdapter() {
+        private final OutputStream bytes = OutputStreams.text(this::print, this::flush);
+
+        private PrintStreamAdapter() {
             super(OutputStream.nullOutputStream());
+        }
+
+        @Override
+        public void write(int value) {
+            try {
+                bytes.write(value);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        @Override
+        public void write(byte[] source, int offset, int length) {
+            try {
+                bytes.write(source, offset, length);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        @Override
+        public void close() {
+            try {
+                bytes.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
 
         @Override
@@ -122,14 +180,12 @@ public final class PrintStreams {
 
         @Override
         public void println() {
-            println(EOL);
+            print(EOL);
         }
 
         @Override
         public void println(String s) {
-            if (s != null) {
-                print(s + EOL);
-            }
+            print(s + EOL);
         }
 
         @Override
@@ -257,56 +313,52 @@ public final class PrintStreams {
         }
     }
 
-    private static final class TransformedPrintStream extends PrintStreamAdapter {
+    private static final class FunctionalPrintStream extends PrintStreamAdapter {
 
-        private final PrintStream delegate;
-        private final Function<String, String> function;
+        private final Consumer<String> print;
+        private final Runnable flush;
 
-        TransformedPrintStream(PrintStream delegate, Function<String, String> function) {
-            this.delegate = delegate;
-            this.function = function;
+        FunctionalPrintStream(Consumer<String> print, Runnable flush) {
+            this.print = Objects.requireNonNull(print);
+            this.flush = Objects.requireNonNull(flush);
         }
 
         @Override
         public void print(String s) {
             if (s != null && !s.isEmpty()) {
-                delegate.print(function.apply(s));
+                print.accept(s);
             }
         }
 
         @Override
         public void flush() {
-            delegate.flush();
+            flush.run();
         }
     }
 
-    private static final class FunctionalDelegatePrintStream extends PrintStreamAdapter {
+    private static final class UncheckedPrintStream extends PrintStream {
+        private final OutputStream producer;
 
-        private final PrintStream delegate;
-        private final BiConsumer<PrintStream, String> function;
-
-        FunctionalDelegatePrintStream(PrintStream delegate, BiConsumer<PrintStream, String> function) {
-            this.delegate = delegate;
-            this.function = function;
+        private UncheckedPrintStream(OutputStream producer) {
+            super(producer, false, UTF_8);
+            this.producer = producer;
         }
 
         @Override
-        public void print(String s) {
-            if (s != null && !s.isEmpty()) {
-                function.accept(delegate, s);
+        public void close() {
+            try (OutputStream ignored = producer) {
+                super.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
             }
-        }
-
-        @Override
-        public void flush() {
-            delegate.flush();
         }
     }
 
     private static final class FastPrintStream extends PrintStream {
+        private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("io.helidon.build.fast.streams", "true"));
 
-        FastPrintStream(FileDescriptor desc) {
-            super(new FileOutputStream(desc), false, US_ASCII);
+        FastPrintStream(FileDescriptor desc, Charset charset) {
+            super(new FileOutputStream(desc), false, charset);
         }
     }
 }

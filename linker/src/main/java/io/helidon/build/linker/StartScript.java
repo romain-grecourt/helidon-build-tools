@@ -24,31 +24,30 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
-import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import io.helidon.build.common.CommandInvocation;
 import io.helidon.build.common.InputStreams;
 import io.helidon.build.common.OSType;
-import io.helidon.build.common.PrintStreams;
-import io.helidon.build.common.ProcessMonitor;
-import io.helidon.build.common.RichTextRenderer;
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogFormatter;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.ProcessInvocation;
+import io.helidon.build.common.ProcessInvocation.Monitor;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static io.helidon.build.common.FileUtils.lastModifiedSeconds;
 import static io.helidon.build.common.FileUtils.requireDirectory;
 import static io.helidon.build.common.FileUtils.requireFile;
 import static io.helidon.build.common.OSType.CURRENT_OS;
-import static io.helidon.build.common.PrintStreams.STDERR;
-import static io.helidon.build.common.PrintStreams.STDOUT;
 import static io.helidon.build.linker.JavaRuntime.CURRENT_JDK;
 import static java.util.Objects.requireNonNull;
 
@@ -57,6 +56,8 @@ import static java.util.Objects.requireNonNull;
  */
 public class StartScript {
 
+    private static final Logger LOGGER = Logger.global();
+    private static final Logger.Formatter FORMATTER = Logger.Formatter.global();
     private static final String SCRIPT_FILE_NAME = CURRENT_OS.withScriptExtension("start");
     private static final String EOL = System.lineSeparator();
 
@@ -118,12 +119,10 @@ public class StartScript {
     /**
      * Execute the script with the given arguments.
      *
-     * @param transform the output transform.
-     * @param args      The arguments.
+     * @param args The arguments.
      * @throws RuntimeException If the process fails.
      */
-    public void execute(Function<String, String> transform, String... args) {
-        ProcessBuilder processBuilder = new ProcessBuilder();
+    public void execute(String... args) {
         List<String> command = new ArrayList<>();
         Path root = requireNonNull(requireNonNull(scriptFile.getParent()).getParent());
         if (CURRENT_OS.scriptExecutor() != null) {
@@ -131,34 +130,42 @@ public class StartScript {
         }
         command.add(scriptFile.toString());
         command.addAll(Arrays.asList(args));
-        Log.debug("Commands: %s", command.toString());
-        processBuilder.command(command);
-        processBuilder.directory(root.toFile());
-        ProcessMonitor monitor = ProcessMonitor.builder()
-                .processBuilder(processBuilder)
-                .stdOut(PrintStreams.apply(STDOUT, LogFormatter.of(LogLevel.INFO)))
-                .stdErr(PrintStreams.apply(STDERR, LogFormatter.of(LogLevel.WARN)))
-                .transform(transform)
-                .capture(true)
-                .build();
-        try {
-            monitor.execute(maxAppStartSeconds, TimeUnit.SECONDS);
-            checkWindowsExecutionPolicyError(monitor, false);
-        } catch (ProcessMonitor.ProcessFailedException e) {
-            checkWindowsExecutionPolicyError(e.monitor(), true);
-            throw new RuntimeException(e);
+        LOGGER.debug("Commands: %s", command.toString());
+        ConsoleRecorder recorder = ConsoleRecorder.create(Console.builder()
+                .from(Console.current())
+                .outputLines(line -> FORMATTER.format(Level.INFO, null, "    " + line))
+                .errorLines(line -> FORMATTER.format(Level.WARN, null, "    " + line))
+                .build());
+        try (Monitor monitor = CommandInvocation.create(command)
+                .directory(root)
+                .console(recorder)
+                .start()) {
+            monitor.await(Duration.ofSeconds(maxAppStartSeconds));
+        } catch (ProcessInvocation.ProcessException e) {
+            if (e instanceof ProcessInvocation.ProcessFailedException) {
+                checkWindowsExecutionPolicyError(recorder, true);
+            }
+            String output = recorder.output();
+            if (output.isEmpty()) {
+                throw new RuntimeException(e);
+            }
+            String transcript = output.lines()
+                    .map(line -> "    " + line)
+                    .collect(Collectors.joining(EOL, EOL, EOL));
+            throw new RuntimeException(e + transcript, e);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+        checkWindowsExecutionPolicyError(recorder, false);
     }
 
-    private void checkWindowsExecutionPolicyError(ProcessMonitor monitor, boolean failed) {
+    private void checkWindowsExecutionPolicyError(ConsoleRecorder recorder, boolean failed) {
         if (CURRENT_OS == OSType.Windows) {
 
             // We might have silently failed (but with warnings), and we have to deal with output that
             // is split across lines, so join stderr output
 
-            String stdErr = String.join(" ", monitor.stdErr());
+            String stdErr = String.join(" ", recorder.stdErr());
             if (failed || stdErr.contains("FullyQualifiedErrorId")) {
 
                 // Add help message if this is the execution policy error
@@ -166,20 +173,20 @@ public class StartScript {
                     && stdErr.contains("Execution")
                     && stdErr.contains("Policies")) {
 
-                    //noinspection SpellCheckingInspection
-                    throw new RuntimeException(RichTextRenderer.render(
+                    throw new RuntimeException(recorder.err().renderText(String.format(
                             "Generated %s script failed."
                             + "%n%n"
                             + "$(bold To enable script execution, run the following command: )"
                             + "%n%n"
-                            + "    $(bold,bright,yellow powershell Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy "
-                            + "RemoteSigned)"
+                            + "    $(YELLOW! powershell %s)"
                             + "%n%n"
                             + "$(bold and answer 'Y' if prompted.)",
-                            scriptFile.getFileName()));
-                } else {
-                    throw new RuntimeException(String.format("Generated %s script failed.", scriptFile.getFileName()));
+                            scriptFile.getFileName(),
+                            "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned")));
                 }
+                throw new RuntimeException(String.format(
+                        "Generated %s script failed.",
+                        scriptFile.getFileName()));
             }
         }
     }

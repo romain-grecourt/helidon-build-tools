@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 package io.helidon.build.common;
-
-import java.util.Optional;
 
 /**
  * Assertions with formatted message strings.
@@ -60,22 +58,6 @@ public class Requirements {
      */
     public static void failed(String message, Object... args) {
         throw new RequirementFailure(message, args);
-    }
-
-    /**
-     * Convert the given error to a {@link RequirementFailure} if it is or was caused by this type.
-     *
-     * @param error The error.
-     * @return The optional {@link RequirementFailure}.
-     */
-    public static Optional<RequirementFailure> toFailure(Throwable error) {
-        if (error == null) {
-            return Optional.empty();
-        } else if (error instanceof RequirementFailure) {
-            return Optional.of((RequirementFailure) error);
-        }
-        // Recurse
-        return toFailure(error.getCause()).or(Optional::empty);
     }
 
     private Requirements() {

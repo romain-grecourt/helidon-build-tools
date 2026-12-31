@@ -15,13 +15,11 @@
  */
 package io.helidon.build.cli.impl;
 
-import java.io.PrintStream;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import io.helidon.build.archetype.engine.v1.ArchetypeCatalog;
 import io.helidon.build.cli.common.ProjectConfig;
@@ -30,10 +28,11 @@ import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.GlobalOptions;
 import io.helidon.build.common.ConfigProperties;
-import io.helidon.build.common.PrintStreams;
 import io.helidon.build.common.Strings;
 import io.helidon.build.common.Time;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.AnsiTable;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.maven.MavenVersion;
 
 import static io.helidon.build.cli.common.ProjectConfig.HELIDON_VERSION;
@@ -47,21 +46,17 @@ import static io.helidon.build.cli.common.ProjectConfig.PROJECT_VERSION;
 import static io.helidon.build.cli.impl.Metadata.HELIDON_3;
 import static io.helidon.build.cli.impl.UserConfig.DEFAULT_PROJECT_NAME_KEY;
 import static io.helidon.build.cli.impl.VersionCommand.addProjectProperty;
-import static io.helidon.build.common.PrintStreams.DEVNULL;
-import static io.helidon.build.common.Strings.padding;
-import static io.helidon.build.common.ansi.AnsiTextStyles.BoldBlue;
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
-import static io.helidon.build.common.logging.Log.maxKeyWidth;
 
 /**
  * The {@code info} command.
  */
 @Command(name = "info", description = "Print project information")
 public final class InfoCommand extends BaseCommand {
+    private static final Console CONSOLE = Console.global();
+    private static final Logger LOGGER = Logger.global();
     private static final int MIN_WIDTH = "plugin.build.revision".length();
     private static final String EOL = System.lineSeparator();
-    private static final int DEFAULT_BUILDER_SIZE = 2048;
-    private static final int VERBOSE_BUILDER_SIZE = 16384;
+    private static final String EOL_MARKER = "~@~";
 
     @Creator
     InfoCommand(CommonOptions commonOptions) {
@@ -77,10 +72,8 @@ public final class InfoCommand extends BaseCommand {
         GlobalOptions options = context.globalOptions();
         boolean verbose = options.verbose();
         boolean plain = options.plain();
-        StringBuilder builder = new StringBuilder(verbose ? VERBOSE_BUILDER_SIZE : DEFAULT_BUILDER_SIZE);
 
         // User config
-
         Map<Object, Object> userConfigProps = new LinkedHashMap<>();
         Map<String, String> properties = UserConfig.current().properties();
         properties.keySet()
@@ -90,12 +83,10 @@ public final class InfoCommand extends BaseCommand {
                   .forEach(key -> userConfigProps.put(key, properties.get(key)));
 
         // Build properties
-
         Map<Object, Object> buildProps = new LinkedHashMap<>();
         VersionCommand.addBuildProperties(buildProps);
 
         // System properties
-
         Map<Object, Object> systemProps = new LinkedHashMap<>();
         if (verbose) {
             System.getProperties().keySet().stream().sorted().forEach(key -> {
@@ -107,7 +98,6 @@ public final class InfoCommand extends BaseCommand {
         }
 
         // Env vars
-
         Map<Object, Object> envVars = new LinkedHashMap<>();
         if (verbose) {
             System.getenv().keySet().stream().sorted().forEach(key -> {
@@ -117,7 +107,6 @@ public final class InfoCommand extends BaseCommand {
         }
 
         // Metadata
-
         Map<Object, Object> metaProps = new LinkedHashMap<>();
         if (verbose) {
             try {
@@ -139,23 +128,22 @@ public final class InfoCommand extends BaseCommand {
 
                 if (latestVersion.isLessThan(HELIDON_3)) {
                     ArchetypeCatalog catalog = metadata.catalogOf(latestVersion);
-                    AtomicInteger counter = new AtomicInteger(0);
-                    catalog.entries().forEach(e -> {
-                        String prefix = "archetype." + counter.incrementAndGet();
+                    int counter = 0;
+                    for (ArchetypeCatalog.ArchetypeEntry e : catalog.entries()) {
+                        String prefix = "archetype." + ++counter;
                         metaProps.put(prefix + ".artifactId", e.artifactId());
                         metaProps.put(prefix + ".version", e.version());
                         metaProps.put(prefix + ".title", e.summary());
                         metaProps.put(prefix + ".name", e.name());
                         metaProps.put(prefix + ".tags", toString(e.tags()));
-                    });
+                    }
                 }
-            } catch (Exception ignore) {
+            } catch (Metadata.UpdateFailed | RuntimeException ignore) {
                 // message has already been logged
             }
         }
 
         // Project config
-
         Map<Object, Object> projectProps = new LinkedHashMap<>();
         ProjectConfig projectConfig = projectConfig();
         if (projectConfig.exists()) {
@@ -171,26 +159,33 @@ public final class InfoCommand extends BaseCommand {
         }
 
         // Log them all
+        var table = AnsiTable.<Map.Entry<Object, Object>>create()
+                .column(entry -> String.valueOf(entry.getKey()), col -> col.styles("italic").minWidth(MIN_WIDTH))
+                .column(entry -> String.valueOf(entry.getValue()), col -> col.styles("bold", "blue"))
+                .sizeFrom(userConfigProps.entrySet(), projectProps.entrySet(), buildProps.entrySet(),
+                        metaProps.entrySet(), systemProps.entrySet(), envVars.entrySet());
+        var out = CONSOLE.out();
+        var block = Console.Output.buffered(out.renderer());
+        printSection(block, table, "User Config", userConfigProps);
+        printSection(block, table, "Project Config", projectProps);
+        printSection(block, table, "General", buildProps);
 
-        int maxWidth = Math.max(maxKeyWidth(userConfigProps, buildProps, systemProps, envVars, projectProps), MIN_WIDTH);
-        append(builder, "User Config", userConfigProps, maxWidth);
-        append(builder, "Project Config", projectProps, maxWidth);
-        append(builder, "General", buildProps, maxWidth);
-
+        var pluginOutput = Console.Output.buffered();
         try {
-            PrintStream stdOut = PrintStreams.delegate(DEVNULL, (p, s) -> builder.append(s.replace("~@~", EOL)));
-            Plugins.execute("GetInfo", pluginArgs(maxWidth, plain), 5, stdOut);
+            Plugins.execute("GetInfo", pluginArgs(table.columnWidth(0), plain), 5, pluginOutput);
         } catch (Plugins.PluginFailed e) {
-            Log.error(e, "Unable to get system info");
+            LOGGER.error(e, "Unable to get system info");
         }
-        append(builder, "Metadata", metaProps, maxWidth);
-        append(builder, "System Properties", systemProps, maxWidth);
-        append(builder, "Environment Variables", envVars, maxWidth);
+        block.render(pluginOutput.text().replace(EOL_MARKER, EOL));
+        printSection(block, table, "Metadata", metaProps);
+        printSection(block, table, "System Properties", systemProps);
+        printSection(block, table, "Environment Variables", envVars);
 
         if (!verbose) {
-            appendLine(builder, "%nRun 'helidon info --verbose' for more detail.");
+            block.println();
+            block.println("Run 'helidon info --verbose' for more detail.");
         }
-        Log.info(builder.toString());
+        out.print(block.text());
     }
 
     private List<String> pluginArgs(int maxWidth, boolean plain) {
@@ -214,26 +209,11 @@ public final class InfoCommand extends BaseCommand {
         return sb.toString();
     }
 
-    private void appendLine(StringBuilder builder, String line, Object... args) {
-        builder.append(String.format(line, args));
-        appendLine(builder);
-    }
-
-    private void appendLine(StringBuilder builder) {
-        builder.append(EOL);
-    }
-
-    private void append(StringBuilder builder, String header, Map<Object, Object> map, int maxKeyWidth) {
-        if (!map.isEmpty()) {
-            appendLine(builder);
-            appendLine(builder, "$(bold | %s)", header);
-            appendLine(builder);
-            map.forEach((key, value) -> {
-                key = key.toString().replace("%", "%%");
-                value = value.toString().replace("%", "%%");
-                String padding = padding(" ", maxKeyWidth, key.toString());
-                appendLine(builder, "%s %s %s", Italic.apply(key), padding, BoldBlue.apply(value));
-            });
+    private static void printSection(Console.Output block, AnsiTable<Map.Entry<Object, Object>> table,
+                                     String heading, Map<Object, Object> rows) {
+        if (!rows.isEmpty()) {
+            block.renderLine("%n$(bold | %s)%n", heading);
+            block.renderLine(table.format(rows.entrySet()));
         }
     }
 }

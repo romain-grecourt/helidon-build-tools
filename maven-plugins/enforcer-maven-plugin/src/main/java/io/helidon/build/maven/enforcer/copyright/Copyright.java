@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,8 @@ import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.EnforcerException;
 import io.helidon.build.maven.enforcer.FileMatcher;
 import io.helidon.build.maven.enforcer.FileRequest;
@@ -50,6 +51,7 @@ import io.helidon.build.maven.enforcer.copyright.spi.ValidatorProvider;
  * @see #check(io.helidon.build.maven.enforcer.FoundFiles)
  */
 public class Copyright {
+    private static final Logger LOGGER = Logger.global();
     // quick lookup of validators that handle a file suffix
     private final Map<String, Validator> suffixToValidator = new HashMap<>();
     // list of all validators for files not handled by a specific one
@@ -93,11 +95,11 @@ public class Copyright {
     }
 
     static String logGood(String good) {
-        return "\"$(GREEN " + good.replace(")", "\\)") + ")\"";
+        return "\"$(GREEN " + Ansi.escape(good) + ")\"";
     }
 
     static String logBad(String bad) {
-        return "\"$(YELLOW " + bad.replace(")", "\\)") + ")\"";
+        return "\"$(YELLOW " + Ansi.escape(bad) + ")\"";
     }
 
     /**
@@ -116,7 +118,7 @@ public class Copyright {
      * @return list of problems
      */
     public List<RuleFailure> check(FoundFiles files) {
-        Log.info("Obtaining last modified year for up to " + files.fileRequests().size() + " files");
+        LOGGER.info("Obtaining last modified year for up to " + files.fileRequests().size() + " files");
         // find files to check and their last modified year (if checking year as well)
         List<FileRequest> validPaths = findFilesToCheck(files);
 
@@ -139,7 +141,7 @@ public class Copyright {
             return;
         }
         if (FileSystem.size(path) == 0L) {
-            Log.debug(relativePath + ": ignoring empty file");
+            LOGGER.debug(relativePath + ": ignoring empty file");
             return;
         }
 
@@ -153,11 +155,11 @@ public class Copyright {
             }
         }
         if (validator == null) {
-            Log.debug(relativePath + ": using fallback text validator.");
+            LOGGER.debug(relativePath + ": using fallback text validator.");
             validator = textValidator;
         }
 
-        Log.verbose(relativePath + " checking copyright with " + validator.getClass().getName());
+        LOGGER.verbose(relativePath + " checking copyright with " + validator.getClass().getName());
         try {
             validator.validate(file, path);
         } catch (RuleFailureException e) {
@@ -181,13 +183,13 @@ public class Copyright {
 
         for (FileMatcher exclude : excludes) {
             if (exclude.matches(file)) {
-                Log.debug("Excluding " + file.relativePath());
+                LOGGER.debug("Excluding " + file.relativePath());
                 return;
             }
         }
 
         // now I need to get last modified date from git
-        Log.debug("Including " + file.relativePath() + " with modified year (" + file.lastModifiedYear() + ")");
+        LOGGER.debug("Including " + file.relativePath() + " with modified year (" + file.lastModifiedYear() + ")");
         validPaths.add(file);
     }
 
@@ -225,10 +227,10 @@ public class Copyright {
                     .build();
 
             if (templateFile == null) {
-                Log.verbose("Parsing default template file (Apache 2).");
+                LOGGER.verbose("Parsing default template file (Apache 2).");
                 this.templateLines = TemplateLine.parseTemplate(validatorConfig, defaultCopyrightTemplate());
             } else {
-                Log.verbose("Parsing template file: " + templateFile.toAbsolutePath());
+                LOGGER.verbose("Parsing template file: " + templateFile.toAbsolutePath());
                 this.templateLines = TemplateLine.parseTemplate(validatorConfig, FileSystem.toLines(templateFile));
             }
 
@@ -305,7 +307,7 @@ public class Copyright {
             }
 
             try {
-                Log.verbose("Parsing matches file: " + excludesFile.toAbsolutePath());
+                LOGGER.verbose("Parsing matches file: " + excludesFile.toAbsolutePath());
                 return Files.readAllLines(excludesFile)
                         .stream()
                         .map(String::trim)

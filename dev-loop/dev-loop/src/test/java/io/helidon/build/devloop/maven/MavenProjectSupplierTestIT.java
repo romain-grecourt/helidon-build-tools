@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 import io.helidon.build.common.FileChanges.DetectionType;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
 
@@ -36,21 +36,21 @@ import static io.helidon.build.common.FileChanges.changedSince;
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
 import static io.helidon.build.common.FileUtils.touch;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Tests {@link MavenProjectSupplier}.
  */
 @Order(3)
 @EnabledIfSystemProperty(named = JUnitLauncher.IDENTITY_PROP, matches = "true")
-@SuppressWarnings("SpellCheckingInspection")
 class MavenProjectSupplierTestIT {
 
+    private static final Logger LOGGER = Logger.global();
     private static final Predicate<Path> NOT_TEST_LOG = f -> !f.getFileName().toString().equals("test.log");
     private static final FileTime TIME_ZERO = FileTime.fromMillis(0);
 
@@ -62,7 +62,8 @@ class MavenProjectSupplierTestIT {
     }
 
     private static FileTime touchFile(Path file) {
-        Log.info("sleeping 1.25 seconds before touching %s, mod time is %s", file.getFileName(), lastModifiedTime(file));
+        LOGGER.info("sleeping 1.25 seconds before touching %s, mod time is %s",
+                             file.getFileName(), lastModifiedTime(file));
         try {
             Thread.sleep(1250);
         } catch (InterruptedException e) {
@@ -74,7 +75,7 @@ class MavenProjectSupplierTestIT {
 
     private static FileTime lastModified(Path file) {
         FileTime result = lastModifiedTime(file);
-        Log.info("%s mod time is %s", file.getFileName(), result);
+        LOGGER.info("%s mod time is %s", file.getFileName(), result);
         return result;
     }
 
@@ -145,8 +146,6 @@ class MavenProjectSupplierTestIT {
         // file system iteration order dependent so just make sure it is one of them
 
         found = changedTime(projectDir, initialPom, FIRST);
-        if (!found.equals(touchedPom) && !found.equals(touchedJava)) {
-            fail("Expected either " + touchedPom + " or " + touchedJava + ", got " + found);
-        }
+        assertThat(found, anyOf(is(touchedPom), is(touchedJava)));
     }
 }

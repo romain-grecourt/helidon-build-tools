@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.Set;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.list;
@@ -45,9 +45,9 @@ public final class Application implements ResourceContainer {
      * The relative path of the application directory.
      */
     public static final Path APP_DIR = Paths.get("app");
+    private static final Logger LOGGER = Logger.global();
     private static final Path CACHE_PATH   = Paths.get("lib/start.aot");
     private static final Path ARCHIVE_PATH = Paths.get("lib/start.jsa");
-
 
     private final Jar mainJar;
     private final List<Jar> classPath;
@@ -56,10 +56,10 @@ public final class Application implements ResourceContainer {
     private final String version;
 
     /**
-     * Returns a new instance with the given Java Home and main jar.
+     * Returns a new application for the given main jar.
      *
-     * @param mainJar The main jar.
-     * @return The instance.
+     * @param mainJar main jar
+     * @return application
      */
     public static Application create(Path mainJar) {
         return new Application(mainJar);
@@ -227,10 +227,10 @@ public final class Application implements ResourceContainer {
                             }
                         }
                     } catch (Exception e) {
-                        Log.warn("Could not open class path jar: " + path);
+                        LOGGER.warn("Could not open class path jar: " + path);
                     }
                 } else {
-                    Log.debug("Ignoring class path entry: " + path);
+                    LOGGER.debug("Ignoring class path entry: " + path);
                 }
             } else if (Files.isDirectory(path)) {
                 List<Path> entries = list(path);
@@ -240,9 +240,9 @@ public final class Application implements ResourceContainer {
                 }
             }
         }
-        Log.debug("Application classpath:");
+        LOGGER.debug("Application classpath:");
         for (Jar jar : classPath) {
-            Log.debug("  %s", jar);
+            LOGGER.debug("  %s", jar);
         }
         return List.copyOf(classPath);
     }

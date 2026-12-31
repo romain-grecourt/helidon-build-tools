@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.common.FileUtils.lastModifiedTime;
 
@@ -34,6 +34,8 @@ import static io.helidon.build.common.FileUtils.lastModifiedTime;
  * File changes detection utility.
  */
 public abstract class FileChanges {
+
+    private static final Logger LOGGER = Logger.global();
 
     private FileChanges() {
     }
@@ -72,7 +74,7 @@ public abstract class FileChanges {
         final AtomicReference<FileTime> checkTime = new AtomicReference<>(base);
         final AtomicReference<FileTime> changeTime = new AtomicReference<>();
         final boolean checkAllFiles = type == DetectionType.LATEST;
-        Log.debug("Checking if project has files newer than last check time %s", checkTime.get());
+        LOGGER.debug("Checking if project has files newer than last check time %s", checkTime.get());
         try {
             Files.walkFileTree(directory, new FileVisitor<>() {
                 @Override
@@ -85,7 +87,7 @@ public abstract class FileChanges {
                     if (fileFilter.test(file)) {
                         final FileTime fileTime = lastModifiedTime(file);
                         if (fileTime.compareTo(checkTime.get()) > 0) {
-                            Log.debug("%s @ %s is newer than last check time %s", file, fileTime, checkTime.get());
+                            LOGGER.debug("%s @ %s is newer than last check time %s", file, fileTime, checkTime.get());
                             changeTime.set(fileTime);
                             if (checkAllFiles) {
                                 checkTime.set(fileTime);
@@ -112,7 +114,7 @@ public abstract class FileChanges {
             return Optional.ofNullable(changeTime.get());
 
         } catch (Exception e) {
-            Log.warn(e.getMessage());
+            LOGGER.warn(e.getMessage());
         }
 
         return Optional.of(FileTime.fromMillis(System.currentTimeMillis())); // Force it if we get here

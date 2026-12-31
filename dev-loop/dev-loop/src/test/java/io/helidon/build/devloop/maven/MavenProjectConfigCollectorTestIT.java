@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,13 +22,15 @@ import java.util.Set;
 
 import io.helidon.build.cli.common.ProjectConfig;
 import io.helidon.build.common.FileUtils;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 import io.helidon.build.common.test.utils.ConfigurationParameterSource;
 import io.helidon.build.common.test.utils.JUnitLauncher;
-import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.TestMonitor;
 
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 
 import static io.helidon.build.cli.common.CliProperties.ENABLE_HELIDON_CLI;
@@ -46,57 +48,52 @@ import static org.hamcrest.Matchers.notNullValue;
  */
 @Order(2)
 @EnabledIfSystemProperty(named = JUnitLauncher.IDENTITY_PROP, matches = "true")
+@ExtendWith(AmbientExtension.class)
 @SuppressWarnings("SpellCheckingInspection")
 class MavenProjectConfigCollectorTestIT {
     private static final String DEBUG_ARG = "-Dproject.config.collector.debug=true";
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testDisabledDoesNothing(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final TestMonitor monitor = new TestMonitor(1);
-        final BuildExecutor executor = new ForkedMavenExecutor(projectDir, monitor, 120);
-        final Path dotHelidonFile = projectDir.resolve(DOT_HELIDON);
+    void testDisabledDoesNothing(String basedir, ConsoleRecorder output) throws Exception {
+        final var projectDir = Path.of(basedir);
+        final var executor = new ForkedMavenExecutor(projectDir, new TestMonitor(1), 120);
+        final var dotHelidonFile = projectDir.resolve(DOT_HELIDON);
 
         Files.deleteIfExists(dotHelidonFile);
 
         executor.execute(DEBUG_ARG, "validate");
-        final String output = monitor.outputAsString();
-        assertThat(output, not(containsString(DOT_HELIDON + " file is missing")));
+        assertThat(output.output(), not(containsString(DOT_HELIDON + " file is missing")));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testMissingDotHelidonFileDoesNotCauseFailure(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final TestMonitor monitor = new TestMonitor(1);
-        final BuildExecutor executor = new ForkedMavenExecutor(projectDir, monitor, 120);
-        final Path dotHelidonFile = projectDir.resolve(DOT_HELIDON);
+    void testMissingDotHelidonFileDoesNotCauseFailure(String basedir, ConsoleRecorder output) throws Exception {
+        final var projectDir = Path.of(basedir);
+        final var executor = new ForkedMavenExecutor(projectDir, new TestMonitor(1), 120);
+        final var dotHelidonFile = projectDir.resolve(DOT_HELIDON);
 
         Files.deleteIfExists(dotHelidonFile);
 
         executor.execute(DEBUG_ARG, ENABLE_HELIDON_CLI, "validate");
-        final String output = monitor.outputAsString();
-        assertThat(output, containsString(DOT_HELIDON + " file is missing"));
+        assertThat(output.output(), containsString(DOT_HELIDON + " file is missing"));
     }
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testWithoutCompile(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final TestMonitor monitor = new TestMonitor(1);
-        final BuildExecutor executor = new ForkedMavenExecutor(projectDir, monitor, 120);
-        final Path dotHelidonFile = projectDir.resolve(DOT_HELIDON);
+    void testWithoutCompile(String basedir, ConsoleRecorder output) throws Exception {
+        final var projectDir = Path.of(basedir);
+        final var executor = new ForkedMavenExecutor(projectDir, new TestMonitor(1), 120);
+        final var dotHelidonFile = projectDir.resolve(DOT_HELIDON);
 
         Files.deleteIfExists(dotHelidonFile);
         FileUtils.touch(dotHelidonFile);
-        ProjectConfig config = ProjectConfig.projectConfig(projectDir);
+        var config = ProjectConfig.projectConfig(projectDir);
         assertThat(config.keySet(), is(Set.of("schema.version")));
 
         executor.execute(DEBUG_ARG, ENABLE_HELIDON_CLI, "validate");
-        final String output = monitor.outputAsString();
-        assertThat(output, containsString("Helidon project is supported"));
-        assertThat(output, not(containsString("Updating config")));
+        assertThat(output.output(), containsString("Helidon project is supported"));
+        assertThat(output.output(), not(containsString("Updating config")));
 
         config = ProjectConfig.projectConfig(projectDir);
         assertThat(config.keySet(), is(Set.of("schema.version")));
@@ -104,22 +101,20 @@ class MavenProjectConfigCollectorTestIT {
 
     @ParameterizedTest
     @ConfigurationParameterSource("basedir")
-    void testWithCompile(String basedir) throws Exception {
-        final Path projectDir = Path.of(basedir);
-        final TestMonitor monitor = new TestMonitor(1);
-        final BuildExecutor executor = new ForkedMavenExecutor(projectDir, monitor, 120);
-        final Path dotHelidonFile = projectDir.resolve(DOT_HELIDON);
+    void testWithCompile(String basedir, ConsoleRecorder output) throws Exception {
+        final var projectDir = Path.of(basedir);
+        final var executor = new ForkedMavenExecutor(projectDir, new TestMonitor(1), 120);
+        final var dotHelidonFile = projectDir.resolve(DOT_HELIDON);
 
         Files.deleteIfExists(dotHelidonFile);
         FileUtils.touch(dotHelidonFile);
-        ProjectConfig config = ProjectConfig.projectConfig(projectDir);
+        var config = ProjectConfig.projectConfig(projectDir);
         assertThat(config.keySet(), is(Set.of("schema.version")));
 
-        final long startTime = System.currentTimeMillis();
+        final var startTime = System.currentTimeMillis();
         executor.execute(DEBUG_ARG, ENABLE_HELIDON_CLI, "compile");
-        final String output = monitor.outputAsString();
-        assertThat(output, containsString("Helidon project is supported"));
-        assertThat(output, containsString("Updating config"));
+        assertThat(output.output(), containsString("Helidon project is supported"));
+        assertThat(output.output(), containsString("Updating config"));
 
         config = ProjectConfig.projectConfig(projectDir);
         assertThat(config.keySet().size(), is(greaterThan(1)));

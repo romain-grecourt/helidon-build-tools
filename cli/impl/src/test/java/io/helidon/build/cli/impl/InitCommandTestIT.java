@@ -15,35 +15,53 @@
  */
 package io.helidon.build.cli.impl;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
-import io.helidon.build.cli.impl.ProcessInvocation.MonitorException;
+import io.helidon.build.cli.plugin.Plugin;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.Maps;
+import io.helidon.build.common.ProcessInvocation.Monitor;
+import io.helidon.build.common.ProcessInvocation.ProcessFailedException;
 import io.helidon.build.common.SubstitutionVariables;
+import io.helidon.build.common.ansi.Ansi;
 import io.helidon.build.common.test.utils.WorkDirExtension;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import static io.helidon.build.cli.impl.CliFixture.cli;
 import static io.helidon.build.common.FileUtils.directory;
 import static io.helidon.build.common.FileUtils.loadProperties;
 import static io.helidon.build.common.FileUtils.zip;
 import static io.helidon.build.common.SubstitutionVariables.systemPropertyOrEnvVarSource;
 import static io.helidon.build.common.test.utils.FileMatchers.fileExists;
+import static io.helidon.build.common.test.utils.LogMatchers.matches;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Tests {@link InitCommand}.
  */
 @ExtendWith(WorkDirExtension.class)
 class InitCommandTestIT {
+
+    private static final String PROJECT_POM = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>dev.test</groupId>
+                <artifactId>stdin</artifactId>
+                <version>1</version>
+            </project>
+            """;
 
     private final Path workDir;
     private final String url;
@@ -69,10 +87,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testProjectOptionAndArgumentMatch() {
+    void testProjectOptionAndArgumentMatch() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -84,7 +101,7 @@ class InitCommandTestIT {
 
             var projectDir = workDir.resolve("project1");
             assertThat(projectDir, fileExists());
-            assertThat(monitor.output(), containsString("Switch directory to " + projectDir + " to use CLI"));
+            assertThat(monitor.plainOutput(), containsString("Switch directory to " + projectDir + " to use CLI"));
 
             var projectProps = projectProperties(projectDir);
             assertThat(projectProps, is(Map.of(
@@ -99,9 +116,8 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testProjectOptionAndArgumentMismatch() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+    void testProjectOptionAndArgumentMismatch() throws Exception {
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -111,18 +127,17 @@ class InitCommandTestIT {
 
             monitor.await();
             fail();
-        } catch (MonitorException ex) {
-            assertThat(ex.output(), containsString("Different project directories provided"));
-            assertThat(ex.output(), containsString("'--project project1'"));
-            assertThat(ex.output(), containsString("'project2'"));
+        } catch (ProcessFailedException ex) {
+            assertThat(ex.process().plainOutput(), matches("""
+                    Different project directories provided: '--project project1' and 'project2'
+                    """));
         }
     }
 
     @Test
-    void testImplicitProjectCollision() throws IOException {
+    void testImplicitProjectCollision() throws Exception {
         Files.createDirectories(workDir.resolve("quickstart-se"));
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url)
@@ -137,11 +152,10 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testExplicitProjectCollision() throws IOException {
+    void testExplicitProjectCollision() throws Exception {
         var projectDir = Files.createDirectories(workDir.resolve("project1"));
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -150,15 +164,14 @@ class InitCommandTestIT {
 
             monitor.await();
             fail();
-        } catch (MonitorException ex) {
-            assertThat(ex.output(), containsString("Directory " + projectDir + " already exists"));
+        } catch (ProcessFailedException ex) {
+            assertThat(ex.process().plainOutput(), containsString("Directory " + projectDir + " already exists"));
         }
     }
 
     @Test
-    void testDefaults() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+    void testDefaults() throws Exception {
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url)
@@ -175,10 +188,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testFlavor() {
+    void testFlavor() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -196,10 +208,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testGroupId() {
+    void testGroupId() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -217,10 +228,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testArtifactId() {
+    void testArtifactId() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -235,10 +245,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testPackage() {
+    void testPackage() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -253,10 +262,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testName() {
+    void testName() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -271,10 +279,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testArchetypeBuildAndOutputProperties() {
+    void testArchetypeBuildAndOutputProperties() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url,
@@ -300,7 +307,7 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testMissingRequiredOption() {
+    void testMissingRequiredOption() throws Exception {
         var url = url(Map.of(
                 "versions.xml", """
                         <data>
@@ -324,8 +331,7 @@ class InitCommandTestIT {
                                         </archetype-script>
                                         """)))
         ));
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir)
                 .args("init",
                         "--batch",
                         "--url", url)
@@ -333,18 +339,15 @@ class InitCommandTestIT {
 
             monitor.await();
             fail();
-        } catch (MonitorException ex) {
-            assertThat(ex.output(), containsString("Missing required option: -Dcustom=<value>"));
+        } catch (ProcessFailedException ex) {
+            assertThat(ex.process().plainOutput(), containsString("Missing required option: -Dcustom=<value>"));
         }
     }
 
     @Test
-    void testInteractive() {
+    void testInteractive() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
-                .args("init", "--url", url)
-                .stdIn("""
+        try (var monitor = cli(workDir, """
                         1
                         2
                         2
@@ -353,6 +356,7 @@ class InitCommandTestIT {
                         com.acme.project
                         n
                         """)
+                .args("init", "--url", url)
                 .start()) {
 
             monitor.await();
@@ -373,13 +377,8 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testInteractiveFlavorOption() {
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
-                .args("init",
-                        "--url", url,
-                        "--flavor", "MP")
-                .stdIn("""
+    void testInteractiveFlavorOption() throws Exception {
+        try (var monitor = cli(workDir, """
                         1
                         1
                         com.acme
@@ -387,6 +386,9 @@ class InitCommandTestIT {
                         com.acme.project
                         n
                         """)
+                .args("init",
+                        "--url", url,
+                        "--flavor", "MP")
                 .start()) {
 
             monitor.await();
@@ -404,7 +406,7 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testInteractiveV1() {
+    void testInteractiveV1() throws Exception {
         var v1Url = url(Map.of(
                 "versions.xml", """
                         <data>
@@ -415,16 +417,14 @@ class InitCommandTestIT {
                         """,
                 "2.0.0/cli-data.zip", cliDataV1()
         ));
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
-                .args("init", "--url", v1Url)
-                .stdIn("""
+        try (var monitor = cli(workDir, """
                         1
                         1
                         1
                         from-v1
                         n
                         """)
+                .args("init", "--url", v1Url)
                 .start()) {
 
             monitor.await();
@@ -436,10 +436,9 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testInteractiveAllHelidonVersions() {
+    void testInteractiveAllHelidonVersions() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir, "4\n2\n1\n1\n\n\n\nn\n")
                 .args("init",
                         "--url", url(Map.of(
                                 "versions.xml", """
@@ -461,20 +460,27 @@ class InitCommandTestIT {
                                                 """,
                                         "helidon-99.0.1.jar", new byte[0]))
                         )))
-                .stdIn("4\n2\n1\n1\n\n\n\nn\n")
                 .start()) {
 
             monitor.await();
 
-            assertThat(monitor.output(), containsString("Helidon versions"));
-            assertThat(monitor.output(), containsString("(1) 99.0.1"));
-            assertThat(monitor.output(), containsString("(2) 98.0.1"));
-            assertThat(monitor.output(), containsString("(3) 97.0.1"));
-            assertThat(monitor.output(), containsString("(4) Show all versions"));
-            assertThat(monitor.output(), containsString("(2) 99.0.0"));
-            assertThat(monitor.output(), containsString("(4) 98.0.0"));
-            assertThat(monitor.output(), containsString("(6) 97.0.0"));
-            assertThat(monitor.output(), containsString("Enter selection (default: 1):"));
+            assertThat(monitor.plainOutput(), matches("""
+                    ~...
+                    Helidon versions
+                      (1) 99.0.1~.*
+                      (2) 98.0.1~.*
+                      (3) 97.0.1~.*
+                      (4) Show all versions~.*
+                    Enter selection (default: 1): Helidon versions
+                      (1) 99.0.1~.*
+                      (2) 99.0.0~.*
+                      (3) 98.0.1~.*
+                      (4) 98.0.0~.*
+                      (5) 97.0.1~.*
+                      (6) 97.0.0~.*
+                    Enter selection (default: 1):~.*
+                    ~...
+                    """.stripTrailing()));
 
             var projectDir = workDir.resolve("test-project");
             assertThat(projectDir, fileExists());
@@ -492,23 +498,25 @@ class InitCommandTestIT {
     }
 
     @Test
-    void testInteractiveLatestHelidonVersions() {
+    void testInteractiveLatestHelidonVersions() throws Exception {
         writeConfig();
-        try (var monitor = new ProcessInvocation()
-                .cwd(workDir)
+        try (var monitor = cli(workDir, "1\n1\n1\n\n\n\nn\n")
                 .args("init",
                         "--url", url)
-                .stdIn("1\n1\n1\n\n\n\nn\n")
                 .start()) {
 
             monitor.await();
 
-            assertThat(monitor.output(), containsString("Helidon versions"));
-            assertThat(monitor.output(), containsString("(1) 99.0.1"));
-            assertThat(monitor.output(), containsString("(2) 98.0.1"));
-            assertThat(monitor.output(), containsString("(3) 97.0.1"));
-            assertThat(monitor.output(), containsString("(4) Show all versions"));
-            assertThat(monitor.output(), containsString("Enter selection (default: 1):"));
+            assertThat(monitor.plainOutput(), matches("""
+                    ~...
+                    Helidon versions
+                      (1) 99.0.1~.*
+                      (2) 98.0.1~.*
+                      (3) 97.0.1~.*
+                      (4) Show all versions~.*
+                    Enter selection (default: 1):~.*
+                    ~...
+                    """.stripTrailing()));
 
             var projectDir = workDir.resolve("test-project");
             assertThat(projectDir, fileExists());
@@ -523,6 +531,71 @@ class InitCommandTestIT {
                     "build", "maven"
             )));
         }
+    }
+
+    @Test
+    void testDevForwardsInputAndPlainMode() throws Exception {
+        var cwd = workDir;
+        var maven = mavenStdinProbe(cwd);
+        Files.writeString(cwd.resolve("pom.xml"), PROJECT_POM);
+        var input = "direct-dev\n";
+        try (var monitor = cli(cwd, input).pathPrefix(maven)
+                .args("dev", "--plain", "-Dlog.level=VERBOSE", "-Djansi.force=true").start()) {
+            monitor.await();
+            assertThat(monitor.output(), containsString("maven-stdin=direct-dev"));
+            assertThat(monitor.output(), containsString("-Ddev.terminalMode=false"));
+            assertThat(monitor.output(), containsString("-Dio.helidon.build.ansi=false"));
+            assertThat(monitor.output(), containsString("-Djansi.force=false"));
+            assertThat(monitor.output(), not(containsString("\033[")));
+        }
+    }
+
+    @Test
+    void testInitPassesRemainingInput() throws Exception {
+        var cwd = workDir;
+        var maven = mavenStdinProbe(cwd);
+        writeConfig();
+        var input = "1\n1\n1\n\n\n\ny\nafter-init\n";
+        try (var monitor = cli(cwd, input).pathPrefix(maven)
+                .args("init", "--reset", "--plain", "--verbose", "--url", url).start()) {
+            monitor.await();
+            assertThat(monitor.output(), containsString("Start development loop?"));
+            assertThat(monitor.output(), containsString("maven-stdin=after-init"));
+        }
+    }
+
+    @Test
+    void testDevShowsTerminalStatus() throws Exception {
+        var maven = mavenLauncher(workDir,
+                "printf '%s\\n' 'loop started' '| building project' '[INFO] Maven detail' '| rebuild completed'");
+        Files.writeString(workDir.resolve("pom.xml"), PROJECT_POM);
+        try (var monitor = cli(workDir).pathPrefix(maven).args("dev", "--plain").start()) {
+            monitor.await();
+            var output = monitor.plainOutput();
+            assertThat(output, matches("""
+                    ~...
+                    helidon dev starting
+                    | building project
+                    | rebuild completed
+                    """));
+            assertThat(output, not(containsString("[INFO] Maven detail")));
+        }
+    }
+
+    private static Path mavenStdinProbe(Path cwd) throws IOException {
+        return mavenLauncher(cwd,
+                "IFS= read -r input || exit 42",
+                "echo \"maven-stdin=$input\"",
+                "echo \"maven-args=$*\"",
+                "echo \"maven-options=$MAVEN_OPTS\"");
+    }
+
+    private static Path mavenLauncher(Path cwd, String... lines) throws IOException {
+        assumeTrue(File.separatorChar == '/', "test uses a POSIX Maven launcher");
+        var bin = Files.createDirectories(cwd.resolve("maven-bin"));
+        var executable = Files.writeString(bin.resolve("mvn"), "#!/bin/sh\n" + String.join("\n", lines) + "\n");
+        assumeTrue(executable.toFile().setExecutable(true));
+        return bin;
     }
 
     void writeConfig() {
@@ -542,6 +615,64 @@ class InitCommandTestIT {
 
     String url(Map<?, ?> entries) {
         return directory(workDir.resolve("cli-data"), entries).toUri().toString();
+    }
+
+    @Test
+    void testForkedMetadataFailureReportsOnlyStderr() throws Exception {
+        try (var monitor = startFailingMetadataUpdate("")) {
+            var failure = assertThrows(ProcessFailedException.class, monitor::await);
+            assertThat(failure.exitCode(), is(1));
+
+            String stdout = monitor.stdOut();
+            assertThat(stdout.lines().filter(line -> line.startsWith("downloading ")).count(), is(1L));
+            assertThat(stdout.lines().anyMatch("UpdateVersions"::equals), is(false));
+            assertThat(stdout, not(containsString("$(")));
+
+            String stderr = monitor.stdErr();
+            assertThat(stderr.lines().filter(line -> line.startsWith("error: ")).count(), is(1L));
+            assertThat(stderr, containsString("versions.xml"));
+            assertThat(stderr, not(containsString("downloading ")));
+        }
+    }
+
+    @Test
+    void testErrorFlagFromArgsFileShowsOriginalCause() throws Exception {
+        try (var monitor = startFailingMetadataUpdate("--error\n")) {
+            var failure = assertThrows(ProcessFailedException.class, monitor::await);
+            assertThat(failure.exitCode(), is(1));
+            String stderr = monitor.stdErr();
+            assertThat(stderr, containsString(Plugins.PluginFailedUnchecked.class.getName() + ": "));
+            assertThat(stderr, containsString("versions.xml"));
+            assertThat(stderr, containsString("\tat "));
+            assertThat(stderr, not(containsString("downloading ")));
+        }
+    }
+
+    @Test
+    void testStyledRequirementFailurePrintsToStdout() throws Exception {
+        try (var monitor = cli(workDir)
+                .jvmArgs("-Dio.helidon.build.ansi=true")
+                .args("init", "--batch", "--build", "gradle", "--error")
+                .start()) {
+            var failure = assertThrows(ProcessFailedException.class, monitor::await);
+            assertThat(failure.exitCode(), is(1));
+            String diagnostic = Ansi.ansi().render("$(red Gradle is not yet supported.)");
+            assertThat(monitor.stdOut(), is(diagnostic + System.lineSeparator()));
+            assertThat(monitor.stdErr(), is(""));
+        }
+    }
+
+    private Monitor startFailingMetadataUpdate(String extraArgs) throws IOException {
+        String emptyMetadataUrl = Files.createDirectory(workDir.resolve("empty-cli-data")).toUri().toString();
+        Path pluginJar = UserConfig.create(workDir).pluginsDir()
+                .resolve("cli-plugins-" + BuildProperties.buildRevision() + ".jar");
+        Files.copy(FileUtils.location(Plugin.class), pluginJar);
+        Path argsFile = Files.writeString(workDir.resolve("cli.args"), extraArgs);
+        return cli(workDir)
+                .jvmArgs("-Dplugin.fork=true")
+                .args("init", "--batch", "-Dlog.level=DEBUG", "--plain",
+                      "--url", emptyMetadataUrl, "--args-file", argsFile.toString())
+                .start();
     }
 
     static byte[] cliDataV2(String version) {
@@ -571,6 +702,7 @@ class InitCommandTestIT {
                                         </inputs>
                                     </step>
                                     <output>
+                                        <file source="pom.xml" target="pom.xml"/>
                                         <template engine="mustache"
                                                   source="project.properties.hbs"
                                                   target="project.properties">
@@ -586,6 +718,7 @@ class InitCommandTestIT {
                                     </output>
                                 </archetype-script>
                                 """,
+                        "pom.xml", PROJECT_POM,
                         "project.properties.hbs", """
                                 archetype={{archetype}}
                                 flavor={{flavor}}

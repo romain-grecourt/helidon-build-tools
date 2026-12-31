@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,7 +27,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.EnforcerException;
 import io.helidon.build.maven.enforcer.FileMatcher;
 import io.helidon.build.maven.enforcer.FileRequest;
@@ -38,6 +38,7 @@ import io.helidon.build.maven.enforcer.RuleFailure;
  * Rule for typos checking.
  */
 public class TyposRule {
+    private static final Logger LOGGER = Logger.global();
     private static final Set<String> DEFAULT_INCLUDES = Set.of(".java", ".xml", ".adoc",
                                                                ".txt", ".md", ".html",
                                                                ".css", ".properties", ".yaml",
@@ -85,9 +86,9 @@ public class TyposRule {
                 });
 
         if (failures.size() == 0) {
-            Log.info("Typos processed " + count.get() + " files.");
+            LOGGER.info("Typos processed " + count.get() + " files.");
         } else {
-            Log.info("Typos processed " + count.get() + " files, found " + failures.size() + " errors");
+            LOGGER.info("Typos processed " + count.get() + " files, found " + failures.size() + " errors");
         }
         return failures;
     }

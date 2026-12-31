@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,16 +25,16 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.net.UnknownHostException;
 
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 
 import static java.util.Objects.requireNonNull;
-
 
 /**
  * A builder for accessing a network stream. Support retries.
  */
 public class NetworkConnection {
+    private static final Logger LOGGER = Logger.global();
 
     /**
      * Connects to a URL.
@@ -100,11 +100,11 @@ public class NetworkConnection {
         public void execute(int attempt, int maxAttempts) {
             try {
                 final long delay = initialDelay + (attempt * increment);
-                if (LogLevel.isVerbose()) {
+                if (LOGGER.isEnabled(Level.VERBOSE)) {
                     final float seconds = delay / 1000F;
-                    Log.info("  $(italic retry %d of %d, sleeping for %.1f seconds)", attempt, maxAttempts, seconds);
+                    LOGGER.info("  $(italic retry %d of %d, sleeping for %.1f seconds)", attempt, maxAttempts, seconds);
                 } else {
-                    Log.info("  $(italic retry %d of %d)", attempt, maxAttempts);
+                    LOGGER.info("  $(italic retry %d of %d)", attempt, maxAttempts);
                 }
                 Thread.sleep(delay);
             } catch (InterruptedException e) {
@@ -254,7 +254,7 @@ public class NetworkConnection {
             return this;
         }
 
-        /**
+            /**
          * Open the stream, retrying if needed.
          *
          * @return The stream.
@@ -264,12 +264,12 @@ public class NetworkConnection {
             if (url == null) {
                 throw new IllegalStateException("url is required");
             }
-            Log.debug("attempting to open %s", url);
+            LOGGER.debug("attempting to open %s", url);
             IOException lastCaught = null;
             for (int attempt = 1; attempt <= maxRetries; attempt++) {
                 try {
                     InputStream result = connector.connect(url, connectTimeout, readTimeout);
-                    Log.debug("opened %s", url);
+                    LOGGER.debug("opened %s", url);
                     return result;
                 } catch (UnknownHostException | SocketException | SocketTimeoutException e) {
                     lastCaught = e;

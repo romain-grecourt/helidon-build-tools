@@ -116,6 +116,21 @@ runs:
       with:
         distribution: ${{ env.JAVA_DISTRO }}
         java-version: ${{ env.JAVA_VERSION }}
+    - name: Configure Maven Central mirror
+      if: ${{ env.CI_MAVEN_CENTRAL_MIRROR == 'true' && inputs.MAVEN_SETTINGS == '' }}
+      shell: bash
+      env:
+        CI_MAVEN_SETTINGS: ${{ github.action_path }}/maven-settings.xml
+      run: |
+        settings="$CI_MAVEN_SETTINGS"
+        maven_user_home="$HOME"
+        if [ "$RUNNER_OS" = Windows ]; then
+          settings="$(cygpath -u "$settings")"
+          maven_user_home="$(cygpath -u "$USERPROFILE")"
+        fi
+        # Maven Invoker merges these user settings with its fixture settings.
+        mkdir -p "$maven_user_home/.m2"
+        cp "$settings" "$maven_user_home/.m2/settings.xml"
     - name: Cache local Maven repository (read-write)
       if: ${{ inputs.maven-cache == 'read-write' }}
       uses: actions/cache@v4.2.3

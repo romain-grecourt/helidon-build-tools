@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
-import io.helidon.build.common.logging.Log;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.maven.enforcer.FileFinder;
 import io.helidon.build.maven.enforcer.RuleFailure;
 
@@ -53,6 +53,9 @@ import io.helidon.build.maven.enforcer.RuleFailure;
  * </code></pre>
  */
 public final class Main {
+
+    private static final Logger LOGGER = Logger.global();
+
     private Main() {
     }
 
@@ -117,22 +120,22 @@ public final class Main {
         }
 
         if (debug) {
-            LogLevel.set(LogLevel.DEBUG);
+            LOGGER.level(Level.DEBUG);
         } else if (verbose) {
-            LogLevel.set(LogLevel.VERBOSE);
+            LOGGER.level(Level.VERBOSE);
         }
 
         Copyright copyright = copyrightBuilder.build();
 
         List<RuleFailure> errors = copyright.check(filesBuilder.build().findFiles(baseDirectory));
         if (errors.isEmpty()) {
-            Log.info("Copyright OK");
+            LOGGER.info("Copyright OK");
             return;
         }
 
-        Log.error("Copyright failures (" + errors.size() + "):");
+        LOGGER.error("Copyright failures (" + errors.size() + "):");
         for (RuleFailure failure : errors) {
-            Log.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
+            LOGGER.error(failure.fr().relativePath() + ":" + failure.line() + " " + failure.message());
         }
 
         System.exit(147);

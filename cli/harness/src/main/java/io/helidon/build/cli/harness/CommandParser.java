@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -30,9 +29,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Properties;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import io.helidon.build.cli.harness.CommandModel.ArgumentInfo;
 import io.helidon.build.cli.harness.CommandModel.FlagInfo;
@@ -42,7 +41,6 @@ import io.helidon.build.cli.harness.CommandParameters.ParameterInfo;
 import io.helidon.build.common.FileUtils;
 
 import static io.helidon.build.cli.harness.GlobalOptions.ARGS_FILE_OPTION_ARGUMENT;
-import static io.helidon.build.cli.harness.GlobalOptions.ARGS_FILE_OPTION_NAME;
 
 /**
  * Command parser.
@@ -61,32 +59,31 @@ public final class CommandParser {
     static final String UNREPEATABLE_OPTION = "Option cannot be repeated";
     static final String MISSING_REQUIRED_OPTION = "Missing required option";
 
-    private final List<String> argsList;
-    private final String commandName;
-    private final String error;
-    private final Resolver globalResolver;
+    private final String[] args;
+    private final List<String> argsList = new LinkedList<>();
+    private final Resolver globalResolver = new Resolver(new HashMap<>(), new Properties());
+    private String commandName;
 
-    private CommandParser(List<String> argsList, String commandName, Resolver globalResolver, String error) {
-        this.argsList = argsList;
-        this.commandName = commandName;
-        this.globalResolver = globalResolver;
-        this.error = error;
+    CommandParser(String... args) {
+        this.args = Objects.requireNonNull(args, "args is null");
     }
 
     /**
-     * Create a command parser.
+     * Parse the command name and global options.
      *
-     * @param args arguments
-     * @return parser
+     * @return this parser
+     * @throws CommandParserException if the command name is invalid
+     * @throws UncheckedIOException if an argument file cannot be read
      */
-    static CommandParser create(String... args) {
-        Objects.requireNonNull(args, "args is null");
-        String commandName = null;
-        Properties properties = new Properties();
-        Map<String, Parameter> params = new HashMap<>();
-        String error = null;
-        String[] processedArgs = preProcessArgs(params, args);
-        List<String> argsList = mapArgs(processedArgs);
+    CommandParser parse() {
+        String name = null;
+        Properties properties = globalResolver.properties();
+        Map<String, Parameter> params = globalResolver.params();
+        UncheckedIOException argsFileFailure = preProcessArgs();
+        // map the version flag to the version command if it is the first argument
+        if (!argsList.isEmpty() && GlobalOptions.VERSION_FLAG_ARGUMENT.equals(argsList.get(0))) {
+            argsList.set(0, GlobalOptions.VERSION_FLAG_NAME);
+        }
         Iterator<String> it = argsList.iterator();
         while (it.hasNext()) {
             String rawArg = it.next();
@@ -97,7 +94,7 @@ public final class CommandParser {
             rawArg = rawArg.trim();
             String arg = rawArg.trim().toLowerCase();
             if (isProperty(rawArg)) {
-                if (commandName != null) {
+                if (name != null) {
                     continue;
                 }
                 String prop = rawArg.substring(2);
@@ -105,14 +102,9 @@ public final class CommandParser {
                 properties.put(propEntry.getKey(), propEntry.getValue());
                 it.remove();
             } else if (!GlobalOptions.isGlobalFlag(arg)) {
-                if (commandName == null) {
-                    if (!Command.NAME_PREDICATE.test(arg)) {
-                        error = INVALID_COMMAND_NAME + ": " + arg;
-                        break;
-                    } else {
-                        commandName = arg;
-                        it.remove();
-                    }
+                if (name == null) {
+                    name = arg;
+                    it.remove();
                 }
             } else {
                 arg = arg.substring(2);
@@ -120,60 +112,55 @@ public final class CommandParser {
                 it.remove();
             }
         }
-        return new CommandParser(argsList, commandName, new Resolver(params, properties), error);
+        if (argsFileFailure != null) {
+            throw argsFileFailure;
+        }
+        if (name != null && !Command.NAME_PREDICATE.test(name)) {
+            throw new CommandParserException(INVALID_COMMAND_NAME + ": " + name);
+        }
+        commandName = name;
+        return this;
     }
 
-    static String[] preProcessArgs(Map<String, Parameter> params, String[] args) {
-        List<String> result = new ArrayList<>();
+    private UncheckedIOException preProcessArgs() {
+        UncheckedIOException failure = null;
         for (int i = 0; i < args.length; i++) {
-            if (ARGS_FILE_OPTION_ARGUMENT.equals(args[i]) && (i < args.length - 1)) {
-                String argsFile = args[i + 1];
-                params.put(ARGS_FILE_OPTION_NAME, new KeyValueParam(ARGS_FILE_OPTION_NAME, argsFile));
-                result.addAll(readArgsFile(argsFile));
-                i++;
-            } else {
-                result.add(args[i]);
+            String arg = args[i];
+            if (!ARGS_FILE_OPTION_ARGUMENT.equals(arg) || i == args.length - 1) {
+                argsList.add(arg);
+                continue;
+            }
+
+            String argsFile = args[++i];
+            if (failure == null) {
+                try {
+                    argsList.addAll(readArgsFile(argsFile));
+                } catch (UncheckedIOException e) {
+                    failure = e;
+                }
             }
         }
-        return result.toArray(new String[0]);
+        return failure;
     }
 
     static List<String> readArgsFile(String argsFile) {
-        try {
-            return Files.lines(Path.of(argsFile))
-                        .filter(line -> !line.startsWith("#"))
-                        .flatMap(line -> Arrays.stream(line.split("\\s+")))
-                        .collect(Collectors.toList());
+        try (Stream<String> lines = Files.lines(Path.of(argsFile))) {
+            return lines
+                    .filter(line -> !line.startsWith("#"))
+                    .flatMap(line -> Arrays.stream(line.split("\\s+")))
+                    .collect(Collectors.toList());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    static List<String> mapArgs(String... args) {
-        List<String> result = new LinkedList<>(Arrays.asList(args));
-        // Map version flag to version command if first argument
-        if (args.length >= 1 && args[0].equals(GlobalOptions.VERSION_FLAG_ARGUMENT)) {
-            result.set(0, GlobalOptions.VERSION_FLAG_NAME);
-        }
-        return result;
-    }
-
-    /**
-     * Get the first parsing error if any.
-     *
-     * @return parsing error, or {@code null} if there is no error.
-     */
-    Optional<String> error() {
-        return Optional.ofNullable(error);
-    }
-
     /**
      * Get the parsed command name.
      *
-     * @return command name
+     * @return command name, or {@code null} if no command name was parsed
      */
-    Optional<String> commandName() {
-        return Optional.ofNullable(commandName);
+    String commandName() {
+        return commandName;
     }
 
     /**
@@ -280,7 +267,6 @@ public final class CommandParser {
                 String prop = rawArg.substring(2);
                 Map.Entry<String, String> propEntry = parseProperty(prop);
                 properties.put(propEntry.getKey(), propEntry.getValue());
-                it.remove();
             } else if (parsedParams.containsKey("")) {
                 throw new CommandParserException(TOO_MANY_ARGUMENTS);
             } else {
@@ -295,16 +281,6 @@ public final class CommandParser {
             return GlobalOptions.GLOBAL_OPTIONS.get(paramName);
         }
         return parametersMap.get(paramName);
-    }
-
-    /**
-     * Parser error.
-     */
-    public static final class CommandParserException extends RuntimeException {
-
-        private CommandParserException(String message) {
-            super(message);
-        }
     }
 
     /**

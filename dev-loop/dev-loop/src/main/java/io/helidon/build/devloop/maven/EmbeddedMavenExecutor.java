@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,10 @@ import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
+import io.helidon.build.common.PrintStreams;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildMonitor;
 
@@ -30,26 +33,35 @@ import io.helidon.build.devloop.BuildMonitor;
  * {@code ClassLoader} correctly.
  */
 public class EmbeddedMavenExecutor extends BuildExecutor {
+    private static final Console CONSOLE = Console.global();
+    private static final ReentrantLock MAVEN_LOCK = new ReentrantLock();
     private static final AtomicReference<Object> MAVEN_CLI = new AtomicReference<>();
     private static final AtomicReference<Method> DO_MAIN_METHOD = new AtomicReference<>();
     private static final String MAVEN_CLI_CLASS_NAME = "org.apache.maven.cli.MavenCli";
     private static final String DO_MAIN_METHOD_NAME = "doMain";
 
-    private final PrintStream out;
-    private final PrintStream err;
+    // Maven can cache these streams and write to them from worker threads
+    private static volatile PrintStream activeOut =
+            PrintStreams.delegate(text -> CONSOLE.out().print(text), () -> CONSOLE.out().flush());
+    private static volatile PrintStream activeErr =
+            PrintStreams.delegate(text -> CONSOLE.err().print(text), () -> CONSOLE.err().flush());
+    private static final PrintStream MAVEN_OUT = PrintStreams.forwarding(() -> activeOut);
+    private static final PrintStream MAVEN_ERR = PrintStreams.forwarding(() -> activeErr);
 
     /**
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor. All output is written to {@link BuildMonitor#stdOut()} and
-     * {@link BuildMonitor#stdErr()}.
+     * @param monitor The build monitor.
      */
     public EmbeddedMavenExecutor(Path projectDir, BuildMonitor monitor) {
         super(projectDir, monitor);
-        initialize();
-        this.out = monitor.stdOut();
-        this.err = monitor.stdErr();
+        MAVEN_LOCK.lock();
+        try {
+            initialize();
+        } finally {
+            MAVEN_LOCK.unlock();
+        }
     }
 
     @Override
@@ -59,18 +71,40 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
 
     @Override
     public void execute(String... args) throws Exception {
-        final Object mavenCli = MAVEN_CLI.get();
-        final Method doMain = DO_MAIN_METHOD.get();
-        final ClassLoader origLoader = Thread.currentThread().getContextClassLoader();
-        Thread.currentThread().setContextClassLoader(mavenCli.getClass().getClassLoader());
+        invoke(projectDirectory(), args);
+    }
+
+    private static void invoke(Path projectDirectory, String[] args) throws Exception {
+        MAVEN_LOCK.lock();
         try {
-            Object result = doMain.invoke(mavenCli, args, projectDirectory().toString(), out, err);
-            int exitValue = ((Number) result).intValue();
-            if (exitValue != 0) {
-                throw new Exception("Build failed");
+            Object mavenCli = MAVEN_CLI.get();
+            Method doMain = DO_MAIN_METHOD.get();
+            Thread thread = Thread.currentThread();
+            ClassLoader previousLoader = thread.getContextClassLoader();
+            PrintStream previousOut = activeOut;
+            PrintStream previousErr = activeErr;
+            Console console = Console.current();
+
+            try (PrintStream stdout = console.out().printStream();
+                 PrintStream stderr = console.err().printStream()) {
+                thread.setContextClassLoader(mavenCli.getClass().getClassLoader());
+                activeOut = stdout;
+                activeErr = stderr;
+                try {
+                    Object result = doMain.invoke(mavenCli, args, projectDirectory.toString(), MAVEN_OUT, MAVEN_ERR);
+                    int exitValue = ((Number) result).intValue();
+                    if (exitValue != 0) {
+                        throw new Exception("Build failed");
+                    }
+                } finally {
+                    activeOut = previousOut;
+                    activeErr = previousErr;
+                }
+            } finally {
+                thread.setContextClassLoader(previousLoader);
             }
         } finally {
-            Thread.currentThread().setContextClassLoader(origLoader);
+            MAVEN_LOCK.unlock();
         }
     }
 
@@ -83,7 +117,7 @@ public class EmbeddedMavenExecutor extends BuildExecutor {
                 final Class<?>[] parameterTypes = {String[].class, String.class, PrintStream.class, PrintStream.class};
                 DO_MAIN_METHOD.set(cliClass.getMethod(DO_MAIN_METHOD_NAME, parameterTypes));
             } catch (Exception e) {
-                throw new RuntimeException(e);
+                throw new IllegalStateException(e);
             }
         }
     }

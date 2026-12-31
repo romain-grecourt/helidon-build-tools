@@ -43,7 +43,7 @@ import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 
 import io.helidon.build.common.InputStreams;
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import org.jboss.jandex.IndexReader;
 import org.jboss.jandex.IndexWriter;
@@ -65,6 +65,8 @@ import static java.util.Objects.requireNonNull;
  * CDI BeansArchive aware jar wrapper. Supports creating an index if missing and adding it during copy.
  */
 public final class Jar implements ResourceContainer {
+
+    private static final Logger LOGGER = Logger.global();
 
     private static final Set<PosixFilePermission> POSIX_PERMS = Set.of(
             PosixFilePermission.OWNER_READ,
@@ -317,10 +319,10 @@ public final class Jar implements ResourceContainer {
                 index = loadIndex();
                 if (index == null) {
                     if (isSigned) {
-                        Log.warn("  Cannot add Jandex index to signed jar %s", this);
+                        LOGGER.warn("  Cannot add Jandex index to signed jar %s", this);
                     } else {
                         indexer = new Indexer();
-                        Log.info("  Creating missing index for CDI beans archive %s", this);
+                        LOGGER.info("  Creating missing index for CDI beans archive %s", this);
                     }
                 }
             }
@@ -339,7 +341,7 @@ public final class Jar implements ResourceContainer {
                                 try {
                                     indexer.index(jar.getInputStream(entry));
                                 } catch (IOException e) {
-                                    Log.warn("  Could not index class %s in %s: %s", entryName, this, e.getMessage());
+                                    LOGGER.warn("  Could not index class %s in %s: %s", entryName, this, e.getMessage());
                                 }
                             }
                             if (isClassFile && stripDebug && !isSigned) {
@@ -386,7 +388,7 @@ public final class Jar implements ResourceContainer {
                 // chmod 644
                 Files.setPosixFilePermissions(targetFile, POSIX_PERMS);
             } catch (IOException e) {
-                Log.warn("Unable to set %s read-only: %s", e.getMessage());
+                LOGGER.warn("Unable to set %s read-only: %s", e.getMessage());
             }
         }
         return targetFile;
@@ -417,17 +419,17 @@ public final class Jar implements ResourceContainer {
     private byte[] loadIndex() {
         JarEntry entry = jar.getJarEntry("META-INF/jandex.idx");
         if (entry != null) {
-            Log.info("  Checking index in CDI beans archive %s", this);
+            LOGGER.info("  Checking index in CDI beans archive %s", this);
             try (InputStream in = jar.getInputStream(entry)) {
                 byte[] bytes = in.readAllBytes();
                 new IndexReader(new ByteArrayInputStream(bytes)).read();
                 return bytes;
             } catch (IllegalArgumentException e) {
-                Log.warn("  Jandex index in %s is not valid, will re-create: %s", path, e.getMessage());
+                LOGGER.warn("  Jandex index in %s is not valid, will re-create: %s", path, e.getMessage());
             } catch (UnsupportedVersion e) {
-                Log.warn("  Jandex index in %s is an unsupported version, will re-create: %s", path, e.getMessage());
+                LOGGER.warn("  Jandex index in %s is an unsupported version, will re-create: %s", path, e.getMessage());
             } catch (IOException e) {
-                Log.warn("  Jandex index in %s cannot be read, will re-create: %s", path, e.getMessage());
+                LOGGER.warn("  Jandex index in %s cannot be read, will re-create: %s", path, e.getMessage());
             }
         }
         return null;

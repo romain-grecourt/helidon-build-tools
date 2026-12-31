@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.maven.enforcer.FileRequest;
 import io.helidon.build.maven.enforcer.RuleFailureException;
 
@@ -32,6 +32,7 @@ import static io.helidon.build.maven.enforcer.copyright.Copyright.logGood;
  * The line may be blank, text, or copyright line with year information
  */
 public abstract class TemplateLine {
+    private static final Logger LOGGER = Logger.global();
     /**
      * Parse template lines. If the template does not contain a line with year, it will be added as
      * the first line.
@@ -278,7 +279,7 @@ public abstract class TemplateLine {
                 validateYearFormat(file, lineNumber, actualLine, yearSection);
 
                 if (!checkFormatOnly) {
-                    Log.debug("Expected year: " + expectedYear + ", actual year: " + yearSection);
+                    LOGGER.debug("Expected year: " + expectedYear + ", actual year: " + yearSection);
                     validateYear(file, lineNumber, yearSection, expectedYear);
                 }
             } else {
@@ -300,7 +301,7 @@ public abstract class TemplateLine {
                                                                + logBad(actualLine));
                     }
                     if (!checkFormatOnly) {
-                        Log.debug("Expected year: " + expectedYear + ", actual years: " + yearSection);
+                        LOGGER.debug("Expected year: " + expectedYear + ", actual years: " + yearSection);
                         validateYear(file, lineNumber, firstYear, secondYear, expectedYear);
                     }
                 } else {

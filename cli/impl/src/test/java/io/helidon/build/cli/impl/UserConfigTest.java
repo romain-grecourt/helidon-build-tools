@@ -19,6 +19,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import io.helidon.build.common.Ambient;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junitpioneer.jupiter.RestoreSystemProperties;
@@ -68,5 +70,16 @@ class UserConfigTest {
         UserConfig second = UserConfig.current();
         assertThat(second, not(sameInstance(first)));
         assertThat(UserConfig.current(), sameInstance(second));
+    }
+
+    @Test
+    void testCurrentWithBinding(@TempDir Path tempDir) throws IOException {
+        Path home = Files.createDirectory(tempDir.resolve("home"));
+        System.setProperty("user.home", home.toString());
+        UserConfig fallback = UserConfig.current();
+        UserConfig bound = UserConfig.create(Files.createDirectory(tempDir.resolve("bound")));
+
+        assertThat(Ambient.callWith(Ambient.of(bound), UserConfig::current), sameInstance(bound));
+        assertThat(UserConfig.current(), sameInstance(fallback));
     }
 }

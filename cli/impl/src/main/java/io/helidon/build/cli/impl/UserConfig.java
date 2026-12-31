@@ -27,13 +27,14 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.build.common.Ambient;
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.Maps;
 import io.helidon.build.common.SubstitutionVariables;
 
 import static io.helidon.build.cli.common.ProjectConfig.DOT_HELIDON;
-import static io.helidon.build.cli.harness.CommandContext.InternalOptions.RICH_TEXT_DEFAULT_VALUE;
-import static io.helidon.build.cli.harness.CommandContext.InternalOptions.RICH_TEXT_KEY;
+import static io.helidon.build.cli.harness.InternalOptions.RICH_TEXT_DEFAULT_VALUE;
+import static io.helidon.build.cli.harness.InternalOptions.RICH_TEXT_KEY;
 import static io.helidon.build.common.FileUtils.deleteDirectoryContent;
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.Strings.replaceWhitespaces;
@@ -67,7 +68,7 @@ public class UserConfig {
     private static final String UPDATE_URL_KEY = "update.url";
     private static final String UPDATE_URL_DEFAULT_VALUE = "https://helidon.io/cli-data";
     private static final String SYSTEM_PROPERTY_PREFIX = "system_";
-    private static final AtomicReference<UserConfig> CURRENT = new AtomicReference<>();
+    private static final AtomicReference<UserConfig> FALLBACK = new AtomicReference<>();
     private static final String DEFAULT_CONFIG =
             "\n"
             + "# When using the init command to create a new project, default values for the\n"
@@ -134,44 +135,6 @@ public class UserConfig {
     private final Path configFile;
     private final Map<String, String> allProperties;
 
-    /**
-     * Returns a new instance using {@code user.home} as the root.
-     *
-     * @return The instance.
-     */
-    public static UserConfig create() {
-        return create(FileUtils.userHome());
-    }
-
-    /**
-     * Returns the current user config instance.
-     *
-     * @return The instance.
-     */
-    public static UserConfig current() {
-        Path homeDir = FileUtils.userHome();
-        while (true) {
-            UserConfig current = CURRENT.get();
-            if (current != null && current.homeDir.equals(homeDir)) {
-                return current;
-            }
-            UserConfig replacement = create(homeDir);
-            if (CURRENT.compareAndSet(current, replacement)) {
-                return replacement;
-            }
-        }
-    }
-
-    /**
-     * Returns a new instance using the given home directory.
-     *
-     * @param homeDir The home directory.
-     * @return The instance.
-     */
-    public static UserConfig create(Path homeDir) {
-        return new UserConfig(homeDir);
-    }
-
     private UserConfig(Path homeDir) {
         this.homeDir = homeDir;
         Path configDir = ensureDirectory(homeDir.resolve(DOT_HELIDON));
@@ -193,6 +156,34 @@ public class UserConfig {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Returns a new instance using {@code user.home} as the root.
+     *
+     * @return The instance.
+     */
+    public static UserConfig create() {
+        return create(FileUtils.userHome());
+    }
+
+    /**
+     * Returns the bound user config, or the cached config for {@code user.home} if unbound.
+     *
+     * @return The instance.
+     */
+    public static UserConfig current() {
+        return Ambient.current().get(UserConfig.class).orElseGet(UserConfig::fromUserHome);
+    }
+
+    /**
+     * Returns a new instance using the given home directory.
+     *
+     * @param homeDir The home directory.
+     * @return The instance.
+     */
+    public static UserConfig create(Path homeDir) {
+        return new UserConfig(homeDir);
     }
 
     /**
@@ -375,11 +366,6 @@ public class UserConfig {
         return result;
     }
 
-    private void illegalPackageName(String name) {
-        throw new IllegalStateException(DEFAULT_PACKAGE_NAME_KEY + " in " + configFile + " does not resolve to a valid "
-                + "package name: " + name);
-    }
-
     /**
      * Returns whether the init command should fail if the project name already exists or if
      * a unique name should be created.
@@ -442,6 +428,25 @@ public class UserConfig {
      */
     public void clearPlugins() throws IOException {
         deleteDirectoryContent(pluginsDir());
+    }
+
+    private static UserConfig fromUserHome() {
+        Path homeDir = FileUtils.userHome();
+        while (true) {
+            UserConfig current = FALLBACK.get();
+            if (current != null && current.homeDir.equals(homeDir)) {
+                return current;
+            }
+            UserConfig replacement = create(homeDir);
+            if (FALLBACK.compareAndSet(current, replacement)) {
+                return replacement;
+            }
+        }
+    }
+
+    private void illegalPackageName(String name) {
+        throw new IllegalStateException(DEFAULT_PACKAGE_NAME_KEY + " in " + configFile + " does not resolve to a valid "
+                + "package name: " + name);
     }
 
     /**

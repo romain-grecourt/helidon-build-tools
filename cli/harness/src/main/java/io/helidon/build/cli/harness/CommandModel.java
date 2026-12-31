@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,6 @@ package io.helidon.build.cli.harness;
 import java.io.File;
 import java.util.Collection;
 import java.util.Objects;
-
-import static io.helidon.build.common.ansi.AnsiTextStyles.Italic;
 
 /**
  * Command model.
@@ -143,11 +141,11 @@ public abstract class CommandModel extends CommandParameters {
     private static String valueSyntax(Class<?> type) {
         String usage = "";
         if (String.class.equals(type)) {
-            usage += Italic.apply("VALUE");
+            usage += "$(italic VALUE)";
         } else if (Integer.class.equals(type)) {
-            usage += Italic.apply("NUMBER");
+            usage += "$(italic NUMBER)";
         } else if (File.class.equals(type)) {
-            usage += Italic.apply("PATH");
+            usage += "$(italic PATH)";
         } else if (Enum.class.isAssignableFrom(type)) {
             StringBuilder choices = new StringBuilder();
             Class<? extends Enum<?>> enumClass = (Class<? extends Enum<?>>) type;

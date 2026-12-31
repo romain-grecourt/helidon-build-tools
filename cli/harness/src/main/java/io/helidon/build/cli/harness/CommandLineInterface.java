@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,7 @@ public @interface CommandLineInterface {
     /**
      * Name predicate to validate option names.
      */
-    Predicate<String> VALID_NAME = Pattern.compile("^([a-zA-Z0-9]+[-]?[a-zA-Z0-9])+$").asMatchPredicate();
+    Predicate<String> VALID_NAME = Pattern.compile("^([a-zA-Z0-9]+-?[a-zA-Z0-9])+$").asMatchPredicate();
 
     /**
      * The CLI name.

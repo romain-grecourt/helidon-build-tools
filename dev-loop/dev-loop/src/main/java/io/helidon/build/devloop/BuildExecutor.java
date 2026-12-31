@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,8 +33,7 @@ public abstract class BuildExecutor {
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor. All output is written to {@link BuildMonitor#stdOut()} and
-     * {@link BuildMonitor#stdErr()}.
+     * @param monitor The build monitor.
      */
     protected BuildExecutor(Path projectDir, BuildMonitor monitor) {
         this.projectDir = requireDirectory(projectDir);

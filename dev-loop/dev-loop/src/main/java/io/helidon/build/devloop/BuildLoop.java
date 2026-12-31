@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,6 +30,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.build.common.Ambient;
+import io.helidon.build.common.ansi.AnsiState;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.logging.Logger;
 import io.helidon.build.devloop.BuildMonitor.NextAction;
 
 import static io.helidon.build.devloop.BuildType.Complete;
@@ -102,14 +106,8 @@ public class BuildLoop {
             stopped.get().countDown(); // In case any previous waiters.
             running.set(new CountDownLatch(1));
             stopped.set(new CountDownLatch(1));
-            task.set(LOOP_EXECUTOR.submit(() -> {
-                try {
-                    loop();
-                } catch (Throwable ignore) {
-                } finally {
-                    stopped();
-                }
-            }));
+            Ambient ambient = Ambient.of(Console.current(), Logger.current(), AnsiState.current());
+            task.set(LOOP_EXECUTOR.submit(() -> Ambient.runWith(ambient, this::runLoop)));
         }
         return this;
     }
@@ -160,6 +158,15 @@ public class BuildLoop {
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public boolean waitForStopped(long timeout, TimeUnit unit) throws InterruptedException {
         return stopped.get().await(timeout, unit);
+    }
+
+    private void runLoop() {
+        try {
+            loop();
+        } catch (Throwable ignore) {
+        } finally {
+            stopped();
+        }
     }
 
     @SuppressWarnings("BusyWait")
@@ -218,7 +225,7 @@ public class BuildLoop {
                         try {
                             changed(ChangeType.SourceFile, changedTimeOf(sourceChanges).orElseThrow());
                             buildStarting(Incremental);
-                            project.incrementalBuild(sourceChanges, monitor.stdOut(), monitor.stdErr());
+                            project.incrementalBuild(sourceChanges);
                             project.update(false);
                             buildSucceeded(Incremental);
                             ready();
@@ -245,7 +252,6 @@ public class BuildLoop {
             }
             cycleEnded();
         }
-        stopped();
     }
 
     private void started() {

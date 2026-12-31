@@ -16,7 +16,6 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.BufferedReader;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Function;
@@ -40,7 +39,6 @@ public class ArchetypeEngineV2 {
     private final Runnable onResolved;
     private final Function<Context, Path> outputResolver;
     private final String outputPropsFile;
-    private final BufferedReader inputReader;
 
     private ArchetypeEngineV2(Builder builder) {
         this.cwd = builder.cwd;
@@ -50,7 +48,6 @@ public class ArchetypeEngineV2 {
         this.onResolved = builder.onResolved;
         this.outputResolver = builder.outputResolver;
         this.outputPropsFile = builder.outputPropsFile;
-        this.inputReader = builder.inputReader;
     }
 
     /**
@@ -71,9 +68,7 @@ public class ArchetypeEngineV2 {
         // resolve inputs (full traversal)
         InputResolver inputResolver = batch
                 ? new BatchResolver(context)
-                : inputReader == null
-                        ? new InteractiveResolver(context)
-                        : new InteractiveResolver(context, inputReader);
+                : new InteractiveResolver(context);
         ScriptInvoker.invoke(node, context, inputResolver);
 
         // resolve model (full traversal)
@@ -119,20 +114,8 @@ public class ArchetypeEngineV2 {
         private Function<Context, Path> outputResolver;
         private Runnable onResolved;
         private String outputPropsFile;
-        private BufferedReader inputReader;
 
         private Builder() {
-        }
-
-        /**
-         * Set the reader used for interactive input.
-         *
-         * @param inputReader input reader
-         * @return this builder
-         */
-        public Builder input(BufferedReader inputReader) {
-            this.inputReader = requireNonNull(inputReader, "inputReader is null");
-            return this;
         }
 
         /**

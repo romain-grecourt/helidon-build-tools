@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +16,6 @@
 
 package io.helidon.build.devloop.maven;
 
-import java.io.File;
-import java.io.PrintStream;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,22 +27,20 @@ import javax.tools.Diagnostic;
 import javax.tools.DiagnosticListener;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 
-import io.helidon.build.common.PrintStreams;
-import io.helidon.build.devloop.BuildComponent;
+import io.helidon.build.common.console.Console;
 import io.helidon.build.devloop.BuildFile;
 import io.helidon.build.devloop.BuildRoot;
 import io.helidon.build.devloop.BuildStep;
-import io.helidon.build.devloop.Project;
 
 /**
  * A build step that compiles java sources using the ToolProvider API.
  * See configuration https://github.com/apache/maven-compiler-plugin/blob/master/src/main/java/org/apache/maven/plugin/compiler/AbstractCompilerMojo.java#L612
  */
 public class CompileJavaSources implements BuildStep {
+    private static final Console CONSOLE = Console.global();
     private static final int JAVA_SUFFIX_LENGTH = ".java".length();
     private static final String CLASS_SUFFIX = ".class";
     private static final String INNER_CLASS_SEPARATOR = "$";
@@ -68,35 +64,33 @@ public class CompileJavaSources implements BuildStep {
     }
 
     @Override
-    public void incrementalBuild(BuildRoot.Changes changes,
-                                 PrintStream stdOut,
-                                 PrintStream stdErr) throws Exception {
+    public void incrementalBuild(BuildRoot.Changes changes) throws Exception {
         if (!changes.isEmpty()) {
-            final BuildRoot sources = changes.root();
-            final BuildComponent component = sources.component();
-            final Project project = component.project();
+            final var sources = changes.root();
+            final var component = sources.component();
+            final var project = component.project();
 
             // Delete classes for any removed sources
 
-            final Set<Path> removed = changes.removed();
+            final var removed = changes.removed();
             if (!removed.isEmpty()) {
-                final Path srcDir = sources.path();
-                final Path outDir = component.outputRoot().path();
-                stdOut.println("Removing class files of " + removed.size() + " removed source files");
-                stdOut.flush();
-                for (final Path srcFile : removed) {
-                    final Path relativePackageDir = srcDir.relativize(srcFile).getParent();
-                    final Path outputPackageDir = outDir.resolve(relativePackageDir);
+                final var srcDir = sources.path();
+                final var outDir = component.outputRoot().path();
+                CONSOLE.out().println("Removing class files of " + removed.size() + " removed source files");
+                CONSOLE.out().flush();
+                for (final var srcFile : removed) {
+                    final var relativePackageDir = srcDir.relativize(srcFile).getParent();
+                    final var outputPackageDir = outDir.resolve(relativePackageDir);
                     if (Files.isDirectory(outputPackageDir)) { // Just in case we're in some weird state
-                        final String srcFileName = srcFile.getFileName().toString();
-                        final String className = srcFileName.substring(0, srcFileName.length() - JAVA_SUFFIX_LENGTH);
-                        final List<Path> classFiles = Files.walk(outputPackageDir)
+                        final var srcFileName = srcFile.getFileName().toString();
+                        final var className = srcFileName.substring(0, srcFileName.length() - JAVA_SUFFIX_LENGTH);
+                        final var classFiles = Files.walk(outputPackageDir)
                                                            .filter(path -> isClassOrInnerClass(path, className))
                                                            .collect(Collectors.toList());
-                        for (Path classFile : classFiles) {
+                        for (var classFile : classFiles) {
                             if (verbose) {
-                                stdOut.println("Removing: " + classFile);
-                                stdOut.flush();
+                                CONSOLE.out().println("Removing: " + classFile);
+                                CONSOLE.out().flush();
                             }
                             Files.delete(classFile);
                         }
@@ -106,21 +100,23 @@ public class CompileJavaSources implements BuildStep {
 
             // Recompile any changed sources or all of them if any removals
 
-            final Set<Path> recompile = sourcesToCompile(changes);
+            final var recompile = sourcesToCompile(changes);
             if (!recompile.isEmpty()) {
-                PrintStream stdErrAutoFlush = PrintStreams.autoFlush(stdErr);
-                final DiagnosticListener<JavaFileObject> diagnostics = d -> stdErrAutoFlush.println(format(d));
-                final List<String> compilerFlags = project.compilerFlags();
-                final List<File> sourceFiles = recompile.stream().map(Path::toFile).collect(Collectors.toList());
-                stdOut.println("Compiling " + sourceFiles.size() + " source file" + (sourceFiles.size() == 1 ? "" : "s"));
+                final DiagnosticListener<JavaFileObject> diagnostics = d -> {
+                    CONSOLE.err().println(format(d));
+                    CONSOLE.err().flush();
+                };
+                final var compilerFlags = project.compilerFlags();
+                final var sourceFiles = recompile.stream().map(Path::toFile).collect(Collectors.toList());
+                CONSOLE.out().println("Compiling " + sourceFiles.size() + " source file" + (sourceFiles.size() == 1 ? "" : "s"));
                 if (verbose) {
-                    stdOut.println("Classpath: " + project.classpath());
+                    CONSOLE.out().println("Classpath: " + project.classpath());
                 }
-                try (StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, null, sourceEncoding)) {
+                try (var manager = compiler.getStandardFileManager(diagnostics, null, sourceEncoding)) {
                     manager.setLocation(StandardLocation.CLASS_PATH, project.classpath());
                     manager.setLocation(StandardLocation.CLASS_OUTPUT, List.of(component.outputRoot().path().toFile()));
-                    Iterable<? extends JavaFileObject> javaSources = manager.getJavaFileObjectsFromFiles(sourceFiles);
-                    JavaCompiler.CompilationTask task = compiler.getTask(null, manager, diagnostics, compilerFlags,
+                    var javaSources = manager.getJavaFileObjectsFromFiles(sourceFiles);
+                    var task = compiler.getTask(null, manager, diagnostics, compilerFlags,
                                                                          null, javaSources);
                     if (!task.call()) {
                         throw new Exception("Compilation failed");
@@ -131,7 +127,7 @@ public class CompileJavaSources implements BuildStep {
     }
 
     private static boolean isClassOrInnerClass(Path classFile, String className) {
-        final String fileName = classFile.getFileName().toString();
+        final var fileName = classFile.getFileName().toString();
         if (fileName.equals(className + CLASS_SUFFIX)) {
             return true;
         } else {
@@ -148,7 +144,7 @@ public class CompileJavaSources implements BuildStep {
             // To get the right set of files, we need to collect them directly
             // or force the root to update here. For now, we'll just do the
             // latter.
-            final BuildRoot root = changes.root();
+            final var root = changes.root();
             root.update();
             return root.stream()
                        .map(BuildFile::path)

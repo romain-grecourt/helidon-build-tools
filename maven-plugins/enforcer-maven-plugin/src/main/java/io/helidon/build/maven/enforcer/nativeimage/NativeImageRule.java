@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2023, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,15 +15,16 @@
  */
 package io.helidon.build.maven.enforcer.nativeimage;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Optional;
 
+import io.helidon.build.common.CommandInvocation;
 import io.helidon.build.common.PathFinder;
+import io.helidon.build.common.ProcessInvocation.Monitor;
 import io.helidon.build.common.maven.MavenVersion;
 import io.helidon.build.maven.enforcer.EnforcerException;
 import io.helidon.build.maven.enforcer.RuleFailure;
@@ -56,17 +57,28 @@ public class NativeImageRule {
      */
     public List<RuleFailure> check() {
         List<RuleFailure> failures = new LinkedList<>();
-        Process process = startProcess();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("GraalVM")) {
-                    checkVersion(failures, line.split(" "));
-                }
-            }
-        } catch (IOException e) {
-            throw new EnforcerException("Fail to run native-image --version");
+        Path nativeImage = findNativeImage();
+        if (nativeImage == null || !nativeImage.toFile().exists()) {
+            throw new EnforcerException("native-image executable not found.");
         }
+
+        List<String> versions = new LinkedList<>();
+        try (Monitor process = CommandInvocation.create(nativeImage.toString(), "--version")
+                .mergeError()
+                .outputLines(Charset.defaultCharset(), line -> {
+                    if (line.startsWith("GraalVM")) {
+                        versions.add(line);
+                    }
+                })
+                .start()) {
+            process.awaitExit();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new EnforcerException("Interrupted running native-image --version", e);
+        } catch (IOException | IllegalStateException e) {
+            throw new EnforcerException("Fail to run native-image --version", e);
+        }
+        versions.forEach(line -> checkVersion(failures, line.split(" ")));
         return failures;
     }
 
@@ -78,29 +90,6 @@ public class NativeImageRule {
         for (VersionConfig rule : versionConfigs) {
             rule.checkVersion(version, failures);
         }
-    }
-
-    private Process startProcess() {
-        Path nativeImage = findNativeImage();
-        if (nativeImage == null
-                || !nativeImage.toFile().exists()) {
-            throw new EnforcerException("native-image executable not found.");
-        }
-        ProcessBuilder builder = new ProcessBuilder(nativeImage.toString(), "--version")
-                .redirectErrorStream(true);
-
-        Process process;
-        try {
-            process = builder.start();
-        } catch (IOException e) {
-            throw new EnforcerException("Fail to run native-image --version");
-        }
-
-        try {
-            process.getOutputStream().close();
-        } catch (IOException ignored) {
-        }
-        return process;
     }
 
     private Path findNativeImage() {

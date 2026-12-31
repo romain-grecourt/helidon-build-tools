@@ -21,11 +21,11 @@ import io.helidon.build.cli.harness.CommandContext;
 import io.helidon.build.cli.harness.Creator;
 import io.helidon.build.cli.harness.Option.Flag;
 import io.helidon.build.cli.harness.Option.KeyValue;
-import io.helidon.build.common.maven.MavenCommand;
+import io.helidon.build.common.ProcessInvocation.Monitor;
+import io.helidon.build.common.maven.MavenInvocation;
 
 import static io.helidon.build.cli.common.CliProperties.HELIDON_CLI_PLUGIN_VERSION_PROPERTY;
 import static io.helidon.build.cli.common.CliProperties.HELIDON_PLUGIN_VERSION_PROPERTY;
-import static io.helidon.build.cli.harness.CommandContext.Verbosity.DEBUG;
 import static io.helidon.build.cli.impl.CommandRequirements.requireMinimumMavenVersion;
 import static io.helidon.build.cli.impl.CommandRequirements.requireValidMavenProjectConfig;
 
@@ -80,30 +80,32 @@ public final class BuildCommand extends BaseCommand {
         String cliPluginVersionProperty = cliVersion == null ? null : String.format("-D%s=%s",
                 HELIDON_CLI_PLUGIN_VERSION_PROPERTY,
                 cliVersion);
-        MavenCommand.Builder builder = MavenCommand.builder()
-                                                   .addArgument("-Dhelidon.cli=true")
-                                                   .addOptionalArgument(pluginVersionProperty)
-                                                   .addOptionalArgument(cliPluginVersionProperty)
-                                                   .addArguments(context.propertyArgs(true))
-                                                   .verbose(context.verbosity() == DEBUG)
-                                                   .directory(commonOptions.project());
+        MavenInvocation invocation = MavenInvocation.create()
+                .inheritInput()
+                .args("-Dhelidon.cli=true")
+                .optionalArg(pluginVersionProperty)
+                .optionalArg(cliPluginVersionProperty)
+                .args(context.propertyArgs(true))
+                .directory(commonOptions.project());
         switch (buildMode) {
             case PLAIN:
                 break;
             case JLINK:
-                builder.addArgument("-Pjlink-image");
+                invocation.args("-Pjlink-image");
                 break;
             case NATIVE:
-                builder.addArgument("-Pnative-image");
+                invocation.args("-Pnative-image");
                 break;
             default:
                 throw new IllegalStateException("Unknown build mode " + buildMode);
         }
 
         if (clean) {
-            builder.addArgument("clean");
+            invocation.args("clean");
         }
-        builder.addArgument("package");
-        builder.build().execute();
+        invocation.args("package");
+        try (Monitor monitor = invocation.start()) {
+            monitor.await();
+        }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +22,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.stream.Collectors;
+
+import io.helidon.build.cli.harness.CommandModel.CommandInfo;
 
 /**
  * Registry of {@link CommandModel}, keyed by their name.
@@ -51,6 +53,23 @@ public class CommandRegistry {
     }
 
     /**
+     * Load a {@link CommandRegistry} instance.
+     *
+     * @param aClass class to match with a registry
+     * @return command registry, never {@code null}
+     */
+    public static CommandRegistry load(Class<?> aClass) {
+        Objects.requireNonNull(aClass, "aClass is null");
+        return ServiceLoader.load(CommandRegistry.class)
+                            .stream()
+                            .filter((r) -> aClass.getName().equals(r.get().aClass))
+                            .findFirst()
+                            .map(ServiceLoader.Provider::get)
+                            .orElseThrow(() -> new IllegalArgumentException(
+                                    "No command registry found for class: " + aClass));
+    }
+
+    /**
      * Register a command model in the registry.
      *
      * @param models command models to register
@@ -66,12 +85,28 @@ public class CommandRegistry {
     }
 
     /**
-     * Get the commands by name.
+     * Create a failure for an unknown command.
      *
-     * @return map of command model keyed by name
+     * @param command command name
+     * @return command failure
      */
-    final Map<String, CommandModel> commandsByName() {
-        return commandsByName;
+    CommandFailedException commandNotFoundError(String command) {
+        String match = CommandMatcher.match(command, commandsByName.values()
+                .stream()
+                .map(CommandModel::command)
+                .map(CommandInfo::name)
+                .collect(Collectors.toList()));
+        if (match != null) {
+            return new CommandFailedException(String.format(
+                    "'%s' is not a valid command."
+                    + "%nDid you mean '%s'?"
+                    + "%nSee '%s --help' for more information",
+                    command, match, cliName()), null, false);
+        }
+        return new CommandFailedException(String.format(
+                "'%s' is not a valid command."
+                + "%nSee '%s --help' for more information",
+                command, cliName()), null, false);
     }
 
     /**
@@ -109,22 +144,5 @@ public class CommandRegistry {
      */
     public String cliDescription() {
         return cliDescription;
-    }
-
-    /**
-     * Load a {@link CommandRegistry} instance.
-     *
-     * @param aClass class to match with a registry
-     * @return command registry, never {@code null}
-     */
-    public static CommandRegistry load(Class<?> aClass) {
-        Objects.requireNonNull(aClass, "aClass is null");
-        return ServiceLoader.load(CommandRegistry.class)
-                            .stream()
-                            .filter((r) -> aClass.getName().equals(r.get().aClass))
-                            .findFirst()
-                            .map(ServiceLoader.Provider::get)
-                            .orElseThrow(() -> new IllegalArgumentException(
-                                    "No command registry found for class: " + aClass));
     }
 }

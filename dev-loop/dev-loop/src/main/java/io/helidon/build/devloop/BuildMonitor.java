@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,32 +16,10 @@
 
 package io.helidon.build.devloop;
 
-import java.io.PrintStream;
-
-import io.helidon.build.common.PrintStreams;
-
 /**
  * A receiver of build loop messages and events.
  */
 public interface BuildMonitor {
-
-    /**
-     * Returns a consumer for messages written to stdout.
-     *
-     * @return The consumer.
-     */
-    default PrintStream stdOut() {
-        return PrintStreams.STDOUT;
-    }
-
-    /**
-     * Returns a consumer for messages written to stderr.
-     *
-     * @return The consumer.
-     */
-    default PrintStream stdErr() {
-        return PrintStreams.STDERR;
-    }
 
     /**
      * Called when the build loop has started.

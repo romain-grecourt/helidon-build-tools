@@ -27,7 +27,6 @@ import java.util.Set;
 
 import io.helidon.build.common.FileUtils;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.LogLevel;
 
 import static io.helidon.build.common.FileUtils.cwd;
 import static io.helidon.build.common.FileUtils.fileName;
@@ -510,9 +509,6 @@ public final class Configuration {
                 throw new IllegalArgumentException(CURRENT_JDK.version() + " is an unsupported version, 9 or higher required");
             }
             jriDirectory = prepareJriDirectory(jriDirectory, mainJar, replace);
-            if (verbose) {
-                LogLevel.set(LogLevel.DEBUG);
-            }
             return new Configuration(this);
         }
 

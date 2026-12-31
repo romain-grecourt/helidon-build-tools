@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +22,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -123,6 +124,17 @@ public interface Value<T> {
      */
     default Value<T> or(Supplier<Value<T>> supplier) {
         return isEmpty() ? supplier.get() : this;
+    }
+
+    /**
+     * Retain a value if it matches the predicate.
+     *
+     * @param predicate test for a present value
+     * @return this value if empty or matching, or an empty value otherwise
+     */
+    default Value<T> filter(Predicate<? super T> predicate) {
+        Objects.requireNonNull(predicate);
+        return isEmpty() || predicate.test(get()) ? this : empty();
     }
 
     /**

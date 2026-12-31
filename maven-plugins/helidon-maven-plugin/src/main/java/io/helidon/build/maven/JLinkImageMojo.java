@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.logging.Logger.Level;
 import io.helidon.build.linker.Configuration;
 import io.helidon.build.linker.JavaRuntime;
 import io.helidon.build.linker.Linker;
@@ -152,7 +154,8 @@ public class JLinkImageMojo extends AbstractMojo {
                                                 .maxAppStartSeconds(maxAppStartSeconds)
                                                 .replace(true)
                                                 .build();
-            Linker.linker(config).link();
+            Level level = config.verbose() ? Level.DEBUG : Level.initial();
+            Logger.runWith(Logger.create(level), () -> Linker.linker(config).link());
         } catch (Exception e) {
             throw new MojoExecutionException("Image generation error", e);
         }

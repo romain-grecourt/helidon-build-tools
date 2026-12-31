@@ -27,9 +27,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import io.helidon.build.cli.tests.ProcessInvocation.Monitor;
-import io.helidon.build.cli.tests.ProcessInvocation.MonitorException;
 import io.helidon.build.common.LazyValue;
+import io.helidon.build.common.ProcessInvocation.ProcessFailedException;
 import io.helidon.build.common.maven.MavenVersion;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -41,9 +40,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static io.helidon.build.cli.tests.FunctionalUtils.CLI_VERSION;
 import static io.helidon.build.cli.tests.FunctionalUtils.MAVEN_LOCAL_REPO;
-import static io.helidon.build.cli.tests.WaitStrategy.waitForOutput;
-import static io.helidon.build.cli.tests.WaitStrategy.waitForPort;
-import static io.helidon.build.cli.tests.WaitStrategy.waitForUrl;
+import static io.helidon.build.cli.tests.MavenFixture.maven;
+import static io.helidon.build.common.WaitStrategy.waitForOutput;
+import static io.helidon.build.common.WaitStrategy.waitForPort;
+import static io.helidon.build.common.WaitStrategy.waitForUrl;
 import static io.helidon.build.common.FileUtils.copyDirectory;
 import static io.helidon.build.common.FileUtils.ensureDirectory;
 import static io.helidon.build.common.FileUtils.location;
@@ -78,10 +78,9 @@ class CliMavenTest {
     }
 
     @Test
-    void testWrongMavenVersion() {
+    void testWrongMavenVersion() throws Exception {
         Path projectDir = workDir("wrong-maven-version");
-        try (Monitor monitor = new MavenInvocation("3.2.3")
-                .cwd(projectDir)
+        try (var monitor = maven("3.2.3", projectDir)
                 .args("org.apache.maven.plugins:maven-archetype-plugin:3.2.1:generate",
                         "-DinteractiveMode=false",
                         "-DarchetypeGroupId=io.helidon.archetypes",
@@ -96,8 +95,8 @@ class CliMavenTest {
 
             monitor.await();
             fail("Should have thrown an exception");
-        } catch (MonitorException ex) {
-            String output = ex.output();
+        } catch (ProcessFailedException ex) {
+            String output = ex.process().plainOutput();
             assertThat(output, containsString("Requires Maven >= 3.2.5"));
         }
     }
@@ -109,7 +108,7 @@ class CliMavenTest {
 
     @ParameterizedTest
     @MethodSource("validMavenVersions")
-    void testMissingValues(String version) {
+    void testMissingValues(String version) throws Exception {
         missingArtifactGroupPackageValues(version);
         missingFlavorValue(version);
         missingBaseValue(version);
@@ -130,12 +129,10 @@ class CliMavenTest {
     }
 
     @Test
-    void testCatchingJansiIssue() {
+    void testCatchingJansiIssue() throws Exception {
         // https://github.com/helidon-io/helidon-build-tools/issues/458
         int port = freePort();
-        try (Monitor monitor = new MavenInvocation("3.8.2")
-                .cwd(PROJECT1_DIR.get())
-                .logDir(workDir("test-cathing-jansi-issue"))
+        try (var monitor = maven("3.8.2", PROJECT1_DIR.get(), workDir("test-cathing-jansi-issue"))
                 .args("-B",
                         "-Ddev.appJvmArgs=-Dserver.port=" + port,
                         "io.helidon.build-tools:helidon-cli-maven-plugin:2.1.0:dev")
@@ -143,28 +140,26 @@ class CliMavenTest {
 
             monitor.await();
             fail("Should have thrown an exception");
-        } catch (MonitorException ex) {
-            String output = ex.output();
+        } catch (ProcessFailedException ex) {
+            String output = ex.process().plainOutput();
             assertThat(output, containsString("org/fusesource/jansi/AnsiOutputStream"));
             assertThat(output, containsString("BUILD FAILURE"));
         }
     }
 
     @Test
-    void testFixJansiIssue() {
+    void testFixJansiIssue() throws Exception {
         // https://github.com/helidon-io/helidon-build-tools/issues/458
         int port = freePort();
-        try (Monitor monitor = new MavenInvocation("3.8.2")
-                .cwd(PROJECT1_DIR.get())
-                .logDir(workDir("test-fix-jansi-issue"))
-                .args( "-B",
+        try (var monitor = maven("3.8.2", PROJECT1_DIR.get(), workDir("test-fix-jansi-issue"))
+                .args("-B",
                         "-Ddev.appJvmArgs=-Dserver.port=" + port,
                         "io.helidon.build-tools:helidon-cli-maven-plugin:" + CLI_VERSION.get() + ":dev")
                 .start()) {
 
             String url = String.format("http://localhost:%d/greet", port);
             monitor.await(waitForUrl(url, body -> true));
-            assertThat(monitor.output(), containsString("BUILD SUCCESS"));
+            assertThat(monitor.plainOutput(), containsString("BUILD SUCCESS"));
         }
     }
 
@@ -174,24 +169,22 @@ class CliMavenTest {
     // and does not break with maven 3.9.x
     @ParameterizedTest
     @ValueSource(strings = {"3.8.4", "3.9.16", "3.10.0"})
-    void testCliMavenPlugin(String mavenVersion) {
+    void testCliMavenPlugin(String mavenVersion) throws Exception {
         int port = freePort();
-        try (Monitor monitor = new MavenInvocation(mavenVersion)
-                .cwd(PROJECT1_DIR.get())
-                .logDir(workDir("test-cli-maven-plugin"))
+        try (var monitor = maven(mavenVersion, PROJECT1_DIR.get(), workDir("test-cli-maven-plugin"))
                 .args("-Ddev.appJvmArgs=-Dserver.port=" + port,
                         "io.helidon.build-tools:helidon-cli-maven-plugin:" + CLI_VERSION.get() + ":dev")
                 .start()) {
 
             String url = String.format("http://localhost:%d/greet", port);
             monitor.await(waitForUrl(url, body -> true));
-            assertThat(monitor.output(), containsString("BUILD SUCCESS"));
+            assertThat(monitor.plainOutput(), containsString("BUILD SUCCESS"));
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"3.8.4", "3.9.16", "3.10.0"})
-    void testCliMavenPluginRebuild(String mavenVersion) throws IOException {
+    void testCliMavenPluginRebuild(String mavenVersion) throws Exception {
         Path projectDir = workDir("test-cli-maven-plugin-rebuild-" + mavenVersion);
         Files.copy(PROJECT1_DIR.get().resolve("pom.xml"), projectDir.resolve("pom.xml"));
         Files.copy(PROJECT1_DIR.get().resolve(".helidon"), projectDir.resolve(".helidon"));
@@ -206,8 +199,7 @@ class CliMavenTest {
         Files.writeString(resource, "World");
 
         int port = freePort();
-        try (Monitor monitor = new MavenInvocation(mavenVersion)
-                .cwd(projectDir)
+        try (var monitor = maven(mavenVersion, projectDir)
                 .args("-Ddev.clean=true",
                         "-Ddev.appJvmArgs=-Dserver.port=" + port,
                         "io.helidon.build-tools:helidon-cli-maven-plugin:" + CLI_VERSION.get() + ":dev")
@@ -245,9 +237,7 @@ class CliMavenTest {
         assertThat(PROJECT1_MAIN.get(), is(notNullValue()));
 
         int port = freePort();
-        try (Monitor monitor = new MavenInvocation("3.8.2")
-                .cwd(PROJECT1_DIR.get())
-                .logDir(workDir(testName))
+        try (var monitor = maven("3.8.2", PROJECT1_DIR.get(), workDir(testName))
                 .args("-Ddev.appJvmArgs=-Dserver.port=" + port,
                         "io.helidon.build-tools:helidon-cli-maven-plugin:" + pluginVersion + ":dev")
                 .start()) {
@@ -271,7 +261,7 @@ class CliMavenTest {
             String greetName = matcher.group(1);
 
             // current output cursor
-            int cursor = monitor.output().length();
+            int cursor = monitor.plainOutput().length();
 
             // flip the character case
             String updatedGreetName;
@@ -291,8 +281,8 @@ class CliMavenTest {
 
             // get incremental build status
             monitor.await(waitForOutput(cursor, "rebuild completed", "build failed"));
-            if (monitor.output().indexOf("build failed", cursor) >= 0) {
-                return monitor.output();
+            if (monitor.plainOutput().indexOf("build failed", cursor) >= 0) {
+                return monitor.plainOutput();
             }
 
             // wait for the application to be running
@@ -304,13 +294,12 @@ class CliMavenTest {
                 assertThat(response.body(), containsString(updatedGreetName));
             }
 
-            return monitor.output();
+            return monitor.plainOutput();
         }
     }
 
-    void missingArtifactGroupPackageValues(String mavenVersion) {
-        try (Monitor monitor = new MavenInvocation(mavenVersion)
-                .cwd(workDir("missing-props-mvn-" + mavenVersion))
+    void missingArtifactGroupPackageValues(String mavenVersion) throws Exception {
+        try (var monitor = maven(mavenVersion, workDir("missing-props-mvn-" + mavenVersion))
                 .args("-B",
                         "org.apache.maven.plugins:maven-archetype-plugin:3.2.1:generate",
                         "-DinteractiveMode=false",
@@ -321,8 +310,8 @@ class CliMavenTest {
 
             monitor.await();
             fail("Should have thrown an exception");
-        } catch (MonitorException ex) {
-            String output = ex.output();
+        } catch (ProcessFailedException ex) {
+            String output = ex.process().plainOutput();
             assertThat(output, containsString("Property groupId is missing."));
             assertThat(output, containsString("Property artifactId is missing."));
             assertThat(output, containsString("Property package is missing."));
@@ -330,9 +319,8 @@ class CliMavenTest {
         }
     }
 
-    void missingFlavorValue(String mavenVersion) {
-        try (Monitor monitor = new MavenInvocation(mavenVersion)
-                .cwd(workDir("missing-flavor-mvn-" + mavenVersion))
+    void missingFlavorValue(String mavenVersion) throws Exception {
+        try (var monitor = maven(mavenVersion, workDir("missing-flavor-mvn-" + mavenVersion))
                 .args("-B",
                         "org.apache.maven.plugins:maven-archetype-plugin:3.2.1:generate",
                         "-DinteractiveMode=false",
@@ -346,16 +334,15 @@ class CliMavenTest {
 
             monitor.await();
             fail("Should have thrown an exception");
-        } catch (MonitorException ex) {
-            String output = ex.output();
+        } catch (ProcessFailedException ex) {
+            String output = ex.process().plainOutput();
             assertThat(output, containsString("Unresolved input: flavor"));
             assertThat(output, containsString("BUILD FAILURE"));
         }
     }
 
-    void missingBaseValue(String mavenVersion) {
-        try (Monitor monitor = new MavenInvocation(mavenVersion)
-                .cwd(workDir("missing-base-mvn-" + mavenVersion))
+    void missingBaseValue(String mavenVersion) throws Exception {
+        try (var monitor = maven(mavenVersion, workDir("missing-base-mvn-" + mavenVersion))
                 .args("-B",
                         "org.apache.maven.plugins:maven-archetype-plugin:3.2.1:generate",
                         "-DinteractiveMode=false",
@@ -370,8 +357,8 @@ class CliMavenTest {
 
             monitor.await();
             fail("Should have thrown an exception");
-        } catch (MonitorException ex) {
-            String output = ex.output();
+        } catch (ProcessFailedException ex) {
+            String output = ex.process().plainOutput();
             assertThat(output, containsString("Unresolved input: base"));
             assertThat(output, containsString("BUILD FAILURE"));
         }

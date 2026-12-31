@@ -16,7 +16,7 @@
 
 package io.helidon.build.archetype.engine.v2;
 
-import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +30,15 @@ import io.helidon.build.archetype.engine.v2.InputResolver.InteractiveResolver;
 import io.helidon.build.archetype.engine.v2.InputResolver.InvalidInputException;
 import io.helidon.build.archetype.engine.v2.Node.Visitor;
 import io.helidon.build.archetype.engine.v2.ScriptInvoker.InvocationException;
+import io.helidon.build.common.ansi.Ansi;
+import io.helidon.build.common.console.Console;
+import io.helidon.build.common.console.ConsoleRecorder;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -53,6 +60,7 @@ import static io.helidon.build.archetype.engine.v2.Nodes.variables;
 import static io.helidon.build.common.FileUtils.location;
 import static io.helidon.build.common.FileUtils.resourceAsPath;
 import static io.helidon.build.common.Strings.normalizeNewLines;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -67,6 +75,37 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Tests {@link InputResolver}.
  */
 class InputResolverTest {
+
+    @Test
+    void testStylesInteractivePrompts() {
+        var step = step("step", inputText("text-input").attribute("default", "value1"));
+        assertThat(promptOutput(step, false), not(containsString("\033[")));
+        assertThat(promptOutput(step, true), containsString("\033["));
+    }
+
+    @Test
+    @ExtendWith(AmbientExtension.class)
+    void testLogsValidationAtDebugLevel(LoggerRecorder recorder) {
+        recorder.level(Level.ERROR);
+        var node = step("step", inputBoolean("choice"));
+        prompt(node, "invalid\nyes\n");
+        assertThat(recorder.output(), containsString("invalid is not boolean"));
+    }
+
+    @Test
+    void testReadsUnicodePromptResponses() {
+        var context = new Context();
+        var resolver = new InteractiveResolver(context);
+        var node = step("step", inputText("first"), inputText("second"));
+        var recorder = ConsoleRecorder.create(Console.builder()
+                .input("café 東京\nnaïve 🌍\n")
+                .build());
+        Console.runWith(recorder, () -> ScriptInvoker.invoke(node, context, resolver));
+        assertThat(context.scope().get("first").value().getString(), is("café 東京"));
+        assertThat(context.scope().get("second").value().getString(), is("naïve 🌍"));
+        assertThat(recorder.stdOut(), containsString("first"));
+        assertThat(recorder.stdOut(), containsString("second"));
+    }
 
     @Test
     void testEnumOption() {
@@ -554,13 +593,13 @@ class InputResolverTest {
         context.externalDefaults(Map.of("text-input3", "value2"));
 
         List<Node> steps = new ArrayList<>();
-        ScriptInvoker.invoke(step, context, new InteractiveResolver(context, new ByteArrayInputStream(new byte[0])) {
+        Console.runWith(Console.quiet(), () -> ScriptInvoker.invoke(step, context, new InteractiveResolver(context) {
             @Override
             protected void onVisitStep(Node step) {
                 steps.add(step);
                 super.onVisitStep(step);
             }
-        });
+        }));
 
         assertThat(steps, is(empty()));
     }
@@ -612,9 +651,24 @@ class InputResolverTest {
     }
 
     static Context prompt(Node node, String userInput, Context context) {
-        byte[] bytes = userInput != null ? userInput.getBytes() : new byte[0];
-        ScriptInvoker.invoke(node, context, new InteractiveResolver(context, new ByteArrayInputStream(bytes)));
+        var console = Console.builder()
+                .input(userInput == null ? "" : userInput)
+                .build();
+        Console.runWith(console, () -> ScriptInvoker.invoke(node, context, new InteractiveResolver(context)));
         return context;
+    }
+
+    static String promptOutput(Node node, boolean ansi) {
+        var output = new ByteArrayOutputStream();
+        var renderer = ansi ? Ansi.ansi() : Ansi.plain();
+        var console = Console.builder()
+                .input(System.lineSeparator())
+                .output(output, renderer)
+                .error(output, renderer)
+                .build();
+        var context = new Context();
+        Console.runWith(console, () -> ScriptInvoker.invoke(node, context, new InteractiveResolver(context)));
+        return output.toString(UTF_8);
     }
 
     static void invoke(String path, Context context) {

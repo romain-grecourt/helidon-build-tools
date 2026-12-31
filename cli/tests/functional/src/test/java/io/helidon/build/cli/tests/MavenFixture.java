@@ -1,0 +1,127 @@
+/*
+ * Copyright (c) 2025, 2026 Oracle and/or its affiliates.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.helidon.build.cli.tests;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import io.helidon.build.common.FileUtils;
+import io.helidon.build.common.NetworkConnection;
+import io.helidon.build.common.OSType;
+import io.helidon.build.common.Proxies;
+import io.helidon.build.common.logging.Logger;
+import io.helidon.build.common.maven.MavenInvocation;
+
+import static io.helidon.build.common.FileUtils.delete;
+import static io.helidon.build.common.FileUtils.ensureDirectory;
+import static io.helidon.build.common.FileUtils.unique;
+import static io.helidon.build.common.FileUtils.unzip;
+
+final class MavenFixture {
+
+    private static final boolean IS_WINDOWS = OSType.CURRENT_OS == OSType.Windows;
+    private static final Path MAVEN_DOWNLOADS = Path.of(".maven-downloads").toAbsolutePath();
+    private static final String TEST_LOCAL_REPOSITORY_PROPERTY = "test.localRepository";
+    private static final String LOCAL_REPO_ARG = localRepoArg();
+    private static final Logger LOGGER = Logger.global();
+
+    static {
+        Proxies.setProxyPropertiesFromEnv();
+    }
+
+    private MavenFixture() {
+    }
+
+    static MavenInvocation maven(String version, Path directory) throws IOException {
+        return maven(version, directory, directory);
+    }
+
+    static MavenInvocation maven(String version, Path directory, Path logDirectory) throws IOException {
+        Path executable = mavenBin(downloadMaven(version).resolve("bin"));
+        Path logFile = unique(logDirectory, "maven", ".log");
+        LOGGER.info("Invoking maven, logs: %s", logFile);
+        return CliFixture.logged(MavenInvocation.create()
+                .executable(executable)
+                .directory(directory)
+                .optionalArg(LOCAL_REPO_ARG), logFile);
+    }
+
+    static Path downloadMaven(String version) {
+        ensureDirectory(MAVEN_DOWNLOADS);
+        var distDir = MAVEN_DOWNLOADS.resolve("apache-maven-" + version);
+        if (!Files.exists(distDir)) {
+            var distZip = MAVEN_DOWNLOADS.resolve("apache-maven-" + version + "-bin.zip");
+            var url = downloadUrl(version);
+
+            LOGGER.info("Downloading " + url);
+            download(distZip, url);
+
+            LOGGER.info("Unzipping " + distZip + " to " + MAVEN_DOWNLOADS);
+            unzip(distZip, MAVEN_DOWNLOADS);
+
+            LOGGER.info("Deleting " + distZip);
+            delete(distZip);
+        }
+        return distDir;
+    }
+
+    static URL downloadUrl(String version) {
+        try {
+            return new URL(String.format(
+                    "https://archive.apache.org/dist/maven/maven-3/%s/binaries/apache-maven-%s-bin.zip",
+                    version, version));
+        } catch (MalformedURLException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    static void download(Path destination, URL url) {
+        try (var is = NetworkConnection.builder()
+                .url(url)
+                .connectTimeout(100 * 60 * 1000)
+                .readTimeout(100 * 60 * 1000)
+                .open();
+                var os = Files.newOutputStream(destination)) {
+            is.transferTo(os);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Download failed at URL : " + url, e);
+        }
+    }
+
+    static Path mavenBin(Path dir) {
+        for (var executable : IS_WINDOWS ? List.of("mvn.bat", "mvn.cmd") : List.of("mvn")) {
+            var file = dir.resolve(executable);
+            if (Files.exists(dir.resolve(executable))) {
+                if (!FileUtils.setExecutable(file, true, true)) {
+                    LOGGER.warn("Unable to make %s executable", file);
+                }
+                return file;
+            }
+        }
+        throw new IllegalStateException(String.format("mvn executable not found in %s directory.", dir));
+    }
+
+    static String localRepoArg() {
+        var localRepository = System.getProperty(TEST_LOCAL_REPOSITORY_PROPERTY,
+                System.getProperty("localRepository"));
+        return localRepository != null ? "-Dmaven.repo.local=" + localRepository : null;
+    }
+}

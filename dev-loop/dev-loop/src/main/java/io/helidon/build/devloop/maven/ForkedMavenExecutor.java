@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022 Oracle and/or its affiliates.
+ * Copyright (c) 2020, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,9 +17,10 @@
 package io.helidon.build.devloop.maven;
 
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.time.Duration;
 
-import io.helidon.build.common.maven.MavenCommand;
+import io.helidon.build.common.ProcessInvocation.Monitor;
+import io.helidon.build.common.maven.MavenInvocation;
 import io.helidon.build.devloop.BuildExecutor;
 import io.helidon.build.devloop.BuildMonitor;
 
@@ -27,14 +28,14 @@ import io.helidon.build.devloop.BuildMonitor;
  * A {@link BuildExecutor} that forks a Maven process.
  */
 public class ForkedMavenExecutor extends BuildExecutor {
+
     private final int maxBuildWaitSeconds;
 
     /**
      * Constructor.
      *
      * @param projectDir The project directory.
-     * @param monitor The build monitor. All output is written to {@link BuildMonitor#stdOut()} and
-     * {@link BuildMonitor#stdErr()}.
+     * @param monitor The build monitor.
      * @param maxBuildWaitSeconds The maximum number of seconds to wait for a build to complete.
      */
     public ForkedMavenExecutor(Path projectDir, BuildMonitor monitor, int maxBuildWaitSeconds) {
@@ -49,13 +50,12 @@ public class ForkedMavenExecutor extends BuildExecutor {
 
     @Override
     public void execute(String... args) throws Exception {
-        MavenCommand.builder()
-                    .directory(projectDirectory())
-                    .arguments(Arrays.asList(args))
-                    .stdOut(monitor().stdOut())
-                    .stdErr(monitor().stdOut())
-                    .maxWaitSeconds(maxBuildWaitSeconds)
-                    .build()
-                    .execute();
+        try (Monitor monitor = MavenInvocation.create()
+                .inheritInput()
+                .directory(projectDirectory())
+                .args(args)
+                .start()) {
+            monitor.await(Duration.ofSeconds(maxBuildWaitSeconds));
+        }
     }
 }

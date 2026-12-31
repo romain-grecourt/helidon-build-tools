@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2023 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,11 +32,12 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -51,6 +52,10 @@ import org.apache.maven.project.MavenProject;
       defaultPhase = LifecyclePhase.COMPILE,
       threadSafe = true)
 public class ServicesMojo extends AbstractMojo {
+
+    @Component
+    private Logger logger;
+
     /**
      * Skip execution of this plugin.
      */
@@ -125,18 +130,18 @@ public class ServicesMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         if (skip) {
-            Log.info("Skipping execution.");
+            logger.info("Skipping execution.");
             return;
         }
 
         if ("pom".equals(project.getPackaging())) {
-            Log.info("Skipping POM packaging project.");
+            logger.info("Skipping POM packaging project.");
             return;
         }
 
         Path sourcePath = javaDirectory.toPath();
         if (Files.notExists(sourcePath)) {
-            Log.info("$(YELLOW Skipping project with no sources): " + sourcePath);
+            logger.info("$(YELLOW Skipping project with no sources): " + sourcePath);
             return;
         }
 
@@ -147,11 +152,11 @@ public class ServicesMojo extends AbstractMojo {
             if (failOnMissingModuleInfo) {
                 throw new MojoExecutionException("Project does not contain module-info.class: " + moduleInfo);
             }
-            Log.info("$(YELLOW Skipping project with no module-info.)");
+            logger.info("$(YELLOW Skipping project with no module-info.)");
             return;
         }
 
-        Log.info("Mode is $(YELLOW " + mode + ")");
+        logger.info("Mode is $(YELLOW " + mode + ")");
 
         // now we have module info, let's validate existing files
         Path targetServices = targetPath.resolve("META-INF/services");
@@ -174,8 +179,8 @@ public class ServicesMojo extends AbstractMojo {
 
         if ("ignore".equals(mode)) {
             if (!existing.isEmpty()) {
-                Log.info("Ignoring module-info.java, existing META-INF/services in source folder");
-                Log.verbose("Existing files: " + existing);
+                logger.info("Ignoring module-info.java, existing META-INF/services in source folder");
+                logger.verbose("Existing files: " + existing);
                 return;
             }
             mode = "overwrite";     // fall back
@@ -209,7 +214,7 @@ public class ServicesMojo extends AbstractMojo {
         Map<String, Provider> fromMetaInf = loadProviders(existing);
 
         if (fromModuleInfo.isEmpty() && fromMetaInf.isEmpty()) {
-            Log.info("There are no services defined in module.");
+            logger.info("There are no services defined in module.");
             return;
         }
 
@@ -253,7 +258,7 @@ public class ServicesMojo extends AbstractMojo {
             throw new MojoExecutionException("Mismatch between module-info.java and META-INF/services:\n"
                                                      + String.join("\n", problems));
         }
-        Log.info("Services are valid.");
+        logger.info("Services are valid.");
     }
 
     private void clean(Path metaInfServices, Path moduleInfo, List<Path> existing)
@@ -312,7 +317,7 @@ public class ServicesMojo extends AbstractMojo {
                 throw new MojoExecutionException("Cannot clean META-INF/services, file " + path + " exists in output,"
                                                          + " but file " + source + " does not exist in sources");
             }
-            Log.info("Deleting source file " + basePath.relativize(source));
+            logger.info("Deleting source file " + basePath.relativize(source));
             try {
                 Files.delete(source);
             } catch (IOException e) {
@@ -369,7 +374,7 @@ public class ServicesMojo extends AbstractMojo {
         // now we can safely create the new META-INF/services
         Map<String, Provider> provides = loadModuleInfo(moduleInfo);
         if (provides.isEmpty()) {
-            Log.info("There are no services provided by this module.");
+            logger.info("There are no services provided by this module.");
             return;
         }
         for (Provider provide : provides.values()) {
@@ -381,12 +386,12 @@ public class ServicesMojo extends AbstractMojo {
             }
             providers.addAll(provide.providers());
 
-            Log.verbose("Creating service file " + serviceFile);
-            Log.debug("File lines: \n" + String.join("\n", providers));
+            logger.verbose("Creating service file " + serviceFile);
+            logger.debug("File lines: \n" + String.join("\n", providers));
             Files.write(serviceFile, providers, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
         }
 
-        Log.info("Created $(CYAN " + provides.size() + ") META-INF/services files");
+        logger.info("Created $(CYAN " + provides.size() + ") META-INF/services files");
     }
 
     private Map<String, Provider> loadModuleInfo(Path moduleInfo) throws MojoFailureException {

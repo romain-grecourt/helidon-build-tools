@@ -18,12 +18,12 @@ package io.helidon.build.common;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.PrintStream;
-import java.io.UnsupportedEncodingException;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -35,6 +35,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 public final class InputStreams {
     private static final byte[] BUFFER = new byte[256 * 1024];
+
+    private InputStreams() {
+    }
 
     /**
      * Transfers the contents of the given input stream to the given output stream.
@@ -79,21 +82,6 @@ public final class InputStreams {
     }
 
     /**
-     * Wraps the given output stream as a {@code PrintStream} that uses UTF8 encoding.
-     *
-     * @param out       The stream to wrap.
-     * @param autoFlush {@code true} If stream should flush on each line.
-     * @return The stream.
-     */
-    public static PrintStream toPrintStream(OutputStream out, boolean autoFlush) {
-        try {
-            return new PrintStream(out, autoFlush, UTF_8.displayName());
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    /**
      * Reads the contents of the given input stream as a list of UTF8 lines.
      *
      * @param in The input stream.
@@ -122,7 +110,7 @@ public final class InputStreams {
      */
     public static InputStream normalizeNewLines(InputStream in) {
         Objects.requireNonNull(in);
-        return new FilterInputStream(in) {
+        return new InputStreamAdapter(in) {
             private volatile int next = -1;
 
             @Override
@@ -147,14 +135,56 @@ public final class InputStreams {
         };
     }
 
-    private InputStreams() {
+    /**
+     * Read one line without reading beyond LF. An immediately preceding CR is removed.
+     * The charset must encode LF and CR as their ASCII bytes.
+     * EOF and I/O failures follow the contract of {@link BufferedReader#readLine()}.
+     *
+     * @param in input stream
+     * @param charset line encoding
+     * @return line, or {@code null} if EOF occurs before any bytes are read
+     * @throws IOException if reading fails
+     */
+    public static String readLine(InputStream in, Charset charset) throws IOException {
+        Objects.requireNonNull(in);
+        Objects.requireNonNull(charset);
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        int previous = -1;
+        int value;
+        while ((value = in.read()) != -1 && value != '\n') {
+            if (previous != -1) {
+                line.write(previous);
+            }
+            previous = value;
+        }
+        if (previous != -1 && (previous != '\r' || value == -1)) {
+            line.write(previous);
+        }
+        return value == -1 && previous == -1 ? null : line.toString(charset);
     }
 
-    private abstract static class FilterInputStream extends InputStream {
+    /**
+     * Borrow an input stream. Closing the view leaves the underlying source open.
+     *
+     * @param source borrowed source
+     * @return independently closeable view
+     */
+    public static InputStream borrowed(InputStream source) {
+        return new FilterInputStream(Objects.requireNonNull(source)) {
+            @Override
+            public void close() throws IOException {
+                InputStream closed = InputStream.nullInputStream();
+                closed.close();
+                in = closed;
+            }
+        };
+    }
+
+    private abstract static class InputStreamAdapter extends InputStream {
 
         private final InputStream in;
 
-        private FilterInputStream(InputStream in) {
+        private InputStreamAdapter(InputStream in) {
             this.in = Objects.requireNonNull(in);
         }
 

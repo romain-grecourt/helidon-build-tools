@@ -19,9 +19,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import io.helidon.build.common.Ambient;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junitpioneer.jupiter.RestoreSystemProperties;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
@@ -29,21 +30,18 @@ import static org.hamcrest.Matchers.is;
 /**
  * Tests {@link Plugins}.
  */
-@RestoreSystemProperties
 class PluginsTest {
 
     @Test
-    void testPluginJarFollowsUserHome(@TempDir Path tempDir) throws IOException {
+    void testPluginJarFollowsUserConfig(@TempDir Path tempDir) throws IOException {
         String jarName = "cli-plugins-" + BuildProperties.buildRevision() + ".jar";
-        Path firstHome = Files.createDirectory(tempDir.resolve("first"));
-        Path secondHome = Files.createDirectory(tempDir.resolve("second"));
+        UserConfig first = UserConfig.create(Files.createDirectory(tempDir.resolve("first")));
+        UserConfig second = UserConfig.create(Files.createDirectory(tempDir.resolve("second")));
 
-        System.setProperty("user.home", firstHome.toString());
-        Path firstJar = Files.writeString(UserConfig.current().pluginsDir().resolve(jarName), "first").toAbsolutePath();
-        assertThat(Plugins.pluginJar(), is(firstJar));
+        Path firstJar = Files.writeString(first.pluginsDir().resolve(jarName), "first").toAbsolutePath();
+        assertThat(Ambient.callWith(Ambient.of(first), Plugins::pluginJar), is(firstJar));
 
-        System.setProperty("user.home", secondHome.toString());
-        Path secondJar = Files.writeString(UserConfig.current().pluginsDir().resolve(jarName), "second").toAbsolutePath();
-        assertThat(Plugins.pluginJar(), is(secondJar));
+        Path secondJar = Files.writeString(second.pluginsDir().resolve(jarName), "second").toAbsolutePath();
+        assertThat(Ambient.callWith(Ambient.of(second), Plugins::pluginJar), is(secondJar));
     }
 }

@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.logging.Logger;
 
 import static io.helidon.build.maven.enforcer.GitIgnore.create;
 
@@ -39,6 +39,7 @@ import static io.helidon.build.maven.enforcer.GitIgnore.create;
  * Configuration of discovery of files to check.
  */
 public class FileFinder {
+    private static final Logger LOGGER = Logger.global();
     private static final DateTimeFormatter YEAR_FORMATTER = DateTimeFormatter.ofPattern("yyyy");
 
     private final String currentYear = YEAR_FORMATTER.format(ZonedDateTime.now());
@@ -154,24 +155,24 @@ public class FileFinder {
 
         // file may have been deleted from GIT (or locally)
         if (!Files.exists(file.path())) {
-            Log.debug("File " + file.relativePath() + " does not exist, ignoring.");
+            LOGGER.debug("File " + file.relativePath() + " does not exist, ignoring.");
             return false;
         }
 
         for (FileMatcher exclude : excludes) {
             if (exclude.matches(file)) {
-                Log.debug("Excluding " + file.relativePath());
+                LOGGER.debug("Excluding " + file.relativePath());
                 return false;
             }
         }
 
         if (renamedPaths.contains(file.path())) {
-            Log.debug("File " + file.relativePath() + " has been renamed, ignoring.");
+            LOGGER.debug("File " + file.relativePath() + " has been renamed, ignoring.");
             return false;
         }
 
         if (Files.isSymbolicLink(file.path())) {
-            Log.debug("File " + file.relativePath() + " is a symbolic link, ignoring.");
+            LOGGER.debug("File " + file.relativePath() + " is a symbolic link, ignoring.");
             return false;
         }
 

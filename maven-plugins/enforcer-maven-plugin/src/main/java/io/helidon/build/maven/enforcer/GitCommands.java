@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -29,18 +30,22 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import io.helidon.build.common.logging.Log;
+import io.helidon.build.common.CommandInvocation;
+import io.helidon.build.common.ProcessInvocation.Monitor;
+import io.helidon.build.common.logging.Logger;
 
 /**
  * Utility class for git commands.
  */
 public final class GitCommands {
+    private static final Logger LOGGER = Logger.global();
     private static final Pattern DATE_PATTERN = Pattern.compile("(\\d\\d\\d\\d)-\\d\\d-\\d\\d");
 
     private GitCommands() {
@@ -73,15 +78,14 @@ public final class GitCommands {
      *
      * @param root      root of the repository
      * @param checkPath path to check (within the repository)
-     * @return list of files tracked within the checkPath
+     * @return set of files tracked within the checkPath
      */
     static Set<FileRequest> gitTracked(Path root, Path checkPath) {
 
-        Process process = startProcess(root, "log", "--pretty=%cd", "--date=short", "--name-status", "--reverse");
-
-        Map<String, Integer> fileToYear = gitLog(root, process.getInputStream());
-
-        waitFor(process, String.valueOf(List.of()));
+        GitLog history = new GitLog(root);
+        run(root, "get tracked files", history::parse, List.of(),
+            "log", "--pretty=%cd", "--date=short", "--name-status", "--reverse");
+        Map<String, Integer> fileToYear = history.fileToYear;
 
         List<FileRequest> files = new LinkedList<>();
         fileToYear.forEach((found, year) -> files.add(FileRequest.create(root, found, String.valueOf(year))));
@@ -143,40 +147,33 @@ public final class GitCommands {
                 .collect(Collectors.toSet());
     }
 
-    private static void waitFor(Process process, String output) {
-        try {
-            int i = process.waitFor();
-            if (i != 0) {
-                throw new EnforcerException("Failed to find locally modified files, git exit code: " + i + ", process output: "
-                                                    + output);
+    private static void run(Path path,
+                            String message,
+                            Consumer<String> readLine,
+                            List<String> output,
+                            String... command) {
+        try (Monitor process = CommandInvocation.create("git")
+                .directory(path)
+                .args(command)
+                .mergeError()
+                .outputLines(Charset.defaultCharset(), readLine)
+                .start()) {
+            int exitCode = process.awaitExit();
+            if (exitCode != 0) {
+                throw new EnforcerException("Failed to " + message + ", git exit code: " + exitCode
+                                                    + ", process output: " + output);
             }
-        } catch (InterruptedException ex) {
-            throw new EnforcerException("Git process was interrupted", ex);
-        }
-
-    }
-
-    private static Process startProcess(Path path, String... command) {
-        String[] allCommands = new String[command.length + 1];
-        allCommands[0] = "git";
-        System.arraycopy(command, 0, allCommands, 1, command.length);
-
-        ProcessBuilder processBuilder = new ProcessBuilder(allCommands)
-                .redirectErrorStream(true)
-                .directory(path.toFile());
-
-        Process process;
-        try {
-            process = processBuilder.start();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new EnforcerException("Git process was interrupted", e);
         } catch (IOException e) {
-            throw new EnforcerException("Failed to start git process to find modified year", e);
+            throw new EnforcerException("Failed to start git process to " + message, e);
+        } catch (IllegalStateException e) {
+            if (e.getCause() instanceof EnforcerException) {
+                throw (EnforcerException) e.getCause();
+            }
+            throw new EnforcerException("Failed to read git output to " + message, e);
         }
-
-        try {
-            process.getOutputStream().close();
-        } catch (IOException ignored) {
-        }
-        return process;
     }
 
     private static Set<String> multiLine(Path path,
@@ -184,63 +181,32 @@ public final class GitCommands {
                                          Predicate<String> predicate,
                                          Function<String, String> mapper,
                                          String... command) {
-        Process process = startProcess(path, command);
-
-        List<String> fullOutput = new LinkedList<>();
+        List<String> output = new LinkedList<>();
+        run(path, message, output::add, output, command);
         Set<String> wantedOutput = new LinkedHashSet<>();
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                fullOutput.add(line);
-                String trimmed = line.trim();
-                if (predicate.test(trimmed)) {
-                    wantedOutput.add(mapper.apply(trimmed));
-                }
+        for (String line : output) {
+            String trimmed = line.trim();
+            if (predicate.test(trimmed)) {
+                wantedOutput.add(mapper.apply(trimmed));
             }
-        } catch (IOException e) {
-            throw new EnforcerException("Failed to read output to " + message, e);
         }
-
-        waitFor(process, String.valueOf(fullOutput));
-
         return wantedOutput;
     }
 
     private static String singleLine(Path path, String message, String... command) {
-        Process process = startProcess(path, command);
-
         List<String> output = new LinkedList<>();
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String line = reader.readLine();
-
-            // this should be exactly one line
-            if (line == null) {
-                throw new EnforcerException(
-                        "Failed to " + message + ", no output for command"
-                                + " \"" + command + "\" in directory "
-                                + path.toAbsolutePath());
-            } else {
-                String trimmed = line.trim();
-
-                output.add(trimmed);
-                while ((line = reader.readLine()) != null) {
-                    output.add(line);
-                }
-                if (trimmed.isBlank() || output.size() != 1) {
-                    throw new EnforcerException(
-                            "Failed to " + message + ", expected single line output for command"
-                                    + " \"" + command + "\" in directory "
-                                    + path.toAbsolutePath() + ", but got: " + output);
-                }
-                return trimmed;
-            }
-        } catch (IOException e) {
-            throw new EnforcerException("Failed to read output of git process", e);
-        } finally {
-            waitFor(process, String.valueOf(output));
+        run(path, message, output::add, output, command);
+        if (output.isEmpty()) {
+            throw new EnforcerException("Failed to " + message + ", no output for command"
+                                                + " \"" + String.join(" ", command) + "\" in directory " + path.toAbsolutePath());
         }
+        if (output.size() != 1 || output.get(0).isBlank()) {
+            throw new EnforcerException(
+                    "Failed to " + message + ", expected single line output for command"
+                            + " \"" + String.join(" ", command) + "\" in directory " + path.toAbsolutePath()
+                            + ", but got: " + output);
+        }
+        return output.get(0).trim();
     }
 
     private static void rename(Map<String, Integer> fileToYear, String relativePath, int lastYear) {
@@ -307,55 +273,65 @@ public final class GitCommands {
      * @return file name with year
      */
     static Map<String, Integer> gitLog(Path root, InputStream inputStream) {
-        Map<String, Integer> fileToYear = new HashMap<>();
-        int lastYear = -1;
-
+        GitLog history = new GitLog(root);
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                if (line.isBlank()) {
-                    continue;
-                }
-                Matcher matcher = DATE_PATTERN.matcher(line);
-                if (matcher.matches()) {
-                    lastYear = Integer.parseInt(matcher.group(1));
-                    continue;
-                }
-                if (lastYear == -1) {
-                    throw new EnforcerException("Failed to parse output, expecting date to be present");
-                }
-
-                GitOperation gitOp = gitOp(line);
-                String relativePath = stripGitOp(line);
-
-                switch (gitOp) {
-                    case DELETE:
-                        fileToYear.remove(relativePath);
-                        break;
-                    case RENAME:
-                        rename(fileToYear, relativePath, lastYear);
-                        break;
-                    case COPY:
-                        copy(fileToYear, relativePath, lastYear);
-                        break;
-                    case UNKNOWN:
-                        Log.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
-                        break;
-                    case CHANGED:
-                    case UNMERGED:
-                    case ADD:
-                    case MODIFY:
-                    default:
-                        // any other type modifies the timestamp
-                        fileToYear.put(relativePath, lastYear);
-                        // do nothing, it is already in
-                        break;
-                }
+                history.parse(line);
             }
         } catch (IOException e) {
             throw new EnforcerException("Failed to read output when getting tracked files", e);
         }
-        return fileToYear;
+        return history.fileToYear;
+    }
+
+    private static final class GitLog {
+        private final Path root;
+        private final Map<String, Integer> fileToYear = new HashMap<>();
+        private int lastYear = -1;
+
+        GitLog(Path root) {
+            this.root = root;
+        }
+
+        void parse(String line) {
+            if (line.isBlank()) {
+                return;
+            }
+            Matcher matcher = DATE_PATTERN.matcher(line);
+            if (matcher.matches()) {
+                lastYear = Integer.parseInt(matcher.group(1));
+                return;
+            }
+            if (lastYear == -1) {
+                throw new EnforcerException("Failed to parse output, expecting date to be present");
+            }
+
+            GitOperation gitOp = gitOp(line);
+            String relativePath = stripGitOp(line);
+
+            switch (gitOp) {
+                case DELETE:
+                    fileToYear.remove(relativePath);
+                    break;
+                case RENAME:
+                    rename(fileToYear, relativePath, lastYear);
+                    break;
+                case COPY:
+                    copy(fileToYear, relativePath, lastYear);
+                    break;
+                case UNKNOWN:
+                    LOGGER.warn(String.format("Unknown git operation for file: %s, ignored.", root.resolve(relativePath)));
+                    break;
+                case CHANGED:
+                case UNMERGED:
+                case ADD:
+                case MODIFY:
+                default:
+                    fileToYear.put(relativePath, lastYear);
+                    break;
+            }
+        }
     }
 
     private enum GitOperation {

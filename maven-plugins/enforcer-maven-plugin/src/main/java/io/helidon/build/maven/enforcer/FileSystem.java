@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 Oracle and/or its affiliates.
+ * Copyright (c) 2021, 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,8 +25,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 
-import io.helidon.build.common.RichTextRenderer;
-import io.helidon.build.common.ansi.AnsiTextStyle;
+import io.helidon.build.common.ansi.Ansi;
 
 /**
  * File system utilities that only throw runtime exceptions.
@@ -91,7 +90,7 @@ public final class FileSystem {
     }
 
     private static String toFileLine(RuleFailure failure) {
-        return "[ERROR] " + failure.fr().relativePath() + ":" + failure.line() + ": " + AnsiTextStyle
-                .strip(RichTextRenderer.render(failure.message()));
+        return "[ERROR] " + failure.fr().relativePath() + ":" + failure.line() + ": "
+               + Ansi.plain().render(failure.message());
     }
 }

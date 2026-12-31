@@ -26,17 +26,20 @@ import java.util.stream.Collectors;
 import io.helidon.build.cli.common.ArchetypesData;
 import io.helidon.build.cli.impl.UserConfig;
 import io.helidon.build.cli.impl.Helidon;
-import io.helidon.build.cli.tests.ProcessInvocation.Monitor;
-import io.helidon.build.cli.tests.ProcessInvocation.MonitorException;
 import io.helidon.build.common.LazyValue;
+import io.helidon.build.common.ProcessInvocation.ProcessFailedException;
 import io.helidon.build.common.SourcePath;
 import io.helidon.build.common.Strings;
-import io.helidon.build.common.logging.LogLevel;
+import io.helidon.build.common.logging.Logger.Level;
+import io.helidon.build.common.logging.LoggerRecorder;
+import io.helidon.build.common.test.utils.AmbientExtension;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
 
+import static io.helidon.build.cli.tests.CliFixture.cli;
 import static io.helidon.build.cli.tests.FunctionalUtils.CLI_DATA_URL;
 import static io.helidon.build.cli.tests.FunctionalUtils.CLI_DIR;
 import static io.helidon.build.cli.tests.FunctionalUtils.CLI_DIRNAME;
@@ -49,19 +52,17 @@ import static io.helidon.build.common.FileUtils.location;
 import static io.helidon.build.common.FileUtils.unique;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CliFunctionalTest {
 
     private static final Path CWD = location(CliFunctionalTest.class).resolve("../cli-functional-test").normalize();
     private static final LazyValue<Path> INPUT_FILE = new LazyValue<>(CliFunctionalTest::inputFile);
-
-    static {
-        LogLevel.set(LogLevel.DEBUG);
-    }
 
     @BeforeAll
     static void setup() {
@@ -89,10 +90,8 @@ class CliFunctionalTest {
     }
 
     @Test
-    void testBatch() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(unique(CWD, "batch"))
+    void testBatch() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), unique(CWD, "batch"))
                 .args("init",
                         "--batch",
                         "--reset",
@@ -105,16 +104,18 @@ class CliFunctionalTest {
                 .start()) {
 
             monitor.await();
-            Path projectDir = monitor.cwd().resolve("my-project");
+            Path projectDir = monitor.directory().resolve("my-project");
             String expectedOutput = String.format("Switch directory to %s to use CLI", projectDir);
-            assertThat(monitor.output(), containsString(expectedOutput));
+            assertThat(monitor.plainOutput(), containsString(expectedOutput));
             validateProject(projectDir);
         }
     }
 
     @Test
-    void testBatchEmbedded() {
+    @ExtendWith(AmbientExtension.class)
+    void testBatchEmbedded(LoggerRecorder logger) {
         Path projectDir = unique(CWD, "batch-embedded");
+        logger.level(Level.INFO);
         Helidon.execute(
                 "init",
                 "--batch",
@@ -131,10 +132,8 @@ class CliFunctionalTest {
 
     @Test
     @EnabledIfSystemProperty(named = "native.image", matches = "true")
-    void testBatchNativeImage() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_NATIVE.get())
-                .cwd(unique(CWD, "batch-native-image"))
+    void testBatchNativeImage() throws Exception {
+        try (var monitor = cli(CLI_NATIVE.get(), unique(CWD, "batch-native-image"))
                 .args("init",
                         "--batch",
                         "--reset",
@@ -147,19 +146,17 @@ class CliFunctionalTest {
                 .start()) {
 
             monitor.await();
-            Path projectDir = monitor.cwd().resolve("my-project");
+            Path projectDir = monitor.directory().resolve("my-project");
             String expectedOutput = String.format("Switch directory to %s to use CLI", projectDir);
-            assertThat(monitor.output(), containsString(expectedOutput));
+            assertThat(monitor.plainOutput(), containsString(expectedOutput));
             validateProject(projectDir);
         }
     }
 
     @Test
-    void testInteractive() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .inputFile(INPUT_FILE.get())
-                .cwd(unique(CWD, "interactive"))
+    void testInteractive() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), unique(CWD, "interactive"))
+                .input(INPUT_FILE.get())
                 .args("init",
                         "--plain",
                         "--reset",
@@ -168,20 +165,19 @@ class CliFunctionalTest {
                 .start()) {
 
             monitor.await();
-            Path projectDir = monitor.cwd().resolve("my-project");
+            Path projectDir = monitor.directory().resolve("my-project");
             String expectedOutput = String.format("Switch directory to %s to use CLI", projectDir);
-            assertThat(monitor.output(), containsString(expectedOutput));
+            assertThat(monitor.plainOutput(), containsString(expectedOutput));
+            assertThat(monitor.output(), not(containsString("\033[")));
             validateProject(projectDir);
         }
     }
 
     @Test
     @EnabledIfSystemProperty(named = "native.image", matches = "true")
-    void testInteractiveNativeImage() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_NATIVE.get())
-                .inputFile(INPUT_FILE.get())
-                .cwd(unique(CWD, "interactive-native-image"))
+    void testInteractiveNativeImage() throws Exception {
+        try (var monitor = cli(CLI_NATIVE.get(), unique(CWD, "interactive-native-image"))
+                .input(INPUT_FILE.get())
                 .args("init",
                         "--reset",
                         "--url", CLI_DATA_URL.get(),
@@ -193,18 +189,16 @@ class CliFunctionalTest {
                 .start()) {
 
             monitor.await();
-            Path projectDir = monitor.cwd().resolve("my-project");
+            Path projectDir = monitor.directory().resolve("my-project");
             String expectedOutput = String.format("Switch directory to %s to use CLI", projectDir);
-            assertThat(monitor.output(), containsString(expectedOutput));
+            assertThat(monitor.plainOutput(), containsString(expectedOutput));
             validateProject(projectDir);
         }
     }
 
     @Test
-    void testDebug() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(unique(CWD, "debug"))
+    void testDebug() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), unique(CWD, "debug"))
                 .args("init",
                         "--batch",
                         "--debug",
@@ -218,79 +212,67 @@ class CliFunctionalTest {
                 .start()) {
 
             monitor.await();
-            assertThat(monitor.output(), containsString("Found maven executable"));
-            validateProject(monitor.cwd().resolve("my-project"));
+            assertThat(monitor.plainOutput(), containsString("Found maven executable"));
+            validateProject(monitor.directory().resolve("my-project"));
         }
     }
 
     @Test
-    void testVerbose() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(CWD)
+    void testVerbose() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), CWD)
                 .args("--verbose", "info")
                 .start()) {
 
             monitor.await();
-            String output = monitor.output();
+            String output = monitor.plainOutput();
             assertThat(output, containsString("java.class.path"));
             assertThat(output, containsString("build.date"));
         }
     }
 
     @Test
-    void incorrectFlavorTest() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(CWD)
+    void incorrectFlavorTest() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), CWD)
                 .args("init",
                         "--flavor", "wrongFlavor",
                         "--version", CLI_VERSION.get())
                 .start()) {
 
-            monitor.await();
-            fail("Exception should have been thrown due to wrong flavor input.");
-        } catch (MonitorException ex) {
-            assertThat(ex.output(), containsString("Invalid choice: wrongFlavor"));
+            var ex = assertThrows(ProcessFailedException.class, monitor::await);
+            assertThat(ex.exitCode(), is(1));
+            assertThat(ex.process().plainOutput(), containsString("Invalid choice: wrongFlavor"));
         }
     }
 
     @Test
-    void incorrectHelidonVersionTest() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(CWD)
+    void incorrectHelidonVersionTest() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), CWD)
                 .args("init",
                         "--version", "0.0.0")
                 .start()) {
 
-            monitor.await();
-            fail("Exception should have been thrown because of wrong helidon version.");
-        } catch (MonitorException ex) {
-            assertThat(ex.output(), containsString("Helidon version 0.0.0 not found."));
+            var ex = assertThrows(ProcessFailedException.class, monitor::await);
+            assertThat(ex.exitCode(), is(1));
+            assertThat(ex.process().plainOutput(), containsString("Helidon version 0.0.0 not found."));
         }
     }
 
     @Test
-    void testVersionCommand() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(CWD)
+    void testVersionCommand() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), CWD)
                 .args("version")
                 .start()) {
 
             monitor.await();
-            String output = monitor.output();
+            String output = monitor.plainOutput();
             assertThat(output, containsString(CLI_VERSION.get()));
             assertThat(output, containsString("default.helidon.version"));
         }
     }
 
     @Test
-    void testCacheContent() {
-        try (Monitor monitor = new CliInvocation()
-                .bin(CLI_EXE.get())
-                .cwd(CWD)
+    void testCacheContent() throws Exception {
+        try (var monitor = cli(CLI_EXE.get(), CWD)
                 .args("info",
                         "--reset",
                         "--url", CLI_DATA_URL.get())

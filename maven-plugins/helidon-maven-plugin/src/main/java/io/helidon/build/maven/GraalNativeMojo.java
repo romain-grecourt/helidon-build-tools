@@ -16,10 +16,9 @@
 
 package io.helidon.build.maven;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -28,7 +27,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import io.helidon.build.common.CommandInvocation;
 import io.helidon.build.common.PathFinder;
+import io.helidon.build.common.ProcessInvocation.Monitor;
 import io.helidon.build.common.SourcePath;
 import io.helidon.build.maven.component.PathComponent;
 
@@ -194,11 +195,6 @@ public class GraalNativeMojo extends AbstractMojo {
     private PathComponent modulePath;
 
     /**
-     * The {@code native-image} execution process.
-     */
-    private Process process;
-
-    /**
      * The {@link LocationManager} parsing artifacts.
      */
     private final LocationManager locationManager = new LocationManager();
@@ -300,23 +296,18 @@ public class GraalNativeMojo extends AbstractMojo {
 
         getLog().debug("Executing command: " + command);
 
-        // execute the command process
-        ProcessBuilder pb = new ProcessBuilder(command.toArray(new String[0]));
-        pb.directory(currentDir);
-        Thread stdoutReader = new Thread(this::logStdout);
-        Thread stderrReader = new Thread(this::logStderr);
-        try {
-            process = pb.start();
-            stdoutReader.start();
-            stderrReader.start();
-            int exitCode = process.waitFor();
-            stdoutReader.join();
-            stderrReader.join();
+        Charset charset = Charset.defaultCharset();
+        try (Monitor process = CommandInvocation.create(command)
+                .directory(currentDir.toPath())
+                .outputLines(charset, line -> getLog().info(line))
+                .errorLines(charset, line -> getLog().warn(line))
+                .start()) {
+            int exitCode = process.awaitExit();
             if (exitCode != 0) {
                 throw new MojoFailureException("Image generation failed, "
                         + "exit code: " + exitCode);
             }
-        } catch (IOException | InterruptedException ex) {
+        } catch (IOException | InterruptedException | IllegalStateException ex) {
             throw new MojoExecutionException("Image generation error", ex);
         }
     }
@@ -380,42 +371,6 @@ public class GraalNativeMojo extends AbstractMojo {
                 getLog().info("Building a statically linked executable");
                 command.add("--static");
             }
-        }
-    }
-
-    /**
-     * Log the process standard output.
-     */
-    private void logStdout() {
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream()));
-        String line;
-        try {
-            line = reader.readLine();
-            while (line != null) {
-                getLog().info(line);
-                line = reader.readLine();
-            }
-        } catch (IOException ex) {
-            throw new RuntimeException(ex);
-        }
-    }
-
-    /**
-     * Log the process standard error.
-     */
-    private void logStderr() {
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getErrorStream()));
-        String line;
-        try {
-            line = reader.readLine();
-            while (line != null) {
-                getLog().warn(line);
-                line = reader.readLine();
-            }
-        } catch (IOException ex) {
-            throw new RuntimeException(ex);
         }
     }
 
